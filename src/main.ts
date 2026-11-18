@@ -1,10 +1,10 @@
 // G2 app, in layers. Tap goes in, double tap goes back one level, everywhere.
 //
 //   1 Home      portfolio value, 24h, allocation between assets        tap: your assets · double tap: exit dialog
-//   2 Assets    native list: each asset + "Buy another coin"           tap: open
-//     Watchlist native list: coins you follow (● = you hold it)        tap: open
+//   2 Assets    wheel picker: each asset, Watchlist, All coins          scroll: move · tap: open
+//     Watchlist coins you saved (● = you hold it) · All coins: every coin, paged, ★ = saved
 //   3 Coin      price, candles (TradingView style), what you hold      tap: actions · scroll: timeframe 15m/1H/4H/1D/1W
-//   4 Actions   native list: chart reading / buy / sell / alert        tap: open
+//   4 Actions   wheel picker: chart reading / buy / sell / watchlist / alert   tap: open
 //     Amount    the value BIG; ring scroll steps it, the phone shows a  tap: preview · double tap: back
 //               keypad to type any value (both stay in sync)
 //     Reading   zones + trend line on the candles, 3 plain sentences   scroll: timeframe · tap / double tap: back
@@ -111,12 +111,28 @@ async function home(full = true) {
 
 // ---------- 2 Assets / Market (native lists)
 
+let pickTitle = '';
 async function showPick(key: Screen, title: string, list: Item[]) {
   screen = key;
   items = list;
   sel = 0;
-  await screens.show(L_PICK(key, list.map((i) => i.label)), { title });
-  screens.previewSelect(0);
+  pickTitle = title;
+  await drawPick();
+}
+
+/** The wheel: two items above (dim), the selected one framed, two below. Only texts change as you scroll. */
+let picking = false, pickDirty = false;
+async function drawPick() {
+  if (picking) { pickDirty = true; return; } // fast scrolling: draw the latest position once the bridge is free
+  picking = true;
+  try {
+    do {
+      pickDirty = false;
+      const above = [items[sel - 2]?.label ?? '', items[sel - 1]?.label ?? ''].join('\n');
+      const below = [items[sel + 1]?.label ?? '', items[sel + 2]?.label ?? ''].join('\n');
+      await screens.show(L_PICK, { title: pickTitle, above, sel: items[sel]?.label ?? '', below, pos: items.length > 5 ? `${sel + 1}/${items.length}` : '' });
+    } while (pickDirty);
+  } finally { picking = false; }
 }
 
 function assets(): Promise<void> {
@@ -509,9 +525,10 @@ function gesture(g: Gesture, listIndex?: number) {
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
     case 'ASSETS': case 'MARKET': case 'ALL': case 'ACTIONS':
-      // on glasses the firmware moves the highlight and reports the index on tap; in the browser we move it
-      if (g === 'up' || g === 'down') { if (!bridge) { sel = (sel + (g === 'down' ? 1 : -1) + items.length) % items.length; screens.previewSelect(sel); } }
-      else if (g === 'tap') void items[listIndex ?? sel]?.run();
+      if (g === 'up' || g === 'down') {
+        const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
+        if (next !== sel) { sel = next; void drawPick(); }
+      } else if (g === 'tap') void items[sel]?.run();
       else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'MARKET' || screen === 'ALL' ? assets() : drawCoin());
       return;
     case 'COIN': {
@@ -547,6 +564,7 @@ function gesture(g: Gesture, listIndex?: number) {
   }
 }
 
+let lastScroll = 0;
 function onEvent(ev: EvenHubEvent) {
   const anyEv = ev as any;
   if (anyEv.menuItemClickEvent?.itemID) { void menuItem(anyEv.menuItemClickEvent.itemID); return; }
@@ -554,11 +572,14 @@ function onEvent(ev: EvenHubEvent) {
   const t = ev.listEvent?.eventType ?? ev.textEvent?.eventType ?? ev.sysEvent?.eventType;
   if (t === OsEventTypeList.LONG_PRESS_EVENT) { void startListening('glasses'); return; }
   if (t === OsEventTypeList.LONG_PRESS_RELEASE_EVENT) { void stopListening(); return; }
-  const idx = ev.listEvent?.currentSelectItemIndex;
-  if (t === undefined || t === OsEventTypeList.CLICK_EVENT) gesture('tap', idx); // CLICK arrives without eventType
+  if (t === undefined || t === OsEventTypeList.CLICK_EVENT) gesture('tap'); // CLICK arrives without eventType
   else if (t === OsEventTypeList.DOUBLE_CLICK_EVENT) gesture('double');
-  else if (t === OsEventTypeList.SCROLL_TOP_EVENT) gesture('up');
-  else if (t === OsEventTypeList.SCROLL_BOTTOM_EVENT) gesture('down');
+  else if (t === OsEventTypeList.SCROLL_TOP_EVENT || t === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
+    // one swipe can arrive as two events back to back (seen in earlier G2 work): only the first one counts
+    if (Date.now() - lastScroll < 150) return;
+    lastScroll = Date.now();
+    gesture(t === OsEventTypeList.SCROLL_TOP_EVENT ? 'up' : 'down');
+  }
 }
 
 // ---------- server events

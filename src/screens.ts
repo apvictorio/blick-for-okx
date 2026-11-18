@@ -234,9 +234,19 @@ export const L_HOME = (menu: MenuItem[]): Layout => ({ name: 'home', menu, boxes
 ] });
 
 /** Levels 2 and 4 (your assets, market, actions): a title that says where you are + the native list. */
-export const L_PICK = (key: string, items: string[]): Layout => ({ name: `pick:${key}:${items.join('|')}`, boxes: [
-  { id: 2, name: 'title', x: M, y: 8, w: 544, h: 36, brightness: 3 },
-], list: { id: 3, name: 'pick', x: M, y: 46, w: 544, h: 236, items } });
+/**
+ * Levels 2 and 4 (your assets, watchlist, all coins, actions): a wheel picker. The selected item sits still in a
+ * bordered box in the middle; the items around it move. Our own list instead of the firmware's native one: the
+ * native list moves its highlight without telling the app (only the ends of the list send an event), so the
+ * phone mirror couldn't follow and the app couldn't know what is selected until a tap.
+ */
+export const L_PICK: Layout = { name: 'pick', boxes: [
+  { id: 2, name: 'title', x: M, y: 8, w: 544, h: 34, brightness: 2 },
+  { id: 3, name: 'above', x: 30, y: 52, w: 530, h: 74, brightness: 2 },
+  { id: 4, name: 'sel', x: M, y: 128, w: 544, h: 52, border: true },
+  { id: 5, name: 'below', x: 30, y: 184, w: 530, h: 74, brightness: 2 },
+  { id: 6, name: 'pos', x: 470, y: 256, w: 90, h: 30, brightness: 1 },
+] };
 
 /** Level 3, a coin: name + timeframe and 24h on one quiet line, the price BIG, the candles, a dim line of what you hold. */
 export const L_COIN = (menu: MenuItem[]): Layout => ({ name: 'coin', menu, boxes: [
