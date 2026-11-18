@@ -89,11 +89,16 @@ const routes = {
       .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.open24h ? +t.last / +t.open24h - 1 : 0 }));
   },
   'GET /api/candles': async (_, q) => {
-    // OHLCV for the phone chart (oldest first). bar: 15m | 1H | 4H | 1D. The lens sparkline uses the closes.
+    // OHLCV, oldest first. bar: 15m | 1H | 4H | 1D | 1W.
+    // Recent: /market/candles (up to 300). Older than `until` (ms): /market/history-candles (up to 100 per page),
+    // which the phone chart calls as you scroll or zoom out past the left edge.
     const coin = String(q.get('coin') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const bar = ['15m', '1H', '4H', '1D'].includes(q.get('bar')) ? q.get('bar') : '1H';
-    const limit = Math.min(300, Math.max(10, Number(q.get('limit')) || 24));
-    const rows = await okx.public('/api/v5/market/candles', { instId: `${coin}-USDT`, bar, limit });
+    const bar = ['15m', '1H', '4H', '1D', '1W'].includes(q.get('bar')) ? q.get('bar') : '1H';
+    const until = Number(q.get('until')) || 0;
+    const limit = Math.min(until ? 100 : 300, Math.max(10, Number(q.get('limit')) || 24));
+    const rows = until
+      ? await okx.public('/api/v5/market/history-candles', { instId: `${coin}-USDT`, bar, limit, after: until })
+      : await okx.public('/api/v5/market/candles', { instId: `${coin}-USDT`, bar, limit });
     return rows.map((r) => ({ time: Math.floor(+r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] })).reverse();
   },
   'GET /api/fills': async (_, q) => {

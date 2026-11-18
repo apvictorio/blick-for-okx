@@ -3,7 +3,7 @@
 //   1 Home      portfolio value, 24h, allocation between assets        tap: your assets · double tap: exit dialog
 //   2 Assets    native list: each asset + "Buy another coin"           tap: open
 //     Watchlist native list: coins you follow (● = you hold it)        tap: open
-//   3 Coin      price, candles (TradingView style), what you hold      tap: actions · scroll: timeframe 15m/1H/4H/1D
+//   3 Coin      price, candles (TradingView style), what you hold      tap: actions · scroll: timeframe 15m/1H/4H/1D/1W
 //   4 Actions   native list: buy / sell / alert                        tap: preview
 //   5 Confirm   the order, amount big                                  tap: send · double tap: cancel (15 s)
 // Notes (alert / result / question) sit on top and go away by themselves.
@@ -130,8 +130,8 @@ async function openMarket(): Promise<void> {
 
 // ---------- 3 Coin: price + TradingView-style candles. Scroll changes the timeframe.
 
-const TFS = ['15m', '1H', '4H', '1D'] as const;
-const TF_MS: Record<(typeof TFS)[number], number> = { '15m': 900_000, '1H': 3_600_000, '4H': 14_400_000, '1D': 86_400_000 };
+const TFS = ['15m', '1H', '4H', '1D', '1W'] as const;
+const TF_MS: Record<(typeof TFS)[number], number> = { '15m': 900_000, '1H': 3_600_000, '4H': 14_400_000, '1D': 86_400_000, '1W': 604_800_000 };
 let tf: (typeof TFS)[number] = '1H';
 let bars: (Candle & { time: number })[] = [];
 let barsKey = '';

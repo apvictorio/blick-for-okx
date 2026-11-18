@@ -20,7 +20,7 @@ const h = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | str
   return el;
 };
 const money = (n: number, d = 2) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-const px = (n: number) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 1 : n >= 1 ? 2 : 6 });
+const px = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : 6; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 const pct = (r: number) => `${r >= 0 ? '+' : '−'}${(Math.abs(r) * 100).toFixed(2)}%`;
 const tone = (r: number) => (Math.abs(r) < 0.00005 ? 'flat' : r > 0 ? 'up' : 'down');
 const qty = (n: number) => String(Number(n.toPrecision(5)));
@@ -29,7 +29,10 @@ let portfolio: Portfolio | null = null;
 const live = new Map<string, { last: number; open24h: number }>();
 let tab: Tab = 'portfolio';
 let chartCoin = 'BTC';
-let bar: '15m' | '1H' | '4H' | '1D' = '1H';
+let bar: '15m' | '1H' | '4H' | '1D' | '1W' = '1H';
+let bars: Candle[] = [];            // what the chart holds, oldest first; grows to the left as you zoom out
+let fillsCache: Fill[] = [];
+let loadingOlder = false, noOlder = false;
 let chart: IChartApi | null = null;
 let candles: ISeriesApi<'Candlestick'> | null = null;
 let volume: ISeriesApi<'Histogram'> | null = null;
@@ -108,7 +111,7 @@ function ensureChart() {
     layout: { background: { color: 'transparent' }, textColor: css('--mut'), fontFamily: 'Inter, system-ui, sans-serif', fontSize: 11, attributionLogo: true },
     grid: { vertLines: { color: css('--grid') }, horzLines: { color: css('--grid') } },
     rightPriceScale: { borderVisible: false },
-    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4, fixRightEdge: true },
     crosshair: { horzLine: { labelBackgroundColor: css('--container') }, vertLine: { labelBackgroundColor: css('--container') } },
   });
   candles = chart.addSeries(CandlestickSeries, {
@@ -119,33 +122,24 @@ function ensureChart() {
   volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
   candles.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.22 } });
   markers = createSeriesMarkers(candles, []);
+  // TradingView-like: reaching the left edge (scroll or zoom out) loads older candles instead of showing nothing
+  chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < 15) void loadOlder(); });
 }
 
-async function loadChart() {
-  ensureChart();
-  renderCoinPicker();
-  const coin = chartCoin;
-  const [rows, fills, alerts] = await Promise.all([
-    api<Candle[]>(`/api/candles?coin=${coin}&bar=${bar}&limit=200`).catch(() => []),
-    api<Fill[]>(`/api/fills?coin=${coin}`).catch(() => []),
-    api<Alert[]>('/api/alerts').catch(() => []),
-  ]);
-  if (coin !== chartCoin || !candles || !volume) return;
+/** Puts `bars` and the fills into the series. */
+function paint() {
+  if (!candles || !volume) return;
   const up = css('--up-a'), down = css('--down-a');
-  const ref = rows.at(-1)?.close ?? 1;
-  const precision = ref >= 1000 ? 1 : ref >= 1 ? 2 : 6;
-  candles.applyOptions({ priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision } });
   // OKX's demo market reports odd volume on the forming candle; cap spikes so the history stays readable
-  const vols = rows.map((c) => c.volume).sort((a, b) => a - b);
+  const vols = bars.map((c) => c.volume).sort((a, b) => a - b);
   const cap = (vols[Math.floor(vols.length / 2)] ?? 0) * 6 || Infinity;
-  candles.setData(rows.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })));
-  volume.setData(rows.map((c) => ({ time: c.time as UTCTimestamp, value: Math.min(c.volume, cap), color: c.close >= c.open ? up : down })));
-  lastCandle = rows.at(-1) ?? null;
-
+  candles.setData(bars.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })));
+  volume.setData(bars.map((c) => ({ time: c.time as UTCTimestamp, value: Math.min(c.volume, cap), color: c.close >= c.open ? up : down })));
+  lastCandle = bars.at(-1) ?? null;
   // your executions, snapped to the candle they fell in
-  const step = rows.length > 1 ? rows[1].time - rows[0].time : 3600;
-  markers?.setMarkers(fills
-    .filter((f) => rows.length && f.time >= rows[0].time)
+  const step = bars.length > 1 ? bars[1].time - bars[0].time : 3600;
+  markers?.setMarkers(fillsCache
+    .filter((f) => bars.length && f.time >= bars[0].time)
     .map((f) => ({
       time: (Math.floor(f.time / step) * step) as UTCTimestamp,
       position: f.side === 'buy' ? 'belowBar' : 'aboveBar',
@@ -154,6 +148,47 @@ async function loadChart() {
       text: (f.side === 'buy' ? 'Buy $' : 'Sell $') + Math.round(f.qty * f.px),
     } as const))
     .sort((a, b) => (a.time as number) - (b.time as number)));
+}
+
+/** Older candles from OKX's history endpoint, prepended without moving what you are looking at. */
+async function loadOlder() {
+  if (loadingOlder || noOlder || !bars.length || !chart) return;
+  loadingOlder = true;
+  const key = `${chartCoin}:${bar}`;
+  try {
+    const older = await api<Candle[]>(`/api/candles?coin=${chartCoin}&bar=${bar}&limit=100&until=${bars[0].time * 1000}`).catch(() => []);
+    if (key !== `${chartCoin}:${bar}`) return;
+    const fresh = older.filter((c) => c.time < bars[0].time);
+    if (!fresh.length) { noOlder = true; return; }
+    const range = chart.timeScale().getVisibleLogicalRange();
+    bars = [...fresh, ...bars];
+    paint();
+    if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + fresh.length, to: range.to + fresh.length });
+    if (bars.length >= MAX_BARS) noOlder = true;
+  } finally { loadingOlder = false; }
+  // still empty on the left (a big zoom out)? keep filling, one page at a time
+  const r = chart.timeScale().getVisibleLogicalRange();
+  if (r && r.from < 15 && !noOlder) void loadOlder();
+}
+const MAX_BARS = 2000;
+
+async function loadChart() {
+  ensureChart();
+  renderCoinPicker();
+  const coin = chartCoin;
+  const [rows, fills, alerts] = await Promise.all([
+    api<Candle[]>(`/api/candles?coin=${coin}&bar=${bar}&limit=300`).catch(() => []),
+    api<Fill[]>(`/api/fills?coin=${coin}`).catch(() => []),
+    api<Alert[]>('/api/alerts').catch(() => []),
+  ]);
+  if (coin !== chartCoin || !candles || !volume) return;
+  const ref = rows.at(-1)?.close ?? 1;
+  const precision = ref >= 1000 ? 1 : ref >= 1 ? 2 : 6;
+  candles.applyOptions({ priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision } });
+  // axis like "64,000" rather than "64000.0"
+  chart?.applyOptions({ localization: { priceFormatter: (p: number) => p.toLocaleString('en-US', { maximumFractionDigits: precision }) } });
+  bars = rows; fillsCache = fills; noOlder = false;
+  paint();
 
   // average cost and alert levels as horizontal lines
   for (const l of priceLines) candles.removePriceLine(l);
@@ -166,7 +201,7 @@ async function loadChart() {
   for (const a of alerts.filter((x) => x.kind === 'price' && x.coin === coin)) {
     priceLines.push(candles.createPriceLine({ price: a.price!, color: css('--warn'), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `alert ${a.direction}` }));
   }
-  chart?.timeScale().fitContent();
+  chart?.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 120), to: bars.length + 2 });
   renderChartHeader();
   renderPosition();
 }
@@ -213,6 +248,7 @@ function renderPosition() {
 function liveCandle(last: number) {
   if (!lastCandle || !candles) return;
   lastCandle = { ...lastCandle, close: last, high: Math.max(lastCandle.high, last), low: Math.min(lastCandle.low, last) };
+  bars[bars.length - 1] = lastCandle;
   candles.update({ time: lastCandle.time as UTCTimestamp, open: lastCandle.open, high: lastCandle.high, low: lastCandle.low, close: lastCandle.close });
 }
 
