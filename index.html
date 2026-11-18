@@ -82,6 +82,8 @@
     ul.plain { list-style: none; padding: 0; margin: 0; }
     #alert-list li { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-top: 1px solid var(--line); }
     #alert-list li:first-child { border-top: 0; }
+    #reading-lines li { padding: 7px 0; border-top: 1px solid var(--line); } #reading-lines li:first-child { border-top: 0; }
+    #mic.on { background: var(--pink); border-color: var(--pink); }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
     .grow { flex: 1; }
     .icon-btn { border: 0; background: none; cursor: pointer; font-size: 18px; color: var(--mut); width: 30px; height: 30px; border-radius: 99px; }
@@ -169,10 +171,14 @@
               <div class="row"><span class="big num" id="chart-price">—</span><span class="chip" id="chart-chg"></span></div>
               <div class="seg-group">
                 <button class="seg" data-bar="15m">15m</button><button class="seg" data-bar="1H">1H</button>
-                <button class="seg" data-bar="4H">4H</button><button class="seg" data-bar="1D">1D</button><button class="seg" data-bar="1W">1W</button>
+                <button class="seg" data-bar="4H">4H</button><button class="seg" data-bar="1D">1D</button><button class="seg" data-bar="1W">1W</button><button class="seg" id="reading-toggle" aria-pressed="false" title="Support, resistance and trend line">Reading</button>
               </div>
             </div>
             <div id="chart" style="margin-top:10px"></div>
+          </div>
+          <div class="card" id="reading-card" hidden>
+            <p class="label">Chart reading · a description of the chart, not advice</p>
+            <ul class="plain" id="reading-lines"></ul>
           </div>
           <div class="card">
             <p class="label">Your position</p>
@@ -205,7 +211,8 @@
         <div class="grid">
           <div class="lens-wrap" id="lens-wrap"><div id="lens"></div></div>
           <div class="card">
-            <p class="label">Say it (typed for now)</p>
+            <p class="label">Say it · hold to talk, or type</p>
+            <button class="btn buy" id="mic" hidden style="width:100%;margin-bottom:10px;touch-action:none">Hold to talk</button>
             <form id="form" class="inline"><input id="cmd" placeholder="buy 50 dollars of bitcoin" autocomplete="off" enterkeyhint="send" /><button class="btn buy">Send</button></form>
           </div>
           <div class="card">

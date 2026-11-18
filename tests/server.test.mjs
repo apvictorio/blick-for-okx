@@ -37,6 +37,22 @@ test('intents from speech (pt and en)', () => {
   for (const [phrase, want] of Object.entries(cases)) assert.deepEqual(parseIntent(phrase), want, phrase);
 });
 
+test('speech: mis-hearings repaired, coins matched loosely, navigation and analysis intents', () => {
+  const cases = {
+    'Vem de metade do Solana.': { action: 'sell', coin: 'SOL', fraction: 0.5 },
+    'Mostra o ETRE1 no Semanal.': { action: 'show', coin: 'ETH', tf: '1W' },
+    'Minha visa se o bitcoin cair abaixo de 60 mil.': { action: 'alert', coin: 'BTC', direction: 'below', price: 60000 },
+    'Um dia estão as resistências.': { action: 'analysis' },
+    'análise do bitcoin no diário': { action: 'analysis', coin: 'BTC', tf: '1D' },
+    'mostra o solana no 4 horas': { action: 'show', coin: 'SOL', tf: '4H' },
+    'semana': { action: 'timeframe', tf: '1W' },
+    'no semanal': { action: 'timeframe', tf: '1W' },
+    'volta': { action: 'back' },
+    'where is the resistance': { action: 'analysis' },
+  };
+  for (const [phrase, want] of Object.entries(cases)) assert.deepEqual(parseIntent(phrase), want, phrase);
+});
+
 test('vague or unknown amounts and coins are asked back, never guessed', () => {
   for (const p of ['compra um pouco de bitcoin', 'buy some bitcoin', 'compra bitcoin', 'compra 0,1 btc'])
     assert.equal(parseIntent(p).action, 'unknown', p);
@@ -137,4 +153,50 @@ test('announcements: useful types only, no stablecoin noise, whole symbols', () 
   ];
   const r = relevant(ann, ['BTC', 'SOL', 'USDT']);
   assert.deepEqual(r.map((x) => x.title), ['OKX to list SOL perpetual on new market']);
+});
+
+// ---------- chart reading
+import { analyze, ADVICE, pivots, zones, atr } from '../server/analysis.mjs';
+
+/** Candles from a list of closes: small bodies, wicks of 0.4%. */
+function fromCloses(closes) {
+  return closes.map((c, i) => {
+    const o = i ? closes[i - 1] : c;
+    return { time: 1_700_000_000 + i * 86400, open: o, close: c, high: Math.max(o, c) * 1.004, low: Math.min(o, c) * 0.996 };
+  });
+}
+const wave = (n, base, amp, period, drift = 0) => Array.from({ length: n }, (_, i) => base + drift * i + amp * Math.sin((2 * Math.PI * i) / period));
+
+test('reading: a range shows resistance on top and support at the bottom, tested several times', () => {
+  const c = fromCloses(wave(120, 100, 10, 20));
+  const r = analyze(c, 100);
+  const res = r.zones.find((z) => z.kind === 'resistance'), sup = r.zones.find((z) => z.kind === 'support');
+  assert.ok(res && res.level > 105 && res.touches >= 3, JSON.stringify(res));
+  assert.ok(sup && sup.level < 95 && sup.touches >= 3, JSON.stringify(sup));
+});
+
+test('reading: a rising market has a rising trend line', () => {
+  const c = fromCloses(wave(120, 100, 4, 16, 0.5));
+  const r = analyze(c);
+  assert.equal(r.trend?.kind, 'up');
+  assert.equal(r.structure, 'up');
+  assert.match(r.lines.join('\n'), /Rising trend line/);
+});
+
+test('reading: a falling market has a falling trend line', () => {
+  const c = fromCloses(wave(120, 200, 4, 16, -0.5));
+  assert.equal(analyze(c).trend?.kind, 'down');
+});
+
+test('reading: every sentence is descriptive, never advice', () => {
+  for (const c of [fromCloses(wave(120, 100, 10, 20)), fromCloses(wave(120, 100, 4, 16, 0.5)), fromCloses(wave(120, 200, 4, 16, -0.5))]) {
+    for (const line of analyze(c).lines) assert.doesNotMatch(line, ADVICE, line);
+  }
+  assert.match(analyze(fromCloses([1, 2, 3])).lines[0], /Not enough candles/);
+});
+
+test('reading: zones group pivots at the same price', () => {
+  const c = fromCloses(wave(100, 50, 5, 25));
+  const z = zones(c, atr(c), pivots(c));
+  assert.ok(z.some((x) => x.touches >= 3));
 });

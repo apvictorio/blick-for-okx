@@ -14,6 +14,10 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 | "Buy 50 dollars of bitcoin" → preview → **tap to confirm** | Local grammar (EN/PT), market order in USD (`tgtCcy=quote_ccy`), `banAmend=true` |
 | "Alert me if bitcoin drops below 60k" | Alert engine on the server, fed by the OKX price WebSocket |
 | OKX announcements about the coins you hold | `GET /api/v5/support/announcements`, filtered |
+| **Voice**: hold the touchpad (or ring), speak, release | G2 mic (PCM 16 kHz) → backend → Whisper (transformers.js, CPU, no external API) → the same command grammar |
+| **Chart reading**: support/resistance zones, trend line, structure, double top/bottom, range | Plain code over OKX candles (`server/analysis.mjs`), fixed descriptive sentences, never advice |
+
+**No AI on the money path, no agent.** Voice is speech-to-text plus a grammar (`server/intent.mjs`) that also repairs typical mis-hearings ("vem de" → "vende") and matches coin names loosely. The chart reading is deterministic: the same chart gives the same reading, and its sentences only describe (where price reacted, how many times); a test checks none of them reads as advice.
 
 Design rules: one thing on screen, a few words. Nothing vague becomes an order ("buy some bitcoin" asks "how much?"). A preview expires in 15 s and can be confirmed once. Voice orders are capped at $1,000.
 
@@ -53,7 +57,9 @@ evenhub-simulator http://127.0.0.1:5174
 
 **On a real G2:** run `HOST=<your LAN or Tailscale IP> npm run dev`, put that URL in `app.json` → `permissions.network.whitelist`, and open it from the Even app (developer mode). `evenhub qr` generates a QR code for the dev server.
 
-**Controls:** tap = open / confirm · double tap = back / cancel · scroll = move. In the browser: Enter, Esc, ↑, ↓, or the on-page buttons.
+**Controls:** tap = go in / confirm · double tap = back one level / cancel · scroll = list selection or chart timeframe · **hold = talk**. In the browser: Enter, Esc, ↑, ↓, or the on-page buttons.
+
+**Voice model:** the first start downloads Whisper small (~250 MB) to `~/.cache/okx-g2/models`. Options in `.env`: `STT_MODEL` (e.g. `onnx-community/whisper-base`, faster, less accurate), `STT_LANG` (`portuguese`, `english`, or empty for auto-detect). Measured on a laptop CPU: ~2 s per short command with small, ~1 s with base.
 
 ## Tests
 

@@ -72,6 +72,9 @@ export class Screens {
 
   showing(name: string) { return this.current === name; }
 
+  /** Other bridge calls (microphone) go through the same queue as drawing. */
+  run<T>(fn: () => Promise<T>): Promise<T> { return this.call(fn); }
+
   /** Same layout: only changed texts are sent (~50-95 ms each, no flicker). New layout: page rebuilt (~100 ms) and images resent. */
   async show(l: Layout, raw: Record<string, string>) {
     const texts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, lensSafe(v)]));
@@ -245,6 +248,15 @@ export const L_COIN = (menu: MenuItem[]): Layout => ({ name: 'coin', menu, boxes
   { id: 6, name: 'chartL', x: 0, y: 104, w: 288, h: 144 },
   { id: 7, name: 'chartR', x: 288, y: 104, w: 288, h: 144 },
 ] });
+
+/** Chart reading: the candles with zones and trend line, and up to three plain sentences under them. */
+export const L_READ: Layout = { name: 'read', boxes: [
+  { id: 2, name: 'label', x: M, y: 6, w: 544, h: 30, brightness: 2 },
+  { id: 3, name: 'lines', x: M, y: 186, w: 544, h: 98, brightness: 3 },
+], images: [
+  { id: 4, name: 'chartL', x: 0, y: 36, w: 288, h: 144 },
+  { id: 5, name: 'chartR', x: 288, y: 36, w: 288, h: 144 },
+] };
 
 /** Order confirmation: what you do in words, the amount BIG, details, countdown. */
 export const L_CONFIRM: Layout = { name: 'confirm', boxes: [

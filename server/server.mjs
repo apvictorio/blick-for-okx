@@ -8,6 +8,8 @@ import { Orders } from './orders.mjs';
 import { Alerts } from './alerts.mjs';
 import { parseIntent } from './intent.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
+import { analyze, ADVICE } from './analysis.mjs';
+import * as stt from './stt.mjs';
 
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env: rehearsal mode */ }
 
@@ -69,11 +71,26 @@ async function command(text) {
       return { kind: 'price', coin: intent.coin, last: t.last, chg24h: t.open24h ? t.last / t.open24h - 1 : 0 };
     }
     case 'portfolio': return { kind: 'portfolio', ...(await account.portfolio()) };
+    // navigation and chart reading: the app moves; the server only checks the coin exists
+    case 'show': case 'analysis': case 'timeframe': case 'back': return { kind: intent.action, ...intent };
     default: return { kind: 'ask', lines: [intent.ask ?? "Didn't get that. Try: buy 50 dollars of bitcoin"] };
   }
 }
 
+const candlesOf = async (coin, bar, limit) =>
+  (await okx.public('/api/v5/market/candles', { instId: `${coin}-USDT`, bar, limit }))
+    .map((r) => ({ time: Math.floor(+r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] })).reverse();
+
 const routes = {
+  'GET /api/analysis': async (_, q) => {
+    const coin = String(q.get('coin') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const bar = ['15m', '1H', '4H', '1D', '1W'].includes(q.get('bar')) ? q.get('bar') : '1D';
+    const c = await candlesOf(coin, bar, 200);
+    const last = (await market.ticker(`${coin}-USDT`).catch(() => null))?.last ?? c.at(-1)?.close;
+    const r = analyze(c, last);
+    r.lines = r.lines.filter((l) => !ADVICE.test(l)); // belt and braces: a reading never reads as advice
+    return { coin, bar, ...r };
+  },
   'GET /api/status': async () => ({ mode: account.mode, alerts: alerts.list().length }),
   'GET /api/portfolio': () => account.portfolio(),
   'POST /api/command': (b) => command(String(b.text ?? '')),
@@ -131,6 +148,24 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(keep); clients.delete(res); });
     return;
   }
+  if (req.method === 'POST' && path === '/api/voice') {
+    // raw PCM 16 kHz s16le mono from the glasses (or phone) microphone -> text -> the same command path as typing
+    try {
+      const parts = []; let size = 0;
+      for await (const ch of req) { size += ch.length; if (size > 1_200_000) throw new Error('recording too long'); parts.push(ch); }
+      const pcm = Buffer.concat(parts);
+      if (pcm.length < 16000) throw new Error('too short');
+      const t0 = Date.now();
+      const text = await stt.transcribe(pcm);
+      log('voice', `${(pcm.length / 32000).toFixed(1)}s audio, ${Date.now() - t0} ms ->`, JSON.stringify(text));
+      const result = text ? await command(text).catch((e) => ({ kind: 'error', error: e.okxMsg ?? e.message })) : { kind: 'ask', lines: ["Didn't hear anything"] };
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ text, result }));
+    } catch (e) {
+      log('voice error', e.message);
+      res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
   const handler = routes[`${req.method} ${path}`];
   if (!handler) { res.writeHead(404).end(); return; }
   try {
@@ -150,5 +185,7 @@ const server = http.createServer(async (req, res) => {
 if (okx.hasKey) await okx.syncClock().catch((e) => log('clock sync failed:', e.message));
 const held = await refreshWatch();
 for (const c of held) alerts.addMove({ coin: c, pct: 0.02, windowMs: 10 * 60_000 }); // default: 2% in 10 min
+// load the speech model in the background (first run downloads it once)
+stt.warmUp().then(() => log(`speech model ready: ${stt.MODEL}`), (e) => log('speech model failed to load:', e.message));
 server.listen(PORT, '127.0.0.1', () => log(`server on http://127.0.0.1:${PORT} · mode: ${account.mode}${account.mode === 'rehearsal' ? ' (no demo key in .env: sample portfolio, orders are not sent)' : ' (OKX demo trading)'}`));
 process.on('SIGINT', () => { market.close(); server.close(); process.exit(0); });

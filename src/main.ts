@@ -4,18 +4,20 @@
 //   2 Assets    native list: each asset + "Buy another coin"           tap: open
 //     Watchlist native list: coins you follow (● = you hold it)        tap: open
 //   3 Coin      price, candles (TradingView style), what you hold      tap: actions · scroll: timeframe 15m/1H/4H/1D/1W
-//   4 Actions   native list: buy / sell / alert                        tap: preview
+//   4 Actions   native list: chart reading / buy / sell / alert        tap: preview
+//     Reading   zones + trend line on the candles, 3 plain sentences   scroll: timeframe · tap / double tap: back
 //   5 Confirm   the order, amount big                                  tap: send · double tap: cancel (15 s)
 // Notes (alert / result / question) sit on top and go away by themselves.
 // Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
-import { OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, type MenuItem } from './screens';
-import { allocation, candleChart, hero, loadFont, type Candle } from './render';
+// Voice: HOLD to talk, release to send. The backend transcribes (Whisper) and the same grammar runs the command.
+import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
+import { Screens, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, L_READ, type MenuItem } from './screens';
+import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'COIN' | 'ACTIONS' | 'CONFIRM' | 'NOTE' | 'INFO';
+type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'COIN' | 'ACTIONS' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => void | Promise<void> };
 type MarketCoin = { coin: string; last: number; chg24h: number };
@@ -139,6 +141,7 @@ let chartAt = 0, chartLast = 0;
 
 async function openCoin(ccy: string, from: 'ASSETS' | 'MARKET') {
   coin = { ccy, from };
+  reading = null;
   return drawCoin(true);
 }
 
@@ -186,6 +189,7 @@ function actions() {
   const round = (x: number) => Number(x.toPrecision(3));
   const mine = Boolean(rowOf(ccy));
   return showPick('ACTIONS', `${ccy}  ·  ${price(p)}`, [
+    { label: `Chart reading  ·  support, resistance, trend`, run: () => openReading(ccy) },
     { label: `Buy $25 of ${ccy}`, run: () => command(`buy 25 dollars of ${ccy}`) },
     { label: `Buy $100 of ${ccy}`, run: () => command(`buy 100 dollars of ${ccy}`) },
     ...(mine ? [
@@ -243,7 +247,16 @@ async function info(title: string, lines: string[]) {
 async function command(text: string) {
   log(`> ${text}`);
   try {
-    const r = await api<any>('/api/command', { text });
+    await handleResult(await api<any>('/api/command', { text }));
+  } catch (e: any) {
+    log('error: ' + e.message);
+    await showNote(`Can't do that\n${e.message}`, '', 4500);
+  }
+}
+
+/** One place for what a command (typed, list, phone or voice) turns into. */
+async function handleResult(r: any, heard?: string) {
+  {
     if (r.kind === 'preview') {
       pending = { preview: r, until: Date.now() + r.expiresInMs };
       screen = 'CONFIRM';
@@ -257,11 +270,73 @@ async function command(text: string) {
     } else if (r.kind === 'portfolio') { portfolio = r; await home(); }
     else if (r.kind === 'price') await showNote(`${r.coin}  ${price(r.last)}\n${move(r.chg24h)}  24h`);
     else if (r.kind === 'info') await showNote(`● ${r.lines[0]}`, 'shows here and on your phone', 3500);
-    else await showNote(r.lines?.[0] ?? 'OK', '', 4000);
-  } catch (e: any) {
-    log('error: ' + e.message);
-    await showNote(`Can't do that\n${e.message}`, '', 4500);
+    else if (r.kind === 'show') {
+      if (r.tf) tf = r.tf;
+      note = null;
+      await openCoin(r.coin, rowOf(r.coin) ? 'ASSETS' : 'MARKET');
+    } else if (r.kind === 'analysis') { note = null; await openReading(r.coin, r.tf); }
+    else if (r.kind === 'timeframe') {
+      tf = r.tf;
+      note = null;
+      if (reading) await openReading(reading); else if (coin) await drawCoin(true); else await showNote('Open a coin first', 'say: show bitcoin weekly', 3000);
+    } else if (r.kind === 'back') { const b = note?.back; note = null; await b?.(); gesture('double'); }
+    else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500);
+    else await showNote(heard ? `"${heard}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500);
   }
+}
+
+// ---------- chart reading: zones + trend line from the backend (plain code, no AI), drawn on the candles
+
+let reading: string | null = null; // coin being read
+
+async function openReading(ccy?: string, t?: (typeof TFS)[number]) {
+  const c = ccy ?? coin?.ccy;
+  if (!c) return showNote('Which coin?', 'say: chart reading of bitcoin', 3500);
+  if (!coin || coin.ccy !== c) coin = { ccy: c, from: rowOf(c) ? 'ASSETS' : 'MARKET' };
+  if (t) tf = t;
+  reading = c;
+  screen = 'READ';
+  const label = `${c}  ${tf}  ·  chart reading`;
+  await screens.show(L_READ, { label, lines: 'Reading the chart...' });
+  const [r, rows] = await Promise.all([
+    api<{ lines: string[]; zones: { lo: number; hi: number; name: string }[]; trend: Overlay['trend'] }>(`/api/analysis?coin=${c}&bar=${tf}`).catch(() => null),
+    api<(Candle & { time: number })[]>(`/api/candles?coin=${c}&bar=${tf}&limit=60`).catch(() => []),
+  ]);
+  if (screen !== 'READ' || reading !== c) return;
+  if (!r) return screens.show(L_READ, { label, lines: "Couldn't read this chart now." });
+  await screens.show(L_READ, { label: `${label}  ·  not advice`, lines: r.lines.slice(0, 3).join('\n') || 'Nothing clear on this chart.' });
+  const [a, b] = candleChart(rows, 576, 144, last(c), { zones: r.zones.map((z) => ({ lo: z.lo, hi: z.hi, name: z.name })), trend: r.trend });
+  screens.image('chartL', a); screens.image('chartR', b);
+}
+
+// ---------- voice: hold to talk on the glasses (or the phone), release to send
+
+let rec: { parts: Uint8Array[]; size: number; timer?: ReturnType<typeof setTimeout> } | null = null;
+
+async function startListening(source: 'glasses' | 'phone' = 'glasses') {
+  if (!bridge || rec || screen === 'CONFIRM') return; // never talk over an order being confirmed
+  rec = { parts: [], size: 0 };
+  rec.timer = setTimeout(() => void stopListening(), 15_000);
+  await showNote('● Listening...', 'release to send', 0);
+  await screens.run(() => bridge!.audioControl(true, source === 'phone' ? AudioInputSource.Phone : AudioInputSource.Glasses)).catch((e) => log('mic: ' + e));
+}
+
+function onAudio(pcm: Uint8Array) { if (rec) { rec.parts.push(pcm); rec.size += pcm.length; } }
+
+async function stopListening() {
+  if (!rec) return;
+  const r = rec; rec = null; clearTimeout(r.timer);
+  await screens.run(() => bridge!.audioControl(false)).catch(() => {});
+  if (r.size < 16_000) return showNote("Didn't hear anything", 'hold, speak, then release', 2500); // < 0.5 s
+  const pcm = new Uint8Array(r.size);
+  let off = 0; for (const p of r.parts) { pcm.set(p, off); off += p.length; }
+  await showNote('● Got it...', '', 0);
+  const res = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm })
+    .then((x) => x.json()).catch((e) => ({ error: String(e) }));
+  if (res.error) return showNote(`Couldn't understand\n${res.error}`, '', 3500);
+  log(`heard: "${res.text}"`);
+  bus.emit('log', `voice -> ${res.result?.kind}`);
+  await handleResult(res.result, res.text);
 }
 
 async function confirm() {
@@ -325,6 +400,10 @@ function gesture(g: Gesture, listIndex?: number) {
       else if (g === 'double') void (coin?.from === 'MARKET' ? openMarket() : assets());
       return;
     }
+    case 'READ':
+      if (g === 'up' || g === 'down') { tf = TFS[(TFS.indexOf(tf) + (g === 'down' ? 1 : -1) + TFS.length) % TFS.length]; void openReading(reading ?? undefined); }
+      else if (g === 'tap' || g === 'double') { reading = null; void drawCoin(); }
+      return;
     case 'CONFIRM':
       if (g === 'tap') void confirm(); else if (g === 'double') void cancel();
       return;
@@ -344,8 +423,10 @@ function gesture(g: Gesture, listIndex?: number) {
 function onEvent(ev: EvenHubEvent) {
   const anyEv = ev as any;
   if (anyEv.menuItemClickEvent?.itemID) { void menuItem(anyEv.menuItemClickEvent.itemID); return; }
-  if (ev.audioEvent) return; // voice input: next step
+  if (ev.audioEvent) { onAudio(ev.audioEvent.audioPcm as Uint8Array); return; } // many chunks per second: never a gesture
   const t = ev.listEvent?.eventType ?? ev.textEvent?.eventType ?? ev.sysEvent?.eventType;
+  if (t === OsEventTypeList.LONG_PRESS_EVENT) { void startListening('glasses'); return; }
+  if (t === OsEventTypeList.LONG_PRESS_RELEASE_EVENT) { void stopListening(); return; }
   const idx = ev.listEvent?.currentSelectItemIndex;
   if (t === undefined || t === OsEventTypeList.CLICK_EVENT) gesture('tap', idx); // CLICK arrives without eventType
   else if (t === OsEventTypeList.DOUBLE_CLICK_EVENT) gesture('double');
@@ -395,6 +476,8 @@ async function start() {
   bridge?.onEvenHubEvent(onEvent);
   bus.actions = {
     command, confirm, cancel: () => cancel(), gesture: (g) => gesture(g), menuItem,
+    listen: (on) => void (on ? startListening('phone') : stopListening()),
+    hasMic: () => Boolean(bridge),
     focusCoin: (ccy) => { if (screen === 'HOME' || screen === 'ASSETS' || screen === 'COIN') void openCoin(ccy, rowOf(ccy) ? 'ASSETS' : 'MARKET'); },
   };
   initPhone();

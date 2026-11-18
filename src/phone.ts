@@ -1,7 +1,7 @@
 // Phone surface: a small trading dashboard (Portfolio, Chart, Alerts, Glasses).
 // Charts use TradingView Lightweight Charts (Apache-2.0); the attribution logo stays on, as its license asks.
 import {
-  CandlestickSeries, HistogramSeries, LineStyle, createChart, createSeriesMarkers,
+  CandlestickSeries, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import { api, bus, type Portfolio, type Row } from './bus';
@@ -33,6 +33,10 @@ let bar: '15m' | '1H' | '4H' | '1D' | '1W' = '1H';
 let bars: Candle[] = [];            // what the chart holds, oldest first; grows to the left as you zoom out
 let fillsCache: Fill[] = [];
 let loadingOlder = false, noOlder = false;
+let readingOn = false;
+let readingLines: IPriceLine[] = [];
+let trendSeries: ISeriesApi<'Line'> | null = null;
+type Reading = { lines: string[]; zones: { lo: number; hi: number; name: string; touches: number; kind: string }[]; trend: { from: { time: number; price: number }; to: { time: number; price: number } } | null };
 let chart: IChartApi | null = null;
 let candles: ISeriesApi<'Candlestick'> | null = null;
 let volume: ISeriesApi<'Histogram'> | null = null;
@@ -202,8 +206,36 @@ async function loadChart() {
     priceLines.push(candles.createPriceLine({ price: a.price!, color: css('--warn'), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `alert ${a.direction}` }));
   }
   chart?.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 120), to: bars.length + 2 });
+  void applyReading();
   renderChartHeader();
   renderPosition();
+}
+
+/** Chart reading (same engine as the glasses): zones as dashed levels, trend line, plain sentences. */
+async function applyReading() {
+  if (!candles || !chart) return;
+  for (const l of readingLines) candles.removePriceLine(l);
+  readingLines = [];
+  trendSeries?.setData([]);
+  $('#reading-card').hidden = !readingOn;
+  $('#reading-toggle').setAttribute('aria-pressed', String(readingOn));
+  if (!readingOn) return;
+  const key = `${chartCoin}:${bar}`;
+  const r = await api<Reading>(`/api/analysis?coin=${chartCoin}&bar=${bar}`).catch(() => null);
+  if (!r || key !== `${chartCoin}:${bar}` || !readingOn) return;
+  for (const z of r.zones) {
+    const color = z.kind === 'support' ? css('--up') : z.kind === 'resistance' ? css('--down') : css('--mut');
+    readingLines.push(candles.createPriceLine({ price: z.hi, color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: `${z.name} ×${z.touches}` }));
+    readingLines.push(candles.createPriceLine({ price: z.lo, color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' }));
+  }
+  if (r.trend && bars.length) {
+    trendSeries ??= chart.addSeries(LineSeries, { color: css('--ink2'), lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+    const { from, to } = r.trend;
+    const at = (t: number) => from.price + ((to.price - from.price) * (t - from.time)) / (to.time - from.time || 1);
+    const end = bars.at(-1)!.time;
+    trendSeries.setData([{ time: from.time as UTCTimestamp, value: from.price }, { time: end as UTCTimestamp, value: at(end) }]);
+  }
+  $('#reading-lines').replaceChildren(...r.lines.map((l) => h('li', {}, l)));
 }
 
 function renderCoinPicker() {
@@ -285,6 +317,14 @@ function hideSheet() { $('#sheet').hidden = true; clearInterval(sheetTimer); }
 export function initPhone() {
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab as Tab)));
   document.querySelectorAll<HTMLElement>('[data-bar]').forEach((b) => b.addEventListener('click', () => { bar = b.dataset.bar as typeof bar; void loadChart(); }));
+  $('#reading-toggle').addEventListener('click', () => { readingOn = !readingOn; void applyReading(); });
+  // phone microphone through the Even SDK: press and hold to talk
+  const mic = $('#mic');
+  if (bus.actions?.hasMic()) mic.hidden = false;
+  const down = (e: Event) => { e.preventDefault(); mic.classList.add('on'); mic.textContent = 'Listening... release to send'; bus.actions?.listen(true); };
+  const up = () => { if (!mic.classList.contains('on')) return; mic.classList.remove('on'); mic.textContent = 'Hold to talk'; bus.actions?.listen(false); };
+  mic.addEventListener('pointerdown', down);
+  mic.addEventListener('pointerup', up); mic.addEventListener('pointerleave', up); mic.addEventListener('pointercancel', up);
   $('#form').addEventListener('submit', (e) => {
     e.preventDefault();
     const input = $<HTMLInputElement>('#cmd');

@@ -32,7 +32,12 @@ export function hero(text: string, w: number, h: number, weight = 600): HTMLCanv
   return c;
 }
 
-export type Candle = { open: number; high: number; low: number; close: number };
+export type Candle = { open: number; high: number; low: number; close: number; time?: number };
+/** Chart reading drawn over the candles: zones as bands, a trend line between two (time, price) points. */
+export type Overlay = {
+  zones?: { lo: number; hi: number; name: string }[];
+  trend?: { from: { time: number; price: number }; to: { time: number; price: number } } | null;
+};
 
 /** Round price levels inside [lo, hi]: steps of 1, 2, 2.5 or 5 x 10^k, about `count` of them. */
 export function niceLevels(lo: number, hi: number, count: number): number[] {
@@ -49,13 +54,15 @@ export function niceLevels(lo: number, hi: number, count: number): number[] {
  * One colour, so the classic convention: HOLLOW = up, FILLED = down. The last price is a dashed line ending in an
  * inverted tag on the axis. Only the right tile changes while the last candle moves: send just that one.
  */
-export function candleChart(rows: Candle[], w = 576, h = 144, livePrice?: number): [HTMLCanvasElement, HTMLCanvasElement] {
+export function candleChart(rows: Candle[], w = 576, h = 144, livePrice?: number, overlay?: Overlay): [HTMLCanvasElement, HTMLCanvasElement] {
   const { c, ctx } = canvas(w, h);
   const axisW = 84, pad = 8;
   const plotW = w - axisW - pad;
   if (rows.length > 1) {
     const data = rows.map((r, i) => (i === rows.length - 1 && livePrice ? { ...r, close: livePrice, high: Math.max(r.high, livePrice), low: Math.min(r.low, livePrice) } : r));
     let lo = Math.min(...data.map((d) => d.low)), hi = Math.max(...data.map((d) => d.high));
+    // a reading's nearest zones should be visible even if the candles don't reach them
+    for (const z of overlay?.zones ?? []) { if (z.hi > hi && z.lo < hi + (hi - lo) * 0.5) hi = z.hi; if (z.lo < lo && z.hi > lo - (hi - lo) * 0.5) lo = z.lo; }
     const span = hi - lo || hi * 0.01;
     lo -= span * 0.06; hi += span * 0.06;
     const y = (v: number) => pad + (1 - (v - lo) / (hi - lo)) * (h - pad * 2);
@@ -68,8 +75,28 @@ export function candleChart(rows: Candle[], w = 576, h = 144, livePrice?: number
     for (const l of levels) { ctx.beginPath(); ctx.moveTo(pad, l.gy); ctx.lineTo(w - axisW, l.gy); ctx.stroke(); }
     ctx.setLineDash([]);
 
-    // 2. candles: hollow = up, filled = down
     const step = plotW / data.length;
+
+    // 1b. reading: zones as dim bands with their name, then the trend line (under the candles)
+    for (const z of overlay?.zones ?? []) {
+      const top = y(z.hi), bot = y(z.lo);
+      if (bot < 0 || top > h) continue;
+      ctx.fillStyle = '#262626'; ctx.fillRect(pad, Math.max(0, top), plotW, Math.min(h, bot) - Math.max(0, top));
+      ctx.fillStyle = '#9a9a9a'; ctx.font = `600 15px ${FONT}, sans-serif`; ctx.textBaseline = 'middle';
+      ctx.fillText(z.name, pad + 4, Math.min(h - 8, Math.max(8, (top + bot) / 2)));
+    }
+    const tr = overlay?.trend;
+    if (tr && rows[0]?.time && rows.length > 1) {
+      // x by time: candles are evenly spaced, so time maps linearly onto the candle index
+      const t0 = rows[0].time!, dt = (rows.at(-1)!.time! - t0) / (rows.length - 1);
+      const xAt = (t: number) => pad + ((t - t0) / dt) * step + step / 2;
+      const pAt = (t: number) => tr.from.price + ((tr.to.price - tr.from.price) * (t - tr.from.time)) / (tr.to.time - tr.from.time || 1);
+      const tStart = Math.max(tr.from.time, t0), tEnd = rows.at(-1)!.time! + dt;
+      ctx.strokeStyle = '#d0d0d0'; ctx.lineWidth = 2; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(xAt(tStart), y(pAt(tStart))); ctx.lineTo(Math.min(w - axisW, xAt(tEnd)), y(pAt(tEnd))); ctx.stroke();
+    }
+
+    // 2. candles: hollow = up, filled = down
     const body = Math.max(3, Math.floor(step * 0.62));
     data.forEach((d, i) => {
       const cx = Math.round(pad + i * step + step / 2);

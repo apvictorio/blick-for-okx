@@ -22,6 +22,8 @@ export type Actions = {
   gesture(g: 'tap' | 'double' | 'up' | 'down'): void;
   menuItem(id: number): Promise<void>;
   focusCoin(ccy: string): void;
+  listen(on: boolean): void;   // phone microphone: press to start, release to send
+  hasMic(): boolean;           // only inside the Even app (the SDK owns the microphones)
 };
 
 const target = new EventTarget();
