@@ -220,16 +220,14 @@ export const L_LOADING: Layout = { name: 'loading', boxes: [
   { id: 3, name: 'sub', x: M, y: 150, w: 544, h: 40, brightness: 2 },
 ] };
 
-/** Level 1, Home: what the portfolio is worth, how it moved, and how it is split between assets. */
+/** Level 1, Home: what the portfolio is worth, how it moved, and how it is split between assets. Nothing else. */
 export const L_HOME = (menu: MenuItem[]): Layout => ({ name: 'home', menu, boxes: [
-  { id: 2, name: 'label', x: M, y: 8, w: 300, h: 34, brightness: 3 },
-  { id: 3, name: 'tag', x: 440, y: 8, w: 120, h: 34, brightness: 2 },
-  { id: 4, name: 'chg', x: 330, y: 62, w: 230, h: 40 },
-  { id: 5, name: 'foot', x: M, y: 248, w: 544, h: 34, brightness: 2 },
+  { id: 2, name: 'label', x: M, y: 8, w: 300, h: 32, brightness: 2 },
+  { id: 3, name: 'chg', x: 400, y: 8, w: 160, h: 32, brightness: 3 },
 ], images: [
-  { id: 6, name: 'hero', x: M, y: 38, w: 288, h: 84 },
-  { id: 7, name: 'allocL', x: 0, y: 138, w: 288, h: 96 },
-  { id: 8, name: 'allocR', x: 288, y: 138, w: 288, h: 96 },
+  { id: 4, name: 'hero', x: M, y: 44, w: 288, h: 84 },
+  { id: 5, name: 'allocL', x: 0, y: 166, w: 288, h: 96 },
+  { id: 6, name: 'allocR', x: 288, y: 166, w: 288, h: 96 },
 ] });
 
 /** Levels 2 and 4 (your assets, market, actions): a title that says where you are + the native list. */
@@ -237,16 +235,15 @@ export const L_PICK = (key: string, items: string[]): Layout => ({ name: `pick:$
   { id: 2, name: 'title', x: M, y: 8, w: 544, h: 36, brightness: 3 },
 ], list: { id: 3, name: 'pick', x: M, y: 46, w: 544, h: 236, items } });
 
-/** Level 3, a coin: path + timeframe on top, price BIG (image), 24h change, TradingView-style candles, what you hold. */
+/** Level 3, a coin: name + timeframe and 24h on one quiet line, the price BIG, the candles, a dim line of what you hold. */
 export const L_COIN = (menu: MenuItem[]): Layout => ({ name: 'coin', menu, boxes: [
-  { id: 2, name: 'label', x: M, y: 6, w: 330, h: 32, brightness: 3 },
-  { id: 3, name: 'tf', x: 350, y: 6, w: 210, h: 32, brightness: 2 },
-  { id: 4, name: 'chg', x: 300, y: 46, w: 260, h: 36 },
-  { id: 5, name: 'foot', x: M, y: 250, w: 544, h: 34, brightness: 3 },
+  { id: 2, name: 'label', x: M, y: 6, w: 300, h: 32, brightness: 2 },
+  { id: 3, name: 'chg', x: 400, y: 6, w: 160, h: 32, brightness: 3 },
+  { id: 4, name: 'foot', x: M, y: 252, w: 544, h: 32, brightness: 2 },
 ], images: [
-  { id: 6, name: 'hero', x: M, y: 36, w: 280, h: 58 },
-  { id: 7, name: 'chartL', x: 0, y: 100, w: 288, h: 144 },
-  { id: 8, name: 'chartR', x: 288, y: 100, w: 288, h: 144 },
+  { id: 5, name: 'hero', x: M, y: 36, w: 280, h: 60 },
+  { id: 6, name: 'chartL', x: 0, y: 104, w: 288, h: 144 },
+  { id: 7, name: 'chartR', x: 288, y: 104, w: 288, h: 144 },
 ] });
 
 /** Order confirmation: what you do in words, the amount BIG, details, countdown. */

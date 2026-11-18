@@ -24,7 +24,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 // ---------- formatting for a glance (glyphs the G2 font has: no "≈", no "−")
 const money = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: n >= 10_000 ? 0 : 2, maximumFractionDigits: n >= 10_000 ? 0 : 2 });
-const price = (n: number) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 1 : n >= 1 ? 2 : 4 });
+// fixed decimals so the big number doesn't change width as the price moves
+const price = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : 4; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 const move = (r: number) => Math.abs(r) < 0.0005 ? '0.0%' : `${r > 0 ? '△' : '▽'} ${(Math.abs(r) * 100).toFixed(1)}%`;
 const qty = (n: number) => String(Number(n.toPrecision(4)));
 const bar = (left: number, total: number, width = 12) => { const n = Math.round((left / total) * width); return '█'.repeat(n) + '▒'.repeat(width - n); };
@@ -87,10 +88,8 @@ async function home(full = true) {
   screen = 'HOME';
   const t = totals();
   await screens.show(L_HOME(MENU), {
-    label: 'PORTFOLIO',
-    tag: portfolio?.mode === 'demo' ? 'DEMO' : 'REHEARSAL',
+    label: portfolio?.mode === 'demo' ? 'Portfolio  ·  demo' : 'Portfolio',
     chg: `${move(t.chg)}  24h`,
-    foot: 'tap  ·  your assets, buy and sell',
   });
   const text = money(t.total);
   if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 288, 84)); }
@@ -158,10 +157,9 @@ async function drawCoin(full = true) {
   const r = rowOf(ccy);
   const p = last(ccy) ?? 0;
   await screens.show(L_COIN(MENU), {
-    label: `${coin.from === 'MARKET' ? 'WATCHLIST' : 'PORTFOLIO'}  /  ${ccy}`,
-    tf: TFS.map((t) => (t === tf ? `[${t}]` : t)).join('  '),
+    label: `${ccy}   ${tf}`,
     chg: `${move(chg(ccy, r?.chg24h))}  24h`,
-    foot: r ? `${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : `You don't hold ${ccy}  ·  tap to buy or set an alert`,
+    foot: r ? `You hold ${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : '',
   });
   const text = price(p);
   if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 280, 58)); }

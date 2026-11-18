@@ -34,6 +34,16 @@ export function hero(text: string, w: number, h: number, weight = 600): HTMLCanv
 
 export type Candle = { open: number; high: number; low: number; close: number };
 
+/** Round price levels inside [lo, hi]: steps of 1, 2, 2.5 or 5 x 10^k, about `count` of them. */
+export function niceLevels(lo: number, hi: number, count: number): number[] {
+  const raw = (hi - lo) / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(Number(v.toPrecision(12)));
+  return out;
+}
+
 /**
  * TradingView-style candles for the lens, as two 288-wide tiles (left = older candles, right = recent + price axis).
  * One colour, so the classic convention: HOLLOW = up, FILLED = down. The last price is a dashed line ending in an
@@ -49,6 +59,16 @@ export function candleChart(rows: Candle[], w = 576, h = 144, livePrice?: number
     const span = hi - lo || hi * 0.01;
     lo -= span * 0.06; hi += span * 0.06;
     const y = (v: number) => pad + (1 - (v - lo) / (hi - lo)) * (h - pad * 2);
+    const label = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 1 ? v.toFixed(2) : v.toPrecision(3));
+    const lastV = data.at(-1)!.close, ly = y(lastV);
+    const levels = niceLevels(lo, hi, 4).map((v) => ({ v, gy: Math.round(y(v)) + 0.5 })).filter((l) => l.gy > pad + 4 && l.gy < h - pad - 2);
+
+    // 1. grid: round price levels, faint, behind everything
+    ctx.strokeStyle = '#3c3c3c'; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
+    for (const l of levels) { ctx.beginPath(); ctx.moveTo(pad, l.gy); ctx.lineTo(w - axisW, l.gy); ctx.stroke(); }
+    ctx.setLineDash([]);
+
+    // 2. candles: hollow = up, filled = down
     const step = plotW / data.length;
     const body = Math.max(3, Math.floor(step * 0.62));
     data.forEach((d, i) => {
@@ -62,16 +82,13 @@ export function candleChart(rows: Candle[], w = 576, h = 144, livePrice?: number
       if (up) { ctx.lineWidth = 2; ctx.strokeRect(cx - body / 2 + 1, top + 1, body - 2, Math.max(1, bh - 2)); }
       else ctx.fillRect(cx - body / 2, top, body, bh);
     });
-    // price axis: high, middle, low (dim), last price as an inverted tag
-    const label = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 1 ? v.toFixed(2) : v.toPrecision(3));
+
+    // 3. axis labels on the levels, then the last price: dashed line + inverted tag (the tag wins over a label)
     ctx.font = `500 17px ${FONT}, sans-serif`; ctx.textBaseline = 'middle';
     const ax = w - axisW + 6;
-    const lastV = data.at(-1)!.close, ly = y(lastV);
-    for (const v of [hi - span * 0.06, (hi + lo) / 2, lo + span * 0.06]) {
-      if (Math.abs(y(v) - ly) < 18) continue; // the tag wins
-      ctx.fillStyle = '#7a7a7a'; ctx.fillText(label(v), ax, y(v));
-    }
-    ctx.setLineDash([4, 5]); ctx.strokeStyle = '#8a8a8a'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#8a8a8a';
+    for (const l of levels) if (Math.abs(l.gy - ly) >= 18) ctx.fillText(label(l.v), ax, l.gy);
+    ctx.setLineDash([4, 5]); ctx.strokeStyle = '#9a9a9a'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad, ly); ctx.lineTo(w - axisW, ly); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(w - axisW + 1, ly - 12, axisW - 3, 24, 4); ctx.fill();
     ctx.fillStyle = '#000'; ctx.font = `700 17px ${FONT}, sans-serif`; ctx.fillText(label(lastV), ax, ly + 1);
