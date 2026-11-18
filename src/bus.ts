@@ -15,6 +15,7 @@ export type Events = {
   order: { coin: string };
   /** Choosing how much to buy or sell (glasses and phone at the same time). null = closed. */
   amount: Amount | null;
+  watchlist: string[];
   log: string;
 };
 

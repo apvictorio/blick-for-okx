@@ -1,6 +1,9 @@
 // Local backend for the G2 app. Holds the OKX key, runs the alert engine, and talks to the app over HTTP + SSE.
 // Listens on 127.0.0.1 only; the Vite dev server proxies /api to it.
 import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { Okx, credsFromEnv } from './okx.mjs';
 import { Market } from './market.mjs';
 import { Account } from './account.mjs';
@@ -77,6 +80,29 @@ async function command(text) {
   }
 }
 
+// ---------- watchlist (the coins you follow) and the full list of coins on OKX
+const WATCH_FILE = process.env.WATCHLIST_FILE || path.join(os.homedir(), '.local', 'share', 'okx-g2', 'watchlist.json');
+const STABLES = new Set(['USDC', 'USDG', 'DAI', 'FDUSD', 'PYUSD', 'TUSD', 'USDE', 'RLUSD', 'EURC', 'USD1']);
+let watchlist = (() => { try { return JSON.parse(fs.readFileSync(WATCH_FILE, 'utf8')); } catch { return ['BTC', 'ETH', 'SOL']; } })();
+const saveWatchlist = () => { fs.mkdirSync(path.dirname(WATCH_FILE), { recursive: true }); fs.writeFileSync(WATCH_FILE, JSON.stringify(watchlist)); };
+
+let tickersCache = { at: 0, rows: [] };
+/** Every spot coin quoted in USDT (no stablecoins), most traded first. Cached 15 s: it is one call for ~500 pairs. */
+async function allCoins() {
+  if (Date.now() - tickersCache.at > 15_000) {
+    const all = await okx.public('/api/v5/market/tickers', { instType: 'SPOT' });
+    tickersCache = { at: Date.now(), rows: all
+      .filter((t) => t.instId.endsWith('-USDT') && !STABLES.has(t.instId.split('-')[0]))
+      .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.open24h ? +t.last / +t.open24h - 1 : 0, vol: +t.volCcy24h || 0 }))
+      .sort((a, b) => b.vol - a.vol) };
+  }
+  return tickersCache.rows;
+}
+async function watchlistRows() {
+  const by = new Map((await allCoins()).map((c) => [c.coin, c]));
+  return watchlist.map((c) => by.get(c)).filter(Boolean);
+}
+
 const candlesOf = async (coin, bar, limit) =>
   (await okx.public('/api/v5/market/candles', { instId: `${coin}-USDT`, bar, limit }))
     .map((r) => ({ time: Math.floor(+r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] })).reverse();
@@ -97,13 +123,23 @@ const routes = {
   'POST /api/order/confirm': (b) => orders.confirm(String(b.id)),
   'POST /api/order/cancel': (b) => ({ cancelled: orders.cancel(String(b.id)) }),
   'GET /api/alerts': async () => alerts.list(),
-  'GET /api/market': async () => {
-    // coins to add to the portfolio: a short, liquid list (spot vs USDT), with price and 24h change
-    const list = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'OKB', 'TON', 'ADA'];
-    const all = await okx.public('/api/v5/market/tickers', { instType: 'SPOT' });
-    const by = new Map(all.map((t) => [t.instId, t]));
-    return list.map((c) => by.get(`${c}-USDT`)).filter(Boolean)
-      .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.open24h ? +t.last / +t.open24h - 1 : 0 }));
+  'GET /api/market': () => watchlistRows(), // kept for older app builds
+  'GET /api/watchlist': () => watchlistRows(),
+  'POST /api/watchlist': async (b) => {
+    const coin = String(b.coin ?? '').toUpperCase();
+    if (!(await allCoins()).some((c) => c.coin === coin)) throw new Error(`${coin} is not traded against USDT on OKX`);
+    watchlist = b.on ? [...new Set([...watchlist, coin])] : watchlist.filter((c) => c !== coin);
+    saveWatchlist();
+    send('watchlist', watchlist);
+    return watchlistRows();
+  },
+  'GET /api/coins': async (_, q) => {
+    // all coins, most traded first; ?q= filters by ticker; each row says if it is in the watchlist
+    const term = String(q.get('q') ?? '').toUpperCase().trim();
+    const fav = new Set(watchlist);
+    const rows = (await allCoins()).filter((c) => !term || c.coin.includes(term));
+    const offset = Math.max(0, Number(q.get('offset')) || 0), limit = Math.min(500, Number(q.get('limit')) || 500);
+    return { total: rows.length, rows: rows.slice(offset, offset + limit).map((c) => ({ ...c, fav: fav.has(c.coin) })) };
   },
   'GET /api/candles': async (_, q) => {
     // OHLCV, oldest first. bar: 15m | 1H | 4H | 1D | 1W.

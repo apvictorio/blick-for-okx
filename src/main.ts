@@ -19,7 +19,8 @@ import { api, bus, type Amount, type Portfolio, type Row, type Summary } from '.
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'COIN' | 'ACTIONS' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'ALL' | 'COIN' | 'ACTIONS' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => void | Promise<void> };
 type MarketCoin = { coin: string; last: number; chg24h: number };
@@ -29,7 +30,9 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 // ---------- formatting for a glance (glyphs the G2 font has: no "≈", no "−")
 const money = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: n >= 10_000 ? 0 : 2, maximumFractionDigits: n >= 10_000 ? 0 : 2 });
 // fixed decimals so the big number doesn't change width as the price moves
-const price = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : 4; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+// tiny prices (PEPE ~0.0000037) keep 3 significant digits instead of rounding to $0.0000
+const decimals = (n: number) => (n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2);
+const price = (n: number) => { const d = decimals(n); return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 const move = (r: number) => Math.abs(r) < 0.0005 ? '0.0%' : `${r > 0 ? '△' : '▽'} ${(Math.abs(r) * 100).toFixed(1)}%`;
 const qty = (n: number) => String(Number(n.toPrecision(4)));
 const bar = (left: number, total: number, width = 12) => { const n = Math.round((left / total) * width); return '█'.repeat(n) + '▒'.repeat(width - n); };
@@ -44,7 +47,9 @@ let portfolio: Portfolio | null = null;
 let market: MarketCoin[] = [];
 let items: Item[] = [];                 // the native list on screen (assets, market, actions)
 let sel = 0;                            // browser preview only: the firmware tracks it on the glasses
-let coin: { ccy: string; from: 'ASSETS' | 'MARKET' } | null = null;
+let coin: { ccy: string; from: From } | null = null;
+let watch: string[] = [];      // your watchlist (saved on the backend, shared with the phone)
+let allOffset = 0;               // page of "All coins" you came from
 let pending: { preview: Preview; until: number } | null = null;
 let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout>; back: () => void } | null = null;
 let confirmTimer: ReturnType<typeof setInterval> | undefined;
@@ -121,15 +126,41 @@ function assets(): Promise<void> {
       label: `${r.ccy}     ${money(valueOf(r))}${r.ccy === 'USDT' ? '' : `     ${move(chg(r.ccy, r.chg24h))}`}`,
       run: (): Promise<void> => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
     })),
-    { label: '☆  Watchlist  ·  follow and buy other coins', run: (): Promise<void> => openMarket() },
+    { label: `★  Watchlist  ·  ${watch.length} coin${watch.length === 1 ? '' : 's'} you follow`, run: (): Promise<void> => openMarket() },
+    { label: '+  All coins on OKX', run: (): Promise<void> => openAllCoins(0) },
   ]);
 }
 
+/** Your watchlist: only the coins you saved (● = you also hold it). */
 async function openMarket(): Promise<void> {
-  market = await api<MarketCoin[]>('/api/market').catch(() => market);
+  market = await api<MarketCoin[]>('/api/watchlist').catch(() => market);
+  watch = market.map((m) => m.coin);
   return showPick('MARKET', 'PORTFOLIO  /  WATCHLIST', market.length
     ? market.map((m) => ({ label: `${rowOf(m.coin) ? '●' : '○'}  ${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
-    : [{ label: 'Your watchlist is empty', run: (): Promise<void> => assets() }]);
+    : [{ label: 'Empty  ·  add coins from All coins', run: (): Promise<void> => openAllCoins(0) }]);
+}
+
+/** Every coin on OKX, most traded first, in pages (the lens list holds at most 20 items). ★ = in your watchlist. */
+const PAGE = 17;
+async function openAllCoins(offset: number): Promise<void> {
+  allOffset = offset;
+  const r = await api<{ total: number; rows: (MarketCoin & { fav: boolean })[] }>(`/api/coins?offset=${offset}&limit=${PAGE}`).catch(() => ({ total: 0, rows: [] }));
+  for (const c of r.rows) if (!market.some((m) => m.coin === c.coin)) market.push(c); // prices for the coin screen
+  const pages = Math.max(1, Math.ceil(r.total / PAGE)), page = Math.floor(offset / PAGE) + 1;
+  return showPick('ALL', `ALL COINS  ·  page ${page} of ${pages}  ·  ★ = watchlist`, [
+    ...r.rows.map((c) => ({ label: `${c.fav ? '★' : '☆'}  ${c.coin}     ${price(c.last)}     ${move(c.chg24h)}`, run: (): Promise<void> => openCoin(c.coin, 'ALL') })),
+    ...(offset + PAGE < r.total ? [{ label: '▶  Next page', run: (): Promise<void> => openAllCoins(offset + PAGE) }] : []),
+    ...(offset > 0 ? [{ label: '◀  First page', run: (): Promise<void> => openAllCoins(0) }] : []),
+  ]);
+}
+
+async function toggleWatch(ccy: string) {
+  const on = !watch.includes(ccy);
+  const rows = await api<MarketCoin[]>('/api/watchlist', { coin: ccy, on }).catch((e) => { void showNote(`Can't do that\n${e.message}`, '', 3500); return null; });
+  if (!rows) return;
+  market = rows; watch = rows.map((m) => m.coin);
+  bus.emit('watchlist', watch);
+  await showNote(on ? `★ ${ccy} added to your watchlist` : `${ccy} removed from your watchlist`, '', 2500);
 }
 
 // ---------- 3 Coin: price + TradingView-style candles. Scroll changes the timeframe.
@@ -141,7 +172,7 @@ let bars: (Candle & { time: number })[] = [];
 let barsKey = '';
 let chartAt = 0, chartLast = 0;
 
-async function openCoin(ccy: string, from: 'ASSETS' | 'MARKET') {
+async function openCoin(ccy: string, from: From) {
   coin = { ccy, from };
   reading = null;
   return drawCoin(true);
@@ -194,6 +225,7 @@ function actions() {
     { label: `Chart reading  ·  support, resistance, trend`, run: () => openReading(ccy) },
     { label: `Buy ${ccy}  ·  choose the amount`, run: () => openAmount('buy') },
     ...(mine ? [{ label: `Sell ${ccy}  ·  amount or %`, run: () => openAmount('sell') }] : []),
+    { label: watch.includes(ccy) ? `★  In your watchlist  ·  remove` : `☆  Add ${ccy} to your watchlist`, run: () => toggleWatch(ccy) },
     ...(p ? [
       { label: `Alert me below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
       { label: `Alert me above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
@@ -476,18 +508,18 @@ function gesture(g: Gesture, listIndex?: number) {
       if (g === 'tap') void assets();
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
-    case 'ASSETS': case 'MARKET': case 'ACTIONS':
+    case 'ASSETS': case 'MARKET': case 'ALL': case 'ACTIONS':
       // on glasses the firmware moves the highlight and reports the index on tap; in the browser we move it
       if (g === 'up' || g === 'down') { if (!bridge) { sel = (sel + (g === 'down' ? 1 : -1) + items.length) % items.length; screens.previewSelect(sel); } }
       else if (g === 'tap') void items[listIndex ?? sel]?.run();
-      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'MARKET' ? assets() : drawCoin());
+      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'MARKET' || screen === 'ALL' ? assets() : drawCoin());
       return;
     case 'COIN': {
       if (g === 'up' || g === 'down') {
         tf = TFS[(TFS.indexOf(tf) + (g === 'down' ? 1 : -1) + TFS.length) % TFS.length];
         void drawCoin(true);
       } else if (g === 'tap') void actions();
-      else if (g === 'double') void (coin?.from === 'MARKET' ? openMarket() : assets());
+      else if (g === 'double') void (coin?.from === 'MARKET' ? openMarket() : coin?.from === 'ALL' ? openAllCoins(allOffset) : assets());
       return;
     }
     case 'AMOUNT':
@@ -554,6 +586,7 @@ function listen() {
       : `● ${a.coin} ${move(a.change)} in ${a.minutes} min\nnow ${price(a.px)}${day}`;
     void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
   });
+  es.addEventListener('watchlist', (e) => { watch = JSON.parse((e as MessageEvent).data); bus.emit('watchlist', watch); });
   es.onerror = () => log('server connection lost, retrying...');
 }
 
@@ -586,7 +619,7 @@ async function start() {
   listen();
   await loadFont();
   await loadPortfolio();
-  void api<MarketCoin[]>('/api/market').then((m) => { market = m; }).catch(() => {});
+  void api<MarketCoin[]>('/api/watchlist').then((m) => { market = m; watch = m.map((x) => x.coin); bus.emit('watchlist', watch); }).catch(() => {});
   if (!portfolio) return showNote("Can't reach the server", 'Check that the backend is running', 0);
   await home();
 }

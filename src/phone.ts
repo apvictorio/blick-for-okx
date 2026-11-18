@@ -9,7 +9,7 @@ import { api, bus, type Portfolio, type Row } from './bus';
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Fill = { time: number; side: 'buy' | 'sell'; px: number; qty: number };
 type Alert = { id: string; kind: 'price' | 'move'; coin: string; direction?: string; price?: number; pct?: number; windowMs?: number };
-type Tab = 'portfolio' | 'chart' | 'alerts' | 'glasses';
+type Tab = 'portfolio' | 'chart' | 'markets' | 'alerts' | 'glasses';
 
 const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -20,7 +20,8 @@ const h = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | str
   return el;
 };
 const money = (n: number, d = 2) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-const px = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : 6; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+// tiny prices (PEPE ~0.0000037) keep 3 significant digits
+const px = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 const pct = (r: number) => `${r >= 0 ? '+' : '−'}${(Math.abs(r) * 100).toFixed(2)}%`;
 const tone = (r: number) => (Math.abs(r) < 0.00005 ? 'flat' : r > 0 ? 'up' : 'down');
 const qty = (n: number) => String(Number(n.toPrecision(5)));
@@ -56,6 +57,7 @@ function setTab(t: Tab) {
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== t));
   if (t === 'chart') void loadChart();
   if (t === 'alerts') void renderAlerts();
+  if (t === 'markets') void renderMarkets();
 }
 
 function toast(text: string) {
@@ -246,7 +248,7 @@ async function applyReading() {
 }
 
 function renderCoinPicker() {
-  const coins = [...new Set([...(portfolio?.rows.map((r) => r.ccy) ?? []), 'BTC', 'ETH', 'SOL'])].filter((c) => c !== 'USDT');
+  const coins = [...new Set([...(portfolio?.rows.map((r) => r.ccy) ?? []), ...watchSet])].filter((c) => c !== 'USDT');
   $('#coin-picker').replaceChildren(...coins.map((c) => {
     const b = h('button', { class: 'seg', 'aria-pressed': String(c === chartCoin) }, c);
     b.addEventListener('click', () => { chartCoin = c; bus.actions?.focusCoin(c); void loadChart(); });
@@ -286,6 +288,45 @@ function liveCandle(last: number) {
   lastCandle = { ...lastCandle, close: last, high: Math.max(lastCandle.high, last), low: Math.min(lastCandle.low, last) };
   bars[bars.length - 1] = lastCandle;
   candles.update({ time: lastCandle.time as UTCTimestamp, open: lastCandle.open, high: lastCandle.high, low: lastCandle.low, close: lastCandle.close });
+}
+
+// ---------- markets: your watchlist + every coin on OKX (search, ☆ to follow)
+
+type CoinRow = { coin: string; last: number; chg24h: number; fav?: boolean };
+let watchSet = new Set<string>(['BTC', 'ETH', 'SOL']);
+let coinsShown = 40;
+let searchTerm = '';
+
+function coinLi(c: CoinRow) {
+  const fav = watchSet.has(c.coin);
+  const star = h('button', { class: `star${fav ? ' on' : ''}`, 'aria-label': fav ? `Remove ${c.coin} from watchlist` : `Add ${c.coin} to watchlist` }, fav ? '★' : '☆');
+  star.addEventListener('click', (e) => { e.stopPropagation(); void toggleFav(c.coin); });
+  const li = h('li', {}, star, h('b', {}, c.coin), h('span', { class: 'num r' }, px(c.last)), h('span', { class: `num r ${tone(c.chg24h)}` }, pct(c.chg24h)));
+  li.addEventListener('click', () => { chartCoin = c.coin; bus.actions?.focusCoin(c.coin); setTab('chart'); });
+  return li;
+}
+
+async function toggleFav(coin: string) {
+  const on = !watchSet.has(coin);
+  try {
+    const rows = await api<CoinRow[]>('/api/watchlist', { coin, on });
+    watchSet = new Set(rows.map((r) => r.coin));
+    toast(on ? `★ ${coin} added to your watchlist` : `${coin} removed from your watchlist`);
+    void renderMarkets();
+  } catch (e: any) { toast(e.message); }
+}
+
+async function renderMarkets() {
+  const term = searchTerm;
+  const [watch, all] = await Promise.all([
+    api<CoinRow[]>('/api/watchlist').catch(() => []),
+    api<{ total: number; rows: CoinRow[] }>(`/api/coins?q=${encodeURIComponent(term)}&limit=${coinsShown}`).catch(() => ({ total: 0, rows: [] })),
+  ]);
+  if (term !== searchTerm) return;
+  watchSet = new Set(watch.map((r) => r.coin));
+  $('#watch-list').replaceChildren(...(watch.length ? watch.map(coinLi) : [h('li', { class: 'mut' }, 'Nothing saved yet. Tap ☆ on any coin below.')]));
+  $('#all-coins').replaceChildren(...(all.rows.length ? all.rows.map(coinLi) : [h('li', { class: 'mut' }, 'No coin matches.')]));
+  $('#more-coins').hidden = all.total <= coinsShown;
 }
 
 // ---------- alerts
@@ -416,6 +457,13 @@ export function initPhone() {
   }));
   $('#pad-go').addEventListener('click', () => bus.actions?.submitAmount());
   $('#pad-close').addEventListener('click', () => bus.actions?.closeAmount());
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  $('#coin-search').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { searchTerm = (e.target as HTMLInputElement).value.trim(); coinsShown = 40; void renderMarkets(); }, 250);
+  });
+  $('#more-coins').addEventListener('click', () => { coinsShown += 40; void renderMarkets(); });
+  bus.on('watchlist', (list) => { watchSet = new Set(list); if (tab === 'markets') void renderMarkets(); });
   bus.on('order', (o) => { if (tab === 'chart' && o.coin === chartCoin) void loadChart(); });
   bus.on('log', (s) => {
     const li = h('li', {}, `${new Date().toTimeString().slice(0, 8)}  ${s}`);
