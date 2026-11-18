@@ -521,7 +521,11 @@ async function menuItem(id: number) {
   }
   if (id === 3) {
     const alerts = await api<any[]>('/api/alerts').catch(() => []);
-    return info('Your alerts', alerts.slice(0, 6).map((a) => a.kind === 'price' ? `• ${a.coin} ${a.direction} ${price(a.price)}` : `• ${a.coin} moves ${(a.pct * 100).toFixed(0)}% in ${Math.round(a.windowMs / 60000)} min`));
+    const on = alerts.filter((a) => a.active);
+    if (!on.length) return info('Your alerts', ['None on. Set them on the phone.']);
+    return info('Your alerts', on.slice(0, 6).map((a) => a.kind === 'buy' ? `• Auto-buy ${dollars(a.usd)} ${a.coin} ${a.direction} ${price(a.price)}`
+      : a.kind === 'price' ? `• ${a.coin} ${a.direction} ${price(a.price)}${a.repeat ? ' (repeats)' : ''}`
+      : `• ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${+(a.pct * 100).toFixed(2)}% in ${a.window}`));
   }
 }
 
@@ -611,11 +615,14 @@ function listen() {
     if (screen === 'CONFIRM') return; // never cover an order being confirmed
     const l = live.get(`${a.coin}-USDT`);
     const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
-    const text = a.kind === 'price'
-      ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${price(a.level)}\nnow ${price(a.px)}${day}`
-      : `● ${a.coin} ${move(a.change)} in ${a.minutes} min\nnow ${price(a.px)}${day}`;
+    const text = a.kind === 'buy'
+      ? (a.ok ? `● Auto-buy ${a.coin} done\nbought ${dollars(a.usd)} at ${price(a.avgPx)}` : `● Auto-buy ${a.coin} not done\n${a.error}`)
+      : a.kind === 'price'
+        ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${price(a.level)}\nnow ${price(a.px)}${day}`
+        : `● ${a.coin} ${move(a.change)} in ${a.minutes >= 60 ? `${a.minutes / 60} h` : `${a.minutes} min`}\nnow ${price(a.px)}${day}`;
     void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
   });
+  es.addEventListener('alerts', () => bus.emit('rules', null));
   es.addEventListener('watchlist', (e) => { watch = JSON.parse((e as MessageEvent).data); bus.emit('watchlist', watch); });
   es.onerror = () => log('server connection lost, retrying...');
 }

@@ -12,7 +12,8 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 |---|---|
 | Portfolio: total, change today, each coin with value and PnL | `GET /api/v5/account/balance` (OKX returns spot PnL: `spotUpl`, `openAvgPx`) + live prices |
 | "Buy 50 dollars of bitcoin" → preview → **tap to confirm** | Local grammar (EN/PT), market order in USD (`tgtCcy=quote_ccy`), `banAmend=true` |
-| "Alert me if bitcoin drops below 60k" | Alert engine on the server, fed by the OKX price WebSocket |
+| Alerts: price crosses a level (once or every time), or moves x% up/down within 15 min, 1 h or 24 h. Edit, pause, delete on the phone; coin picker = your watchlist, then every OKX coin | Alert engine on the server (`server/alerts.mjs`), fed by the OKX price WebSocket, saved to disk |
+| **Auto-buy**: "buy $100 of BTC when it falls below 60,000", set on the phone with a review step | Same engine: when the price crosses, the server places a market buy through the usual checks (balance, minimum, $1,000 cap), once, and the lens shows the fill |
 | OKX announcements about the coins you hold | `GET /api/v5/support/announcements`, filtered |
 | **Voice**: hold the touchpad (or ring), speak, release | G2 mic (PCM 16 kHz) → backend → Whisper (transformers.js, CPU, no external API) → the same command grammar |
 | **Chart reading**: support/resistance zones, trend line, structure, double top/bottom, range | Plain code over OKX candles (`server/analysis.mjs`), fixed descriptive sentences, never advice |

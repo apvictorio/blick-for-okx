@@ -16,6 +16,8 @@ export type Events = {
   /** Choosing how much to buy or sell (glasses and phone at the same time). null = closed. */
   amount: Amount | null;
   watchlist: string[];
+  /** alerts or auto-buys changed on the server (added, edited, fired) */
+  rules: null;
   log: string;
 };
 

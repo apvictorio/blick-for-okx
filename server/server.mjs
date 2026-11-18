@@ -9,6 +9,7 @@ import { Market } from './market.mjs';
 import { Account } from './account.mjs';
 import { Orders } from './orders.mjs';
 import { Alerts } from './alerts.mjs';
+import { MAX_ORDER_USD } from './orders.mjs';
 import { parseIntent } from './intent.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
 import { analyze, ADVICE } from './analysis.mjs';
@@ -25,7 +26,38 @@ const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringi
 
 // prices go to the app at most once per second per coin (the lens can't use more; the socket gives ~6/s)
 const lastSent = new Map();
-const alerts = new Alerts({ emit: (a) => { log('alert', a.text); send('alert', a); } });
+const DATA_DIR = process.env.DATA_DIR || path.join(os.homedir(), '.local', 'share', 'okx-g2');
+const ALERTS_FILE = path.join(DATA_DIR, 'alerts.json');
+const alerts = new Alerts({
+  maxUsd: MAX_ORDER_USD,
+  emit: (a) => {
+    log('alert', a.text);
+    if (a.kind === 'buy') void autoBuy(a); // the order first; the lens hears about it when it filled (or failed)
+    else send('alert', a);
+    send('alerts', null);                  // lists on the phone refresh
+  },
+  save: (rules) => { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(ALERTS_FILE, JSON.stringify(rules, null, 1)); },
+});
+const firstRun = !fs.existsSync(ALERTS_FILE);
+try { alerts.load(JSON.parse(fs.readFileSync(ALERTS_FILE, 'utf8'))); } catch { /* first run */ }
+
+/** Auto-buy: the price crossed the level, buy now through the same checks as any order (balance, minimum, cap). */
+async function autoBuy(a) {
+  try {
+    const p = await orders.preview({ action: 'buy', coin: a.coin, usd: a.usd });
+    const out = await orders.confirm(p.id);
+    const result = { usd: out.usd ?? a.usd, qty: out.qty, avgPx: out.avgPx, ordId: out.ordId };
+    alerts.finish(a.rule, { ok: true, result });
+    log('auto-buy done', JSON.stringify(result));
+    send('alert', { ...a, ok: true, ...result, text: `Auto-buy: bought $${result.usd.toFixed(2)} of ${a.coin} at ${result.avgPx}` });
+  } catch (e) {
+    const error = e.okxMsg ?? e.message;
+    alerts.finish(a.rule, { ok: false, error });
+    log('auto-buy failed', error);
+    send('alert', { ...a, ok: false, error, text: `Auto-buy ${a.coin} failed: ${error}` });
+  }
+  send('alerts', null);
+}
 const market = new Market(okx, {
   log,
   onTick: (t) => {
@@ -65,9 +97,10 @@ async function command(text) {
   switch (intent.action) {
     case 'buy': case 'sell': return { kind: 'preview', intent, ...(await orders.preview(intent)) };
     case 'alert': {
-      const id = alerts.addPrice(intent);
+      const r = alerts.add({ kind: 'price', coin: intent.coin, direction: intent.direction, price: intent.price, repeat: false });
       await refreshWatch();
-      return { kind: 'info', lines: [`Alert set: ${intent.coin} ${intent.direction} ${intent.price}`], id };
+      send('alerts', null);
+      return { kind: 'info', lines: [`Alert set: ${intent.coin} ${intent.direction} ${intent.price}`], id: r.id };
     }
     case 'price': {
       const t = await market.ticker(`${intent.coin}-USDT`);
@@ -81,7 +114,7 @@ async function command(text) {
 }
 
 // ---------- watchlist (the coins you follow) and the full list of coins on OKX
-const WATCH_FILE = process.env.WATCHLIST_FILE || path.join(os.homedir(), '.local', 'share', 'okx-g2', 'watchlist.json');
+const WATCH_FILE = process.env.WATCHLIST_FILE || path.join(DATA_DIR, 'watchlist.json');
 const STABLES = new Set(['USDC', 'USDG', 'DAI', 'FDUSD', 'PYUSD', 'TUSD', 'USDE', 'RLUSD', 'EURC', 'USD1']);
 let watchlist = (() => { try { return JSON.parse(fs.readFileSync(WATCH_FILE, 'utf8')); } catch { return ['BTC', 'ETH', 'SOL']; } })();
 const saveWatchlist = () => { fs.mkdirSync(path.dirname(WATCH_FILE), { recursive: true }); fs.writeFileSync(WATCH_FILE, JSON.stringify(watchlist)); };
@@ -97,6 +130,10 @@ async function allCoins() {
       .sort((a, b) => b.vol - a.vol) };
   }
   return tickersCache.rows;
+}
+async function mustBeTraded(coin) {
+  const c = String(coin ?? '').toUpperCase();
+  if (!(await allCoins()).some((x) => x.coin === c)) throw new Error(`${c || 'That coin'} is not traded against USDT on OKX`);
 }
 async function watchlistRows() {
   const by = new Map((await allCoins()).map((c) => [c.coin, c]));
@@ -161,12 +198,27 @@ const routes = {
     const rows = await okx.get('/api/v5/trade/orders-history', { instType: 'SPOT', instId: `${coin}-USDT`, state: 'filled', limit: 50 }).catch(() => []);
     return rows.map((o) => ({ time: Math.floor(+o.fillTime / 1000), side: o.side, px: +o.avgPx, qty: +o.accFillSz, coin }));
   },
+  // alerts and auto-buys: one list, three kinds (see alerts.mjs)
   'POST /api/alerts/add': async (b) => {
-    const coin = String(b.coin ?? '').toUpperCase(), price = Number(b.price);
-    if (!/^[A-Z0-9]{2,10}$/.test(coin) || !(price > 0) || !['above', 'below'].includes(b.direction)) throw new Error('Invalid alert');
-    const id = alerts.addPrice({ coin, direction: b.direction, price });
+    const kind = b.kind ?? 'price';
+    await mustBeTraded(b.coin);
+    const r = alerts.add({ ...b, kind });
     await refreshWatch();
-    return { id };
+    send('alerts', null);
+    return r;
+  },
+  'POST /api/alerts/update': async (b) => {
+    if (b.coin) await mustBeTraded(b.coin);
+    const r = alerts.update(String(b.id), b);
+    await refreshWatch();
+    send('alerts', null);
+    return r;
+  },
+  'POST /api/alerts/remove': async (b) => {
+    const ok = alerts.remove(String(b.id));
+    await refreshWatch();
+    send('alerts', null);
+    return { removed: ok };
   },
   'GET /api/news': async () => {
     const coins = await refreshWatch();
@@ -220,7 +272,8 @@ const server = http.createServer(async (req, res) => {
 
 if (okx.hasKey) await okx.syncClock().catch((e) => log('clock sync failed:', e.message));
 const held = await refreshWatch();
-for (const c of held) alerts.addMove({ coin: c, pct: 0.02, windowMs: 10 * 60_000 }); // default: 2% in 10 min
+// first run only: a 2% move alert on each coin you hold (edit or delete them on the phone, Alerts tab)
+if (firstRun) { for (const c of held) alerts.add({ kind: 'move', coin: c, direction: 'any', pct: 0.02, window: '15m' }); await refreshWatch(); }
 // load the speech model in the background (first run downloads it once)
 stt.warmUp().then(() => log(`speech model ready: ${stt.MODEL}`), (e) => log('speech model failed to load:', e.message));
 server.listen(PORT, '127.0.0.1', () => log(`server on http://127.0.0.1:${PORT} · mode: ${account.mode}${account.mode === 'rehearsal' ? ' (no demo key in .env: sample portfolio, orders are not sent)' : ' (OKX demo trading)'}`));

@@ -103,6 +103,26 @@
     input, select { height: 40px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 99px; background: var(--bg2); min-width: 0; }
     input { flex: 1; }
 
+    .stack { display: grid; gap: 12px; margin-top: 12px; }
+    .word { color: var(--mut); font-size: 14px; }
+    .small { font-size: 12.5px; line-height: 1.5; }
+    .rules li { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-top: 1px solid var(--line); }
+    .rules li:first-child { border-top: 0; }
+    .rules li.off .dot { background: var(--mut2); }
+    .rules li.off .what { color: var(--mut); }
+    .rules li.done .dot { background: var(--lime); } .rules li.failed .dot { background: var(--pink); }
+    .rules .grow small { display: block; margin-top: 2px; font-size: 12.5px; }
+    .switch { width: 40px; height: 24px; border-radius: 99px; border: 0; background: var(--line2); position: relative; cursor: pointer; flex: none; padding: 0; }
+    .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); transition: left .15s; }
+    .switch[aria-checked="true"] { background: var(--lime); } .switch[aria-checked="true"]::after { left: 19px; background: #000; }
+    .chip-btn { height: 28px; padding: 0 11px; border-radius: 99px; border: 1px solid var(--line2); background: none; color: var(--mut); font-size: 12.5px; cursor: pointer; flex: none; }
+    .chip-btn[aria-pressed="true"] { color: var(--lime); border-color: rgba(188,255,47,.5); }
+    .hint { font-size: 13px; margin: 0; min-height: 18px; color: var(--mut); } .hint.warn { color: var(--warn); }
+    .check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; flex-wrap: wrap; }
+    .check input { width: 18px; height: 18px; padding: 0; flex: none; accent-color: var(--lime); }
+    .review { background: var(--raise); border-radius: 14px; padding: 14px 16px; }
+    [hidden] { display: none !important; }
+
     /* glasses mirror */
     .lens-wrap { width: 100%; max-width: 680px; aspect-ratio: 2 / 1; background: #000; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; position: relative; }
     #lens { position: absolute; left: 0; top: 0; width: 576px; height: 288px; transform-origin: 0 0; }
@@ -149,6 +169,7 @@
         <button data-tab="portfolio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M16 13h2M3 10h18"/></svg>Portfolio</button>
         <button data-tab="chart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/></svg>Chart</button>
         <button data-tab="markets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Markets</button>
+        <button data-tab="auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Auto-buy</button>
         <button data-tab="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg>Alerts</button>
         <button data-tab="glasses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4M3 13l2-6M21 13l-2-6"/></svg>Glasses</button>
       </nav>
@@ -221,19 +242,66 @@
         </div>
       </section>
 
+      <!-- Auto-buy: a market buy the server places when the price crosses your level, once -->
+      <section data-view="auto" hidden>
+        <div class="ph"><h1>Auto-buy</h1><span class="pill">Demo trading · runs once</span></div>
+        <div class="grid">
+          <div class="card">
+            <p class="label" id="auto-title">New auto-buy</p>
+            <form id="auto-form" class="stack" novalidate>
+              <div class="inline">
+                <span class="word">Buy</span>
+                <input name="usd" type="number" step="any" min="1" placeholder="$ amount" inputmode="decimal" style="flex:0 1 130px" />
+                <span class="word">of</span>
+                <select name="coin" class="coin-select" aria-label="Coin"></select>
+              </div>
+              <div class="inline">
+                <span class="word">when it</span>
+                <select name="direction" aria-label="Direction"><option value="below">falls below</option><option value="above">rises above</option></select>
+                <input name="price" type="number" step="any" min="0" placeholder="Price in USD" inputmode="decimal" />
+              </div>
+              <p class="hint" id="auto-hint"></p>
+              <div class="review" id="auto-review" hidden>
+                <p id="auto-summary" style="margin:0 0 12px"></p>
+                <div class="row"><button type="button" class="btn buy" id="auto-yes">Confirm auto-buy</button><button type="button" class="btn" id="auto-back">Back</button></div>
+              </div>
+              <div class="row" id="auto-actions"><button class="btn buy">Review</button><button type="button" class="btn" id="auto-cancel" hidden>Cancel edit</button></div>
+            </form>
+            <p class="mut small" style="margin:14px 0 0">A market order on OKX demo the moment the price crosses your level, then it stops. Uses your USDT at that moment (skipped if there is not enough). Up to $1,000. Runs while the app's server is on.</p>
+          </div>
+          <div class="card">
+            <p class="label">Waiting</p>
+            <ul class="plain rules" id="auto-list"></ul>
+            <p class="label" style="margin-top:18px">Done</p>
+            <ul class="plain rules" id="auto-done"></ul>
+          </div>
+        </div>
+      </section>
+
       <section data-view="alerts" hidden>
         <div class="ph"><h1>Alerts</h1><span class="pill">Shown on your glasses</span></div>
         <div class="grid">
           <div class="card">
-            <p class="label">New price alert</p>
-            <form id="alert-form" class="inline">
-              <select name="coin" id="alert-coin" aria-label="Coin"></select>
-              <select name="direction" aria-label="Direction"><option value="below">falls below</option><option value="above">rises above</option></select>
-              <input name="price" type="number" step="any" min="0" placeholder="Price in USD" required />
-              <button class="btn buy">Add</button>
+            <div class="row" style="justify-content:space-between">
+              <p class="label" id="alert-title" style="margin:0">New alert</p>
+              <div class="seg-group" id="alert-kind"><button type="button" class="seg" data-kind="price" aria-pressed="true">Price crosses</button><button type="button" class="seg" data-kind="move">Moves %</button></div>
+            </div>
+            <form id="alert-form" class="stack" novalidate>
+              <div class="inline">
+                <select name="coin" class="coin-select" aria-label="Coin"></select>
+                <select name="pdir" data-for="price" aria-label="Direction"><option value="above">rises above</option><option value="below">falls below</option></select>
+                <input name="price" data-for="price" type="number" step="any" min="0" placeholder="Price in USD" inputmode="decimal" />
+                <select name="mdir" data-for="move" aria-label="Direction" hidden><option value="any">moves up or down</option><option value="up">rises</option><option value="down">falls</option></select>
+                <input name="pct" data-for="move" type="number" step="any" min="0.1" max="50" placeholder="%" inputmode="decimal" style="flex:0 1 90px" hidden />
+                <span class="word" data-for="move" hidden>%</span>
+                <select name="window" data-for="move" aria-label="Within" hidden><option value="15m">in 15 min</option><option value="1h">in 1 hour</option><option value="24h">in 24 hours</option></select>
+              </div>
+              <label class="check" data-for="price"><input type="checkbox" name="repeat" /> Every time it crosses <span class="mut">(off: once, then it turns off)</span></label>
+              <p class="hint" id="alert-hint"></p>
+              <div class="row"><button class="btn buy" id="alert-submit">Add alert</button><button type="button" class="btn" id="alert-cancel" hidden>Cancel edit</button></div>
             </form>
           </div>
-          <div class="card"><ul class="plain" id="alert-list"></ul></div>
+          <div class="card"><p class="label">Your alerts</p><ul class="plain rules" id="alert-list"></ul></div>
         </div>
       </section>
 

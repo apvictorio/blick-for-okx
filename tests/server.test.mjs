@@ -127,21 +127,75 @@ test('sell half rounds down to the lot size', async () => {
   assert.equal(p.body.tgtCcy, 'base_ccy');
 });
 
-test('price alert fires once and disarms (no repeats while price wobbles)', () => {
+test('price alert fires on a crossing, once, then turns off (and can be turned on again)', () => {
   const a = new Alerts({ now: () => 0 });
-  a.addPrice({ coin: 'BTC', direction: 'above', price: 100 });
+  const r = a.add({ kind: 'price', coin: 'BTC', direction: 'above', price: 100 });
+  assert.equal(a.tick('BTC-USDT', 99).length, 0);   // first price: just learns the side
+  assert.equal(a.tick('BTC-USDT', 101).length, 1);  // crossed up
+  assert.equal(a.get(r.id).active, false);
+  assert.equal(a.tick('BTC-USDT', 95).length, 0);
+  assert.equal(a.tick('BTC-USDT', 101).length, 0);  // off
+  a.update(r.id, { active: true });
+  a.tick('BTC-USDT', 95);
   assert.equal(a.tick('BTC-USDT', 101).length, 1);
-  assert.equal(a.tick('BTC-USDT', 99).length, 0);
-  assert.equal(a.tick('BTC-USDT', 101).length, 0);
 });
 
-test('move alert respects its cooldown', () => {
+test('price alert does not fire for a level the price is already past', () => {
+  const a = new Alerts({ now: () => 0 });
+  a.add({ kind: 'price', coin: 'BTC', direction: 'below', price: 100 });
+  assert.equal(a.tick('BTC-USDT', 90).length, 0);
+  assert.equal(a.tick('BTC-USDT', 89).length, 0);
+  a.tick('BTC-USDT', 105);                            // back above...
+  assert.equal(a.tick('BTC-USDT', 99).length, 1);   // ...and down through it
+});
+
+test('repeating price alert re-arms only after moving back past the dead band', () => {
+  const a = new Alerts({ now: () => 0 });
+  a.add({ kind: 'price', coin: 'BTC', direction: 'above', price: 100, repeat: true });
+  a.tick('BTC-USDT', 99);
+  assert.equal(a.tick('BTC-USDT', 100.1).length, 1);
+  assert.equal(a.tick('BTC-USDT', 99.9).length, 0);  // wobble inside 0.3%: still "over"
+  assert.equal(a.tick('BTC-USDT', 100.2).length, 0);
+  a.tick('BTC-USDT', 99);                             // really back below
+  assert.equal(a.tick('BTC-USDT', 100.5).length, 1);
+});
+
+test('move alert: direction, window, at most once per window', () => {
   let t = 0;
   const a = new Alerts({ now: () => t });
-  a.addMove({ coin: 'SOL', pct: 0.02, windowMs: 60_000, cooldownMs: 300_000 });
+  a.add({ kind: 'move', coin: 'SOL', direction: 'down', pct: 0.02, window: '15m' });
   a.tick('SOL-USDT', 100);
-  t = 10_000; assert.equal(a.tick('SOL-USDT', 102.5).length, 1);
-  t = 20_000; assert.equal(a.tick('SOL-USDT', 104).length, 0);
+  t = 20_000; assert.equal(a.tick('SOL-USDT', 103).length, 0); // up: not this rule
+  t = 40_000; assert.equal(a.tick('SOL-USDT', 97).length, 1);
+  t = 60_000; assert.equal(a.tick('SOL-USDT', 95).length, 0);  // same window
+});
+
+test('auto-buy: fires once on the crossing, capped, and reports its result', () => {
+  const fired = [];
+  const a = new Alerts({ now: () => 0, emit: (f) => fired.push(f), maxUsd: 1000 });
+  assert.throws(() => a.add({ kind: 'buy', coin: 'BTC', direction: 'below', price: 60, usd: 5000 }), /capped/);
+  const r = a.add({ kind: 'buy', coin: 'BTC', direction: 'below', price: 60, usd: 100 });
+  a.tick('BTC-USDT', 61);
+  a.tick('BTC-USDT', 59);
+  a.tick('BTC-USDT', 61); a.tick('BTC-USDT', 58);
+  assert.equal(fired.length, 1);
+  assert.equal(fired[0].usd, 100);
+  assert.equal(a.get(r.id).status, 'running');
+  assert.throws(() => a.update(r.id, { price: 50 }), /running/);
+  a.finish(r.id, { ok: true, result: { qty: 1.7, avgPx: 59 } });
+  assert.equal(a.get(r.id).status, 'done');
+  assert.deepEqual(a.instIds(), []);
+});
+
+test('rules survive a restart; a buy cut mid-order is marked failed', () => {
+  let saved = [];
+  const a = new Alerts({ save: (r) => (saved = r) });
+  const r = a.add({ kind: 'buy', coin: 'ETH', direction: 'above', price: 3000, usd: 50 });
+  a.get(r.id).status = 'running';
+  const b = new Alerts();
+  b.load(JSON.parse(JSON.stringify(saved)));
+  assert.equal(b.get(r.id).status, 'failed');
+  assert.equal(b.add({ kind: 'price', coin: 'ETH', direction: 'above', price: 1 }).id, 'p2'); // ids keep counting
 });
 
 test('announcements: useful types only, no stablecoin noise, whole symbols', () => {

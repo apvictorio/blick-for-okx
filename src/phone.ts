@@ -1,4 +1,4 @@
-// Phone surface: a small trading dashboard (Portfolio, Chart, Alerts, Glasses).
+// Phone surface: a small trading dashboard (Portfolio, Chart, Markets, Auto-buy, Alerts, Glasses).
 // Charts use TradingView Lightweight Charts (Apache-2.0); the attribution logo stays on, as its license asks.
 import {
   CandlestickSeries, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
@@ -8,8 +8,13 @@ import { api, bus, type Portfolio, type Row } from './bus';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Fill = { time: number; side: 'buy' | 'sell'; px: number; qty: number };
-type Alert = { id: string; kind: 'price' | 'move'; coin: string; direction?: string; price?: number; pct?: number; windowMs?: number };
-type Tab = 'portfolio' | 'chart' | 'markets' | 'alerts' | 'glasses';
+/** One rule on the server (server/alerts.mjs): a price alert, a move alert or an auto-buy. */
+type Rule = {
+  id: string; kind: 'price' | 'move' | 'buy'; coin: string; direction: string; active: boolean;
+  price?: number; repeat?: boolean; pct?: number; window?: '15m' | '1h' | '24h'; usd?: number;
+  firedAt?: number; status?: 'waiting' | 'running' | 'done' | 'failed'; result?: { usd: number; qty: number; avgPx: number }; error?: string;
+};
+type Tab = 'portfolio' | 'chart' | 'markets' | 'auto' | 'alerts' | 'glasses';
 
 const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -56,7 +61,9 @@ function setTab(t: Tab) {
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === t)));
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== t));
   if (t === 'chart') void loadChart();
-  if (t === 'alerts') void renderAlerts();
+  // the coin list also brings current prices, which the hints and the "waiting" rows show
+  if (t === 'alerts') { void renderAlerts(); void fillCoinSelect($('#alert-form [name=coin]')).then(() => { alertHint(); void renderAlerts(); }); }
+  if (t === 'auto') { void renderAuto(); void fillCoinSelect($('#auto-form [name=coin]')).then(() => { autoHint(); void renderAuto(); }); }
   if (t === 'markets') void renderMarkets();
 }
 
@@ -192,7 +199,7 @@ async function loadChart() {
   const [rows, fills, alerts] = await Promise.all([
     api<Candle[]>(`/api/candles?coin=${coin}&bar=${bar}&limit=300`).catch(() => []),
     api<Fill[]>(`/api/fills?coin=${coin}`).catch(() => []),
-    api<Alert[]>('/api/alerts').catch(() => []),
+    api<Rule[]>('/api/alerts').catch(() => []),
   ]);
   if (coin !== chartCoin || !candles || !volume) return;
   const ref = rows.at(-1)?.close ?? 1;
@@ -211,8 +218,9 @@ async function loadChart() {
     const avg = lastCandle.close - pos.upl / pos.qty;
     if (avg > 0 && Number.isFinite(avg)) priceLines.push(candles.createPriceLine({ price: avg, color: css('--ink'), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: 'avg cost' }));
   }
-  for (const a of alerts.filter((x) => x.kind === 'price' && x.coin === coin)) {
-    priceLines.push(candles.createPriceLine({ price: a.price!, color: css('--warn'), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `alert ${a.direction}` }));
+  for (const a of alerts.filter((x) => x.active && x.price && x.coin === coin)) {
+    const buy = a.kind === 'buy';
+    priceLines.push(candles.createPriceLine({ price: a.price!, color: css(buy ? '--lime' : '--warn'), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: buy ? `auto-buy $${a.usd}` : `alert ${a.direction}` }));
   }
   chart?.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 120), to: bars.length + 10 }); // a little room on the right
   void applyReading();
@@ -329,16 +337,277 @@ async function renderMarkets() {
   $('#more-coins').hidden = all.total <= coinsShown;
 }
 
+// Alerts and auto-buys are rules on the server (server/alerts.mjs). Each one can be switched off and on,
+// edited and removed. The coin picker lists your watchlist first, then every other coin on OKX.
+
+const WINDOW_LABEL: Record<string, string> = { '15m': '15 min', '1h': '1 hour', '24h': '24 hours' };
+const when = (t: number) => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const lastPx = new Map<string, number>();
+const nowPx = (c: string) => live.get(`${c}-USDT`)?.last ?? lastPx.get(c);
+/** "4.2% below now" */
+const away = (level: number, now: number) => `${Math.abs((level / now - 1) * 100).toFixed(1)}% ${level >= now ? 'above' : 'below'} now`;
+const field = <T extends HTMLElement = HTMLInputElement>(form: string, name: string) => $<T>(`${form} [name=${name}]`);
+
+async function fillCoinSelect(sel: HTMLSelectElement) {
+  const [watch, all] = await Promise.all([
+    api<CoinRow[]>('/api/watchlist').catch(() => [] as CoinRow[]),
+    api<{ rows: CoinRow[] }>('/api/coins?limit=500').catch(() => ({ rows: [] as CoinRow[] })),
+  ]);
+  for (const c of [...watch, ...all.rows]) lastPx.set(c.coin, c.last);
+  const keep = sel.value || watch[0]?.coin || 'BTC';
+  const fav = new Set(watch.map((c) => c.coin));
+  const opt = (c: CoinRow) => h('option', { value: c.coin }, c.coin);
+  sel.replaceChildren(
+    h('optgroup', { label: 'Watchlist' }, ...watch.map(opt)),
+    h('optgroup', { label: 'All coins' }, ...all.rows.filter((c) => !fav.has(c.coin)).map(opt)),
+  );
+  if (![...sel.options].some((o) => o.value === keep)) sel.append(h('option', { value: keep }, keep));
+  sel.value = keep;
+}
+
+function ruleLabel(r: Rule) {
+  const cross = (d: string) => (d === 'above' ? 'rises above' : 'falls below');
+  if (r.kind === 'price') return `${r.coin} ${cross(r.direction)} ${px(r.price!)}`;
+  if (r.kind === 'move') return `${r.coin} ${r.direction === 'up' ? 'rises' : r.direction === 'down' ? 'falls' : 'moves'} ${+(r.pct! * 100).toFixed(2)}% in ${WINDOW_LABEL[r.window!]}`;
+  return `Buy ${money(r.usd!)} of ${r.coin} when it ${cross(r.direction)} ${px(r.price!)}`;
+}
+
+async function updateRule(id: string, fields: Partial<Rule>) {
+  try { await api('/api/alerts/update', { id, ...fields }); }
+  catch (e: any) { toast(e.message); }
+  void renderAlerts(); void renderAuto();
+}
+
+function controls(r: Rule, onEdit: () => void) {
+  const sw = h('button', { class: 'switch', role: 'switch', 'aria-checked': String(r.active), 'aria-label': r.active ? 'Turn off' : 'Turn on' });
+  sw.addEventListener('click', () => void updateRule(r.id, { active: !r.active }));
+  const edit = h('button', { class: 'icon-btn', 'aria-label': 'Edit', title: 'Edit' }, '✎');
+  edit.addEventListener('click', onEdit);
+  const rm = h('button', { class: 'icon-btn', 'aria-label': 'Remove', title: 'Remove' }, '×');
+  rm.addEventListener('click', async () => {
+    try { await api('/api/alerts/remove', { id: r.id }); } catch (e: any) { toast(e.message); }
+    void renderAlerts(); void renderAuto();
+  });
+  return { sw, edit, rm };
+}
+
 // ---------- alerts
 
+let alertKind: 'price' | 'move' = 'price';
+let editingAlert: string | null = null;
+let alertDirTouched = false;
+
 async function renderAlerts() {
-  const alerts = await api<Alert[]>('/api/alerts').catch(() => []);
-  $('#alert-list').replaceChildren(...(alerts.length ? alerts.map((a) => {
-    const rm = h('button', { class: 'icon-btn', 'aria-label': 'Remove alert' }, '×');
-    rm.addEventListener('click', async () => { await api('/api/alerts/remove', { id: a.id }); void renderAlerts(); });
-    const label = a.kind === 'price' ? `${a.coin} ${a.direction} ${px(a.price!)}` : `${a.coin} moves ${(a.pct! * 100).toFixed(0)}% in ${Math.round(a.windowMs! / 60000)} min`;
-    return h('li', {}, h('span', { class: 'dot' }), h('span', { class: 'grow' }, label), h('small', { class: 'mut' }, a.kind === 'price' ? 'once' : 'repeats'), rm);
-  }) : [h('li', { class: 'mut' }, 'No alerts yet.')]));
+  const rules = (await api<Rule[]>('/api/alerts').catch(() => [] as Rule[])).filter((r) => r.kind !== 'buy');
+  $('#alert-list').replaceChildren(...(rules.length ? rules.map(alertLi) : [h('li', { class: 'mut' }, 'No alerts yet.')]));
+}
+
+function alertLi(r: Rule) {
+  const { sw, edit, rm } = controls(r, () => editAlert(r));
+  let sub: string;
+  if (r.kind === 'price') sub = r.active ? (r.repeat ? 'Every time it crosses' : 'Once, then it turns off') : r.firedAt ? `Fired ${when(r.firedAt)} · off` : 'Off';
+  else sub = (r.active ? 'At most once per window' : 'Off') + (r.firedAt ? ` · last ${when(r.firedAt)}` : '');
+  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, ruleLabel(r)), h('small', { class: 'mut' }, sub))];
+  if (r.kind === 'price') {
+    const rep = h('button', { class: 'chip-btn', 'aria-pressed': String(Boolean(r.repeat)), title: 'Once or every time' }, r.repeat ? 'Repeats' : 'Once');
+    rep.addEventListener('click', () => void updateRule(r.id, { repeat: !r.repeat }));
+    kids.push(rep);
+  }
+  kids.push(sw, edit, rm);
+  return h('li', { class: r.active ? '' : 'off' }, ...kids);
+}
+
+function setAlertKind(k: 'price' | 'move') {
+  alertKind = k;
+  document.querySelectorAll<HTMLElement>('#alert-kind .seg').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kind === k)));
+  document.querySelectorAll<HTMLElement>('#alert-form [data-for]').forEach((el) => (el.hidden = el.dataset.for !== k));
+  alertHint();
+}
+
+function editAlert(r: Rule) {
+  editingAlert = r.id;
+  setAlertKind(r.kind as 'price' | 'move');
+  const sel = field<HTMLSelectElement>('#alert-form', 'coin');
+  if (![...sel.options].some((o) => o.value === r.coin)) sel.append(h('option', { value: r.coin }, r.coin));
+  sel.value = r.coin;
+  if (r.kind === 'price') {
+    field<HTMLSelectElement>('#alert-form', 'pdir').value = r.direction;
+    field('#alert-form', 'price').value = String(r.price);
+    field('#alert-form', 'repeat').checked = Boolean(r.repeat);
+    alertDirTouched = true;
+  } else {
+    field<HTMLSelectElement>('#alert-form', 'mdir').value = r.direction;
+    field('#alert-form', 'pct').value = String(+(r.pct! * 100).toFixed(4));
+    field<HTMLSelectElement>('#alert-form', 'window').value = r.window!;
+  }
+  $('#alert-title').textContent = 'Edit alert';
+  $('#alert-submit').textContent = 'Save';
+  $('#alert-cancel').hidden = false;
+  alertHint();
+  $('#alert-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function resetAlertForm() {
+  editingAlert = null; alertDirTouched = false;
+  const coin = field<HTMLSelectElement>('#alert-form', 'coin').value;
+  ($('#alert-form') as HTMLFormElement).reset();
+  field<HTMLSelectElement>('#alert-form', 'coin').value = coin;
+  $('#alert-title').textContent = 'New alert';
+  $('#alert-submit').textContent = 'Add alert';
+  $('#alert-cancel').hidden = true;
+  alertHint();
+}
+
+function alertHint() {
+  const coin = field<HTMLSelectElement>('#alert-form', 'coin').value;
+  const now = nowPx(coin);
+  const hint = $('#alert-hint');
+  hint.classList.remove('warn');
+  if (!now) { hint.textContent = ''; return; }
+  if (alertKind === 'move') { hint.textContent = `${coin} now ${px(now)}`; return; }
+  const level = Number(field('#alert-form', 'price').value);
+  const dir = field<HTMLSelectElement>('#alert-form', 'pdir');
+  if (!(level > 0)) { hint.textContent = `${coin} now ${px(now)}`; return; }
+  if (!alertDirTouched) dir.value = level >= now ? 'above' : 'below'; // the direction follows the price you type, until you pick one
+  const past = dir.value === 'above' ? now >= level : now <= level;
+  hint.textContent = `${coin} now ${px(now)} · ${away(level, now)}` + (past ? `. It is already ${dir.value} that, so this fires the next time it crosses.` : '');
+  hint.classList.toggle('warn', past);
+}
+
+async function submitAlert() {
+  const f = '#alert-form';
+  const body: Record<string, unknown> = { kind: alertKind, coin: field<HTMLSelectElement>(f, 'coin').value, active: true };
+  if (alertKind === 'price') Object.assign(body, { direction: field<HTMLSelectElement>(f, 'pdir').value, price: Number(field(f, 'price').value), repeat: field(f, 'repeat').checked });
+  else Object.assign(body, { direction: field<HTMLSelectElement>(f, 'mdir').value, pct: Number(field(f, 'pct').value) / 100, window: field<HTMLSelectElement>(f, 'window').value });
+  try {
+    if (editingAlert) await api('/api/alerts/update', { id: editingAlert, ...body });
+    else await api('/api/alerts/add', body);
+    toast(editingAlert ? 'Alert saved' : 'Alert set');
+    resetAlertForm();
+    void renderAlerts();
+  } catch (e: any) { toast(e.message); }
+}
+
+// ---------- auto-buy
+
+let editingAuto: string | null = null;
+let autoDirTouched = false;
+
+async function renderAuto() {
+  const rules = (await api<Rule[]>('/api/alerts').catch(() => [] as Rule[])).filter((r) => r.kind === 'buy');
+  const open = rules.filter((r) => r.status === 'waiting' || r.status === 'running');
+  const past = rules.filter((r) => r.status === 'done' || r.status === 'failed').sort((a, b) => (b.firedAt ?? 0) - (a.firedAt ?? 0));
+  $('#auto-list').replaceChildren(...(open.length ? open.map(autoLi) : [h('li', { class: 'mut' }, 'Nothing waiting.')]));
+  $('#auto-done').replaceChildren(...(past.length ? past.map(autoLi) : [h('li', { class: 'mut' }, 'Nothing yet.')]));
+}
+
+function autoLi(r: Rule) {
+  const { sw, edit, rm } = controls(r, () => editAuto(r));
+  const now = nowPx(r.coin);
+  let sub = '', cls = r.active ? '' : 'off';
+  if (r.status === 'running') sub = 'Buying now...';
+  else if (r.status === 'done' && r.result) { sub = `Bought ${qty(r.result.qty)} ${r.coin} at ${px(r.result.avgPx)}${r.firedAt ? ` · ${when(r.firedAt)}` : ''}`; cls = 'done'; }
+  else if (r.status === 'failed') { sub = `Not bought: ${r.error ?? 'unknown error'}`; cls = 'failed'; }
+  else sub = r.active ? `Waiting${now ? ` · ${r.coin} now ${px(now)}, needs ${r.price! >= now ? '+' : '-'}${Math.abs((r.price! / now - 1) * 100).toFixed(1)}%` : ''}` : 'Paused';
+  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, ruleLabel(r)), h('small', { class: 'mut' }, sub))];
+  if (r.status === 'waiting') kids.push(sw, edit);
+  else if (r.status !== 'running') { // done or failed: set it up again, through the review step
+    const again = h('button', { class: 'chip-btn' }, 'Set again');
+    again.addEventListener('click', () => editAuto(r));
+    kids.push(again);
+  }
+  if (r.status !== 'running') kids.push(rm);
+  return h('li', { class: cls }, ...kids);
+}
+
+function editAuto(r: Rule) {
+  editingAuto = r.id; autoDirTouched = true;
+  const sel = field<HTMLSelectElement>('#auto-form', 'coin');
+  if (![...sel.options].some((o) => o.value === r.coin)) sel.append(h('option', { value: r.coin }, r.coin));
+  sel.value = r.coin;
+  field('#auto-form', 'usd').value = String(r.usd);
+  field<HTMLSelectElement>('#auto-form', 'direction').value = r.direction;
+  field('#auto-form', 'price').value = String(r.price);
+  $('#auto-title').textContent = r.status === 'waiting' ? 'Edit auto-buy' : 'Set this auto-buy again';
+  $('#auto-cancel').hidden = false;
+  showAutoReview(false);
+  autoHint();
+  $('#auto-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function resetAutoForm() {
+  editingAuto = null; autoDirTouched = false;
+  const coin = field<HTMLSelectElement>('#auto-form', 'coin').value;
+  ($('#auto-form') as HTMLFormElement).reset();
+  field<HTMLSelectElement>('#auto-form', 'coin').value = coin;
+  $('#auto-title').textContent = 'New auto-buy';
+  $('#auto-cancel').hidden = true;
+  showAutoReview(false);
+  autoHint();
+}
+
+function autoHint() {
+  const coin = field<HTMLSelectElement>('#auto-form', 'coin').value;
+  const now = nowPx(coin);
+  const hint = $('#auto-hint');
+  hint.classList.remove('warn');
+  const level = Number(field('#auto-form', 'price').value);
+  if (!now) { hint.textContent = ''; return; }
+  if (!(level > 0)) { hint.textContent = `${coin} now ${px(now)}`; return; }
+  const dir = field<HTMLSelectElement>('#auto-form', 'direction');
+  if (!autoDirTouched) dir.value = level >= now ? 'above' : 'below';
+  const past = dir.value === 'above' ? now >= level : now <= level;
+  hint.textContent = `${coin} now ${px(now)} · ${away(level, now)}` + (past ? `. It is already ${dir.value} that: it buys only after the price crosses it again.` : '');
+  hint.classList.toggle('warn', past);
+}
+
+function autoBody() {
+  const f = '#auto-form';
+  return { kind: 'buy', active: true, coin: field<HTMLSelectElement>(f, 'coin').value, usd: Number(field(f, 'usd').value), direction: field<HTMLSelectElement>(f, 'direction').value, price: Number(field(f, 'price').value) };
+}
+
+function showAutoReview(on: boolean) {
+  $('#auto-review').hidden = !on;
+  $('#auto-actions').hidden = on;
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#auto-form input, #auto-form select').forEach((el) => (el.disabled = on));
+}
+
+/** First press: a plain sentence of what will happen. Only "Confirm auto-buy" creates it. */
+function reviewAuto() {
+  const b = autoBody();
+  if (!(b.usd >= 1)) return toast('Type how many dollars to buy');
+  if (!(b.price > 0)) return toast('Type a price');
+  if (b.usd > 1000) return toast('Auto-buys are capped at $1,000');
+  const now = nowPx(b.coin);
+  $('#auto-summary').textContent = `When ${b.coin} ${b.direction === 'above' ? 'rises above' : 'falls below'} ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`
+    + (now ? ` Now ${px(now)}, ${away(b.price, now)}.` : '') + ' OKX demo account.';
+  showAutoReview(true);
+}
+
+async function confirmAuto() {
+  const b = autoBody();
+  try {
+    if (editingAuto) await api('/api/alerts/update', { id: editingAuto, ...b });
+    else await api('/api/alerts/add', b);
+    toast(editingAuto ? 'Auto-buy saved' : 'Auto-buy set');
+    resetAutoForm();
+    void renderAuto();
+  } catch (e: any) { toast(e.message); showAutoReview(false); }
+}
+
+function wireRules() {
+  document.querySelectorAll<HTMLButtonElement>('#alert-kind .seg').forEach((b) => b.addEventListener('click', () => setAlertKind(b.dataset.kind as 'price' | 'move')));
+  $('#alert-form').addEventListener('submit', (e) => { e.preventDefault(); void submitAlert(); });
+  $('#alert-cancel').addEventListener('click', resetAlertForm);
+  $('#alert-form').addEventListener('input', alertHint);
+  field('#alert-form', 'pdir').addEventListener('input', () => { alertDirTouched = true; alertHint(); });
+
+  $('#auto-form').addEventListener('submit', (e) => { e.preventDefault(); reviewAuto(); });
+  $('#auto-yes').addEventListener('click', () => void confirmAuto());
+  $('#auto-back').addEventListener('click', () => showAutoReview(false));
+  $('#auto-cancel').addEventListener('click', resetAutoForm);
+  $('#auto-form').addEventListener('input', autoHint);
+  field('#auto-form', 'direction').addEventListener('input', () => { autoDirTouched = true; autoHint(); });
 }
 
 // ---------- confirm sheet (mirrors the glasses confirmation)
@@ -419,20 +688,11 @@ export function initPhone() {
   $('#menu').addEventListener('click', (e) => { const id = (e.target as HTMLElement).dataset.menu; if (id) void bus.actions?.menuItem(Number(id)); });
   $('#sheet-ok').addEventListener('click', () => void bus.actions?.confirm());
   $('#sheet-no').addEventListener('click', () => void bus.actions?.cancel());
-  $('#alert-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target as HTMLFormElement;
-    const data = Object.fromEntries(new FormData(f)) as Record<string, string>;
-    try { await api('/api/alerts/add', { coin: data.coin, direction: data.direction, price: Number(data.price) }); f.reset(); void renderAlerts(); toast('Alert set'); }
-    catch (err: any) { toast(err.message); }
-  });
+  wireRules();
 
   bus.on('portfolio', (p) => {
     portfolio = p;
     renderPortfolio();
-    const sel = $<HTMLSelectElement>('#alert-coin');
-    const coins = [...new Set([...p.rows.map((r) => r.ccy), 'BTC', 'ETH', 'SOL'])].filter((c) => c !== 'USDT');
-    sel.replaceChildren(...coins.map((c) => h('option', { value: c }, c)));
     if (tab === 'chart') renderPosition();
   });
   let lastPaint = 0;
@@ -441,7 +701,8 @@ export function initPhone() {
     if (t.instId === `${chartCoin}-USDT`) { liveCandle(t.last); renderChartHeader(); }
     if (Date.now() - lastPaint > 1000) { lastPaint = Date.now(); renderPortfolio(); }
   });
-  bus.on('alert', (a) => { toast(`Alert · ${a.text}`); if (tab === 'alerts') void renderAlerts(); });
+  bus.on('alert', (a) => toast(a.text.startsWith('Auto-buy') ? a.text : `Alert · ${a.text}`));
+  bus.on('rules', () => { if (tab === 'alerts') void renderAlerts(); if (tab === 'auto') void renderAuto(); });
   bus.on('preview', (p) => (p ? showSheet(p) : hideSheet()));
   bus.on('amount', (a) => {
     if (!a) { padState = null; typed = ''; $('#pad').hidden = true; return; }
