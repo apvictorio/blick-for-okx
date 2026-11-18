@@ -13,7 +13,7 @@
 // Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
 // Voice: HOLD to talk, release to send. The backend transcribes (Whisper) and the same grammar runs the command.
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_AMOUNT, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, L_READ, type MenuItem } from './screens';
+import { Screens, L_AMOUNT, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, L_READ, PICK_ROWS, type MenuItem } from './screens';
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
@@ -112,15 +112,21 @@ async function home(full = true) {
 // ---------- 2 Assets / Market (native lists)
 
 let pickTitle = '';
+let pickFirst = 0; // first visible row
+let pickKey = '';
+const lastSel = new Map<string, number>();
 async function showPick(key: Screen, title: string, list: Item[]) {
   screen = key;
   items = list;
-  sel = 0;
+  // coming back to a list (double tap from a coin) lands on the item you opened, not on the top
+  pickKey = key === 'ALL' ? `ALL:${allOffset}` : key; // not the title: it carries live values
+  sel = key === 'ACTIONS' ? 0 : Math.min(lastSel.get(pickKey) ?? 0, list.length - 1);
+  pickFirst = Math.max(0, sel - PICK_ROWS + 1);
   pickTitle = title;
   await drawPick();
 }
 
-/** The wheel: two items above (dim), the selected one framed, two below. Only texts change as you scroll. */
+/** A list from the top with a frame that moves down; rows scroll only when the frame passes the last visible one. */
 let picking = false, pickDirty = false;
 async function drawPick() {
   if (picking) { pickDirty = true; return; } // fast scrolling: draw the latest position once the bridge is free
@@ -128,9 +134,12 @@ async function drawPick() {
   try {
     do {
       pickDirty = false;
-      const above = [items[sel - 2]?.label ?? '', items[sel - 1]?.label ?? ''].join('\n');
-      const below = [items[sel + 1]?.label ?? '', items[sel + 2]?.label ?? ''].join('\n');
-      await screens.show(L_PICK, { title: pickTitle, above, sel: items[sel]?.label ?? '', below, pos: items.length > 5 ? `${sel + 1}/${items.length}` : '' });
+      if (sel < pickFirst) pickFirst = sel;
+      if (sel >= pickFirst + PICK_ROWS) pickFirst = sel - PICK_ROWS + 1;
+      const rows = Math.min(PICK_ROWS, items.length - pickFirst);
+      const texts: Record<string, string> = { title: items.length > PICK_ROWS ? `${pickTitle}   ·   ${sel + 1}/${items.length}` : pickTitle };
+      for (let i = 0; i < rows; i++) texts[`row${i}`] = items[pickFirst + i].label;
+      await screens.show(L_PICK(pickFirst, sel - pickFirst, rows), texts);
     } while (pickDirty);
   } finally { picking = false; }
 }
@@ -528,7 +537,7 @@ function gesture(g: Gesture, listIndex?: number) {
       if (g === 'up' || g === 'down') {
         const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
         if (next !== sel) { sel = next; void drawPick(); }
-      } else if (g === 'tap') void items[sel]?.run();
+      } else if (g === 'tap') { lastSel.set(pickKey, sel); void items[sel]?.run(); }
       else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'MARKET' || screen === 'ALL' ? assets() : drawCoin());
       return;
     case 'COIN': {

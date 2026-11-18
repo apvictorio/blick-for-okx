@@ -24,7 +24,8 @@ import {
 
 const CALL_TIMEOUT_MS = 8000;
 
-export type Box = { id: number; name: string; x: number; y: number; w: number; h: number; brightness?: number; border?: boolean };
+/** pad: inner padding without a border, so text doesn't move when a border comes and goes (list rows). */
+export type Box = { id: number; name: string; x: number; y: number; w: number; h: number; brightness?: number; border?: boolean; pad?: number };
 export type Img = { id: number; name: string; x: number; y: number; w: number; h: number };
 export type List = { id: number; name: string; x: number; y: number; w: number; h: number; items: string[] };
 export type MenuItem = { id: number; label: string };
@@ -99,7 +100,7 @@ export class Screens {
       containerID: b.id, containerName: b.name, zOrderIndex: b === GESTURES ? 0 : b.id,
       content: b === GESTURES ? '' : (texts[b.name] ?? ''), textColor: b.brightness ?? 4,
       isEventCapture: b === GESTURES ? 1 : 0,
-      ...(b.border ? BORDER : {}),
+      ...(b.border ? { ...BORDER, ...(b.pad !== undefined ? { paddingLength: b.pad } : {}) } : b.pad ? { borderWidth: 0, paddingLength: b.pad } : {}),
     } as any));
     const imageObject = (l.images ?? []).map((q) => new ImageContainerProperty({
       xPosition: q.x, yPosition: q.y, width: q.w, height: q.h, containerID: q.id, containerName: q.name, zOrderIndex: q.id,
@@ -188,7 +189,8 @@ export class Screens {
     for (const b of l.boxes) {
       const el = document.createElement('div');
       el.dataset.id = String(b.id);
-      el.className = 'box' + (b.border ? ' bordered' : '');
+      el.className = 'box' + (b.border ? ' bordered' : b.pad ? ' padded' : '');
+      if (b.pad !== undefined) el.style.padding = `${b.pad}px`;
       Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, opacity: String([0.18, 0.35, 0.55, 0.78, 1][b.brightness ?? 4]) });
       el.textContent = texts[b.name] ?? '';
       els.push(el);
@@ -235,18 +237,25 @@ export const L_HOME = (menu: MenuItem[]): Layout => ({ name: 'home', menu, boxes
 
 /** Levels 2 and 4 (your assets, market, actions): a title that says where you are + the native list. */
 /**
- * Levels 2 and 4 (your assets, watchlist, all coins, actions): a wheel picker. The selected item sits still in a
- * bordered box in the middle; the items around it move. Our own list instead of the firmware's native one: the
- * native list moves its highlight without telling the app (only the ends of the list send an event), so the
- * phone mirror couldn't follow and the app couldn't know what is selected until a tap.
+ * Levels 2 and 4 (your assets, watchlist, all coins, actions): a list that starts at the top and a frame that moves
+ * down it; the rows scroll only when the frame passes the last visible row. Built from one box per row instead of
+ * the firmware's native list, which moves its highlight without telling the app (only the ends of the list send an
+ * event), so neither the app nor the phone mirror could know what was selected. Moving the frame rebuilds the page
+ * (~0.1 s): the border is set when a box is created.
  */
-export const L_PICK: Layout = { name: 'pick', boxes: [
-  { id: 2, name: 'title', x: M, y: 8, w: 544, h: 34, brightness: 2 },
-  { id: 3, name: 'above', x: 30, y: 52, w: 530, h: 74, brightness: 2 },
-  { id: 4, name: 'sel', x: M, y: 128, w: 544, h: 52, border: true },
-  { id: 5, name: 'below', x: 30, y: 184, w: 530, h: 74, brightness: 2 },
-  { id: 6, name: 'pos', x: 470, y: 256, w: 90, h: 30, brightness: 1 },
-] };
+export const PICK_ROWS = 5;
+export const L_PICK = (first: number, selRow: number, rows: number): Layout => ({
+  name: `pick:${first}:${selRow}:${rows}`,
+  boxes: [
+    { id: 2, name: 'title', x: M, y: 8, w: 544, h: 34, brightness: 2 },
+    ...Array.from({ length: rows }, (_, i): Box => ({
+      // 44 px rows: inner height 44 - 2x6 = 32 holds one line (at 38 px with padding 10 the text overflowed and the
+      // firmware drew a scrollbar on every row). 6 = border 2 + padding 4, so the text never moves with the frame.
+      id: 3 + i, name: `row${i}`, x: M, y: 46 + i * 46, w: 544, h: 44,
+      ...(i === selRow ? { border: true, pad: 4 } : { pad: 6, brightness: 3 }),
+    })),
+  ],
+});
 
 /** Level 3, a coin: name + timeframe and 24h on one quiet line, the price BIG, the candles, a dim line of what you hold. */
 export const L_COIN = (menu: MenuItem[]): Layout => ({ name: 'coin', menu, boxes: [
