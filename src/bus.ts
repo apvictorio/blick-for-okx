@@ -30,6 +30,7 @@ export type Actions = {
   setAmount(value: number, mode?: 'usd' | 'pct'): void;
   submitAmount(): void;
   closeAmount(): void;
+  amountFor(side: 'buy' | 'sell', ccy: string): void; // open the amount screen for a coin (from the phone chart)
 };
 
 const target = new EventTarget();

@@ -115,7 +115,7 @@ function ensureChart() {
     layout: { background: { color: 'transparent' }, textColor: css('--mut'), fontFamily: 'Inter, system-ui, sans-serif', fontSize: 11, attributionLogo: true },
     grid: { vertLines: { color: css('--grid') }, horzLines: { color: css('--grid') } },
     rightPriceScale: { borderVisible: false },
-    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4, fixRightEdge: true },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 10 },
     crosshair: { horzLine: { labelBackgroundColor: css('--container') }, vertLine: { labelBackgroundColor: css('--container') } },
   });
   candles = chart.addSeries(CandlestickSeries, {
@@ -127,7 +127,14 @@ function ensureChart() {
   candles.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.22 } });
   markers = createSeriesMarkers(candles, []);
   // TradingView-like: reaching the left edge (scroll or zoom out) loads older candles instead of showing nothing
-  chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (r && r.from < 15) void loadOlder(); });
+  chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+    if (!r) return;
+    if (r.from < 15) void loadOlder();
+    // the last candle can move left (room on the right, like TradingView), but only up to a fifth of the view:
+    // more than that is a half-empty chart (what zooming out used to do)
+    const maxTo = bars.length - 1 + Math.max(6, (r.to - r.from) * 0.2);
+    if (r.to > maxTo + 0.5) chart?.timeScale().setVisibleLogicalRange({ from: r.from - (r.to - maxTo), to: maxTo });
+  });
 }
 
 /** Puts `bars` and the fills into the series. */
@@ -205,7 +212,7 @@ async function loadChart() {
   for (const a of alerts.filter((x) => x.kind === 'price' && x.coin === coin)) {
     priceLines.push(candles.createPriceLine({ price: a.price!, color: css('--warn'), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `alert ${a.direction}` }));
   }
-  chart?.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 120), to: bars.length + 2 });
+  chart?.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 120), to: bars.length + 10 }); // a little room on the right
   void applyReading();
   renderChartHeader();
   renderPosition();
@@ -266,15 +273,12 @@ function renderPosition() {
       h('div', {}, h('small', { class: 'mut' }, 'P&L'), h('b', { class: `num ${tone(r.upl)}` }, `${r.upl >= 0 ? '+' : '−'}${money(Math.abs(r.upl))} (${pct(r.uplRatio)})`)))
     : h('p', { class: 'mut' }, `You don't hold ${chartCoin} yet.`));
   const held = Boolean(r && r.qty > 0);
-  $('#actions').replaceChildren(
-    ...[['Buy $25', `buy 25 dollars of ${chartCoin}`], ['Buy $100', `buy 100 dollars of ${chartCoin}`],
-      ...(held ? [['Sell 25%', `sell 25% of ${chartCoin}`], ['Sell all', `sell all ${chartCoin}`]] : [])]
-      .map(([label, cmd], i) => {
-        const b = h('button', { class: i < 2 ? 'btn buy' : 'btn sell' }, label);
-        b.addEventListener('click', () => void bus.actions?.command(cmd));
-        return b;
-      }),
-  );
+  // same amount screen as the glasses: the keypad opens here, the value shows on the lens
+  const buy = h('button', { class: 'btn buy' }, `Buy ${chartCoin}`);
+  buy.addEventListener('click', () => bus.actions?.amountFor('buy', chartCoin));
+  const sell = h('button', { class: 'btn sell' }, `Sell ${chartCoin}`);
+  sell.addEventListener('click', () => bus.actions?.amountFor('sell', chartCoin));
+  $('#actions').replaceChildren(buy, ...(held ? [sell] : []));
 }
 
 function liveCandle(last: number) {

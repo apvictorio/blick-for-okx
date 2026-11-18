@@ -574,6 +574,7 @@ async function start() {
     listen: (on) => void (on ? startListening('phone') : stopListening()),
     hasMic: () => Boolean(bridge),
     setAmount, submitAmount: () => void submitAmount(), closeAmount,
+    amountFor: (side, ccy) => { coin = { ccy, from: rowOf(ccy) ? 'ASSETS' : 'MARKET' }; reading = null; void openAmount(side); },
     focusCoin: (ccy) => { if (screen === 'HOME' || screen === 'ASSETS' || screen === 'COIN') void openCoin(ccy, rowOf(ccy) ? 'ASSETS' : 'MARKET'); },
   };
   initPhone();
