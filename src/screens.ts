@@ -2,13 +2,17 @@
 // Every bridge call goes through one queue with a timeout: the bridge can't take two calls at once,
 // and a call that never answers must not freeze the ones after it.
 //
-// What the lens can't do, and how this file deals with it (Even docs + community G2 notes):
-// - one proportional font, no size, no bold, left/top aligned only -> columns are separate boxes, never spaces
-// - characters missing from the font are silently dropped -> lensSafe() drops them here too, so the
-//   preview shows exactly what the glasses will show
-// - no background fill: borders and brightness (textColor 0-4) are the only hierarchy
+// What the lens can't do, and how this file deals with it (Even docs, community G2 notes, earlier G2 work):
+// - one proportional font, one size: anything big (a price, a chart) is an IMAGE (max 288x144, 4 per page)
+// - characters missing from the font are dropped silently: lensSafe() drops them here too
+// - no background fill: borders, brightness (textColor 0-4) and images are the only hierarchy
+// - images cost Bluetooth time (~100 ms flat, +~35 ms per kB of detail): one queue, latest wins, never resend
 import {
   CreateStartUpPageContainer,
+  ImageContainerProperty,
+  ImageRawDataUpdate,
+  ListContainerProperty,
+  ListItemContainerProperty,
   MenuContainerProperty,
   MenuItemProperty,
   RebuildPageContainer,
@@ -21,8 +25,10 @@ import {
 const CALL_TIMEOUT_MS = 8000;
 
 export type Box = { id: number; name: string; x: number; y: number; w: number; h: number; brightness?: number; border?: boolean };
+export type Img = { id: number; name: string; x: number; y: number; w: number; h: number };
+export type List = { id: number; name: string; x: number; y: number; w: number; h: number; items: string[] };
 export type MenuItem = { id: number; label: string };
-export type Layout = { name: string; boxes: Box[]; menu?: MenuItem[] };
+export type Layout = { name: string; boxes: Box[]; images?: Img[]; list?: List; menu?: MenuItem[] };
 
 /** Glyphs the G2 firmware font has (community glyph table). Anything else renders as nothing on the lens. */
 const SAFE = /[\n\x20-\x7E -§©-®°-³¶-·¹-ÿ←-↙⇒⇔─-┃┌-╋═╞╡╪╭-╳▁-▏▒▔▕■□▣-▩▲△▶▷▼▽◀◁◆-◈◊○◌◎●◐◑◢-◥◯★☆☉☎☏☜☞♠♡♣♤♥♧†※™∞⁰⁴-⁹₀-₉⅛]/u;
@@ -35,20 +41,21 @@ export function lensSafe(s: string): string {
   return out;
 }
 
-/** Border used for "this needs your attention" (confirm, alert). Values accepted on device in earlier G2 work. */
 const BORDER = { borderWidth: 2, borderColor: 4, borderRadius: 8, paddingLength: 8 };
 
-/**
- * Gestures are captured by an empty full-screen text box behind everything. The firmware scrolls the text of
- * the box that captures gestures, so it must hold no text.
- */
+/** Empty full-screen text box behind everything that receives the gestures (the firmware scrolls the capturing box's text). */
 const GESTURES: Box = { id: 1, name: 'gestures', x: 0, y: 0, w: 576, h: 288 };
 
 export class Screens {
   private created = false;
   private current = '';
+  private layout: Layout | null = null;
   private content = new Map<number, string>();
   private queue: Promise<unknown> = Promise.resolve();
+  private generation = 0;
+  private sentImg = new Map<string, string>();      // last PNG the glasses accepted, per image box
+  private pendingImg = new Map<string, string>();   // latest PNG requested (the ones in between are dropped)
+  private sendingImg = false;
   onError?: (msg: string) => void;
 
   constructor(private bridge: EvenAppBridge | null, private preview: HTMLElement) {}
@@ -65,7 +72,7 @@ export class Screens {
 
   showing(name: string) { return this.current === name; }
 
-  /** Same layout: only changed texts are sent (~50-95 ms each, no flicker). New layout: page rebuilt (~100 ms). */
+  /** Same layout: only changed texts are sent (~50-95 ms each, no flicker). New layout: page rebuilt (~100 ms) and images resent. */
   async show(l: Layout, raw: Record<string, string>) {
     const texts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, lensSafe(v)]));
     if (this.current === l.name) {
@@ -73,22 +80,40 @@ export class Screens {
       return;
     }
     this.current = l.name;
+    this.layout = l;
+    this.generation++;
     this.content.clear();
+    this.sentImg.clear();
+    this.pendingImg.clear();
     for (const b of l.boxes) this.content.set(b.id, texts[b.name] ?? '');
     this.drawPreview(l, texts);
     if (!this.bridge) return;
     const bridge = this.bridge;
-    const textObject = [GESTURES, ...l.boxes].map((b) => new TextContainerProperty({
+    // a list captures gestures itself (and moves its selection in firmware, no Bluetooth); otherwise the empty box does
+    const boxes = l.list ? l.boxes : [GESTURES, ...l.boxes];
+    const textObject = boxes.map((b) => new TextContainerProperty({
       xPosition: b.x, yPosition: b.y, width: b.w, height: b.h,
       containerID: b.id, containerName: b.name, zOrderIndex: b === GESTURES ? 0 : b.id,
       content: b === GESTURES ? '' : (texts[b.name] ?? ''), textColor: b.brightness ?? 4,
       isEventCapture: b === GESTURES ? 1 : 0,
       ...(b.border ? BORDER : {}),
     } as any));
+    const imageObject = (l.images ?? []).map((q) => new ImageContainerProperty({
+      xPosition: q.x, yPosition: q.y, width: q.w, height: q.h, containerID: q.id, containerName: q.name, zOrderIndex: q.id,
+    } as any));
+    const listObject = l.list ? [new ListContainerProperty({
+      xPosition: l.list.x, yPosition: l.list.y, width: l.list.w, height: l.list.h,
+      containerID: l.list.id, containerName: l.list.name, zOrderIndex: l.list.id,
+      isEventCapture: 1, borderWidth: 0, paddingLength: 4,
+      itemContainer: new ListItemContainerProperty({ itemCount: l.list.items.length, itemWidth: l.list.w - 8, isItemSelectBorderEn: 1, itemName: l.list.items.map(lensSafe) } as any),
+    } as any)] : [];
     const menuObject = l.menu?.length
       ? new MenuContainerProperty({ menuItems: l.menu.map((m) => new MenuItemProperty({ itemID: m.id, itemName: m.label } as any)) })
       : undefined;
-    const page: any = { containerTotalNum: textObject.length, textObject, listObject: [], imageObject: [], ...(menuObject ? { menuObject } : {}) };
+    const page: any = {
+      containerTotalNum: textObject.length + imageObject.length + listObject.length,
+      textObject, imageObject, listObject, ...(menuObject ? { menuObject } : {}),
+    };
     await this.call(async () => {
       if (!this.created) {
         const r = await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(page));
@@ -99,6 +124,37 @@ export class Screens {
       }
       if (!this.created) this.onError?.(`glasses refused screen "${l.name}"`);
     }).catch((e) => this.onError?.(`screen "${l.name}": ${e}`));
+  }
+
+  /** Sends a canvas (white on black) to an image box of the current layout. Same image twice is never resent. */
+  image(name: string, canvas: HTMLCanvasElement) {
+    const q = this.layout?.images?.find((i) => i.name === name);
+    if (!q) return;
+    const png = canvas.toDataURL('image/png');
+    this.mirror(q, canvas);
+    if (!this.bridge) return;
+    if (this.sentImg.get(name) === png) { this.pendingImg.delete(name); return; }
+    this.pendingImg.set(name, png);
+    if (!this.sendingImg) void this.drainImages();
+  }
+
+  private async drainImages() {
+    const bridge = this.bridge!;
+    this.sendingImg = true;
+    try {
+      while (this.pendingImg.size) {
+        const [name, png] = this.pendingImg.entries().next().value as [string, string];
+        this.pendingImg.delete(name);
+        const q = this.layout?.images?.find((i) => i.name === name);
+        if (!q) continue;
+        const gen = this.generation;
+        // a list of bytes: the Even app refuses base64 for images on device (earlier G2 work)
+        const bytes = Array.from(atob(png.slice(png.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+        const ok = await this.call(() => bridge.updateImageRawData(new ImageRawDataUpdate({ containerID: q.id, containerName: q.name, imageData: bytes } as any)))
+          .then(() => true, () => false);
+        if (gen === this.generation && ok) this.sentImg.set(name, png);
+      }
+    } finally { this.sendingImg = false; }
   }
 
   private async text(b: Box, s: string) {
@@ -112,76 +168,95 @@ export class Screens {
       .catch(() => this.content.delete(b.id)); // retried on the next update
   }
 
+  private mirror(q: Img, canvas: HTMLCanvasElement) {
+    const target = this.preview.querySelector<HTMLCanvasElement>(`canvas[data-img="${q.name}"]`);
+    const ctx = target?.getContext('2d');
+    if (ctx) { ctx.clearRect(0, 0, q.w, q.h); ctx.drawImage(canvas, 0, 0); }
+  }
+
   private drawPreview(l: Layout, texts: Record<string, string>) {
-    this.preview.replaceChildren(...l.boxes.map((b) => {
+    const els: HTMLElement[] = [];
+    for (const q of l.images ?? []) {
+      const c = document.createElement('canvas');
+      c.width = q.w; c.height = q.h; c.dataset.img = q.name; c.className = 'img';
+      Object.assign(c.style, { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` });
+      els.push(c);
+    }
+    for (const b of l.boxes) {
       const el = document.createElement('div');
       el.dataset.id = String(b.id);
       el.className = 'box' + (b.border ? ' bordered' : '');
       Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, opacity: String([0.18, 0.35, 0.55, 0.78, 1][b.brightness ?? 4]) });
       el.textContent = texts[b.name] ?? '';
-      return el;
-    }));
+      els.push(el);
+    }
+    if (l.list) {
+      const el = document.createElement('div');
+      el.className = 'box list';
+      Object.assign(el.style, { left: `${l.list.x}px`, top: `${l.list.y}px`, width: `${l.list.w}px`, height: `${l.list.h}px` });
+      el.replaceChildren(...l.list.items.map((t, i) => { const d = document.createElement('div'); d.textContent = lensSafe(t); d.dataset.item = String(i); return d; }));
+      els.push(el);
+    }
+    this.preview.replaceChildren(...els);
     const menu = document.getElementById('menu');
     if (menu) menu.replaceChildren(...(l.menu ?? []).map((m) => {
       const btn = document.createElement('button');
-      btn.textContent = m.label; btn.dataset.menu = String(m.id);
+      btn.className = 'btn'; btn.textContent = m.label; btn.dataset.menu = String(m.id);
       return btn;
     }));
   }
+
+  /** Browser preview only: on the glasses the firmware moves the list highlight. */
+  previewSelect(i: number) {
+    this.preview.querySelectorAll<HTMLElement>('[data-item]').forEach((d) => d.classList.toggle('sel', d.dataset.item === String(i)));
+  }
 }
 
-// ---------- layouts (576 x 288; 16 px safe margin)
-// Brightness: 4 = what you read, 3 = secondary, 2 = hints. Max 8 non-image containers (gestures box included).
-
+// ---------- layouts (576 x 288; 16 px safe margin). Up to 4 images + 8 other containers.
 const M = 16;
+
 export const L_LOADING: Layout = { name: 'loading', boxes: [
   { id: 2, name: 'title', x: M, y: 110, w: 544, h: 40 },
   { id: 3, name: 'sub', x: M, y: 150, w: 544, h: 40, brightness: 2 },
 ] };
 
-/** Portfolio: total + 24h on top, then up to 5 coins in aligned columns; the cursor has its own column. */
-export const L_HOME = (menu: MenuItem[]): Layout => ({ name: 'home', menu, boxes: [
-  { id: 2, name: 'total', x: M, y: 12, w: 300, h: 40 },
-  { id: 3, name: 'chg', x: 360, y: 12, w: 200, h: 40, brightness: 3 },
-  { id: 4, name: 'cursor', x: M, y: 66, w: 40, h: 176 },
-  { id: 5, name: 'names', x: 56, y: 66, w: 120, h: 176 },
-  { id: 6, name: 'values', x: 180, y: 66, w: 180, h: 176, brightness: 3 },
-  { id: 7, name: 'moves', x: 380, y: 66, w: 180, h: 176, brightness: 3 },
-  { id: 8, name: 'foot', x: M, y: 252, w: 544, h: 32, brightness: 2 },
+/**
+ * One card per screen (portfolio, then each coin; scroll to move):
+ *   label + page dots on top, the value BIG (image), 24h change beside it, a full-width 24h chart (two image tiles),
+ *   one quiet line at the bottom.
+ */
+export const L_CARD = (menu: MenuItem[]): Layout => ({ name: 'card', menu, boxes: [
+  { id: 2, name: 'label', x: M, y: 8, w: 300, h: 34, brightness: 3 },
+  { id: 3, name: 'dots', x: 400, y: 8, w: 160, h: 34, brightness: 2 },
+  { id: 4, name: 'chg', x: 330, y: 62, w: 230, h: 40 },
+  { id: 5, name: 'foot', x: M, y: 246, w: 544, h: 36, brightness: 3 },
+], images: [
+  { id: 6, name: 'hero', x: M, y: 38, w: 288, h: 84 },
+  { id: 7, name: 'chartL', x: 0, y: 132, w: 288, h: 108 },
+  { id: 8, name: 'chartR', x: 288, y: 132, w: 288, h: 108 },
 ] });
 
-/** One coin: price, 24h sparkline, what you hold. */
-export const L_COIN = (menu: MenuItem[]): Layout => ({ name: 'coin', menu, boxes: [
-  { id: 2, name: 'coin', x: M, y: 12, w: 120, h: 40, brightness: 3 },
-  { id: 3, name: 'price', x: 140, y: 12, w: 220, h: 40 },
-  { id: 4, name: 'chg', x: 380, y: 12, w: 180, h: 40, brightness: 3 },
-  { id: 5, name: 'spark', x: M, y: 62, w: 544, h: 44, brightness: 3 },
-  { id: 6, name: 'hold', x: M, y: 130, w: 544, h: 100 },
-  { id: 7, name: 'foot', x: M, y: 252, w: 544, h: 32, brightness: 2 },
-] });
+/** Quick actions: the native list (selection moves in firmware, no Bluetooth per step). */
+export const L_ACTIONS = (items: string[]): Layout => ({ name: `actions:${items.join('|')}`, boxes: [
+  { id: 2, name: 'title', x: M, y: 8, w: 544, h: 36, brightness: 3 },
+], list: { id: 3, name: 'actions', x: M, y: 46, w: 544, h: 236, items } });
 
-/** A list you scroll through (quick actions): cursor column + items. */
-export const L_PICK: Layout = { name: 'pick', boxes: [
-  { id: 2, name: 'title', x: M, y: 12, w: 544, h: 40, brightness: 3 },
-  { id: 3, name: 'cursor', x: M, y: 60, w: 40, h: 184 },
-  { id: 4, name: 'body', x: 56, y: 60, w: 504, h: 184 },
-  { id: 5, name: 'foot', x: M, y: 252, w: 544, h: 32, brightness: 2 },
-] };
-
-/** Order confirmation: bordered card (headline bright, details dimmer), countdown under it. */
+/** Order confirmation: what you do in words, the amount BIG, details, countdown. */
 export const L_CONFIRM: Layout = { name: 'confirm', boxes: [
-  { id: 2, name: 'frame', x: M, y: 12, w: 544, h: 150, border: true },
-  { id: 3, name: 'head', x: 34, y: 28, w: 508, h: 40 },
-  { id: 4, name: 'detail', x: 34, y: 72, w: 508, h: 80, brightness: 3 },
-  { id: 5, name: 'bar', x: M, y: 182, w: 544, h: 40, brightness: 3 },
-  { id: 6, name: 'foot', x: M, y: 240, w: 544, h: 40, brightness: 2 },
+  { id: 2, name: 'frame', x: M, y: 8, w: 544, h: 196, border: true },
+  { id: 3, name: 'verb', x: 34, y: 22, w: 508, h: 36, brightness: 3 },
+  { id: 4, name: 'detail', x: 34, y: 136, w: 508, h: 60, brightness: 3 },
+  { id: 5, name: 'bar', x: M, y: 214, w: 544, h: 34, brightness: 2 },
+  { id: 6, name: 'foot', x: M, y: 250, w: 544, h: 34, brightness: 2 },
+], images: [
+  { id: 7, name: 'hero', x: 30, y: 54, w: 288, h: 80 },
 ] };
 
 /** Alert / result / question: a bordered card as tall as its text, centred, a hint under it. */
-export const L_CARD = (lines: number): Layout => {
+export const L_NOTE = (lines: number): Layout => {
   const h = 26 + Math.max(1, Math.min(5, lines)) * 30;
   const y = Math.round((288 - h - 44) / 2);
-  return { name: `card${lines}`, boxes: [
+  return { name: `note${lines}`, boxes: [
     { id: 2, name: 'card', x: M, y, w: 544, h, border: true },
     { id: 3, name: 'foot', x: M, y: y + h + 12, w: 544, h: 32, brightness: 2 },
   ] };

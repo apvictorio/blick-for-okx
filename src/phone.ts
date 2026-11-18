@@ -109,7 +109,7 @@ function ensureChart() {
     grid: { vertLines: { color: css('--grid') }, horzLines: { color: css('--grid') } },
     rightPriceScale: { borderVisible: false },
     timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
-    crosshair: { horzLine: { labelBackgroundColor: css('--ink') }, vertLine: { labelBackgroundColor: css('--ink') } },
+    crosshair: { horzLine: { labelBackgroundColor: css('--container') }, vertLine: { labelBackgroundColor: css('--container') } },
   });
   candles = chart.addSeries(CandlestickSeries, {
     upColor: css('--up'), downColor: css('--down'), borderVisible: false,

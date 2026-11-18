@@ -1,194 +1,192 @@
-// G2 app: portfolio at a glance, orders with tap-to-confirm, alerts pushed by the server.
+// G2 app: one card per screen. Card 0 is the portfolio, then one card per coin you hold.
 //
-// Interaction model (works with the ring alone, phone locked, as Even's QA asks):
-//   Home      scroll: select coin · tap: open · double tap: exit dialog
-//   Coin      tap: actions · double tap: back
-//   Actions   scroll: select · tap: preview · double tap: back
+//   Cards     scroll: next/previous card · tap (on a coin): quick actions · double tap: exit dialog (root page)
+//   Actions   native list, firmware moves the highlight · tap: preview · double tap: back
 //   Confirm   tap: send · double tap: cancel · expires in 15 s
-//   Card      (alert / result / question) tap: open coin or dismiss · auto-dismiss
-// The system contextual menu (tap, then hold) carries secondary things: refresh, news, alerts.
+//   Note      alert / result / question · tap: open the coin or dismiss · goes away by itself
+// Works with the ring alone (Even QA). The system contextual menu (tap, then hold) has refresh, news, alerts.
 import { OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_CARD, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_PICK, type MenuItem } from './screens';
+import { Screens, L_ACTIONS, L_CARD, L_CONFIRM, L_LIST, L_LOADING, L_NOTE, type MenuItem } from './screens';
+import { areaChart, hero, loadFont } from './render';
 import { api, bus, type Portfolio, type Summary } from './bus';
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type State = 'HOME' | 'COIN' | 'ACTIONS' | 'CONFIRM' | 'CARD' | 'LIST';
-type Gesture = 'tap' | 'double' | 'up' | 'down' | 'hold';
+type State = 'CARD' | 'ACTIONS' | 'CONFIRM' | 'NOTE' | 'LIST';
+type Gesture = 'tap' | 'double' | 'up' | 'down';
+type Action = { label: string; run: () => Promise<void> };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-// ---------- formatting for a glance: few characters, glyphs the G2 font has
+// ---------- formatting for a glance (glyphs the G2 font has: no "≈", no "−")
 const money = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: n >= 10_000 ? 0 : 2, maximumFractionDigits: n >= 10_000 ? 0 : 2 });
 const price = (n: number) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 1 : n >= 1 ? 2 : 6 });
-// hollow triangles: the filled ones are much heavier than the text on the lens and pull the eye
 const move = (r: number) => Math.abs(r) < 0.0005 ? '0.0%' : `${r > 0 ? '△' : '▽'} ${(Math.abs(r) * 100).toFixed(1)}%`;
 const qty = (n: number) => String(Number(n.toPrecision(4)));
-const BLOCKS = '▁▂▃▄▅▆▇█';
-const spark = (v: number[]) => {
-  if (v.length < 2) return '';
-  const lo = Math.min(...v), hi = Math.max(...v);
-  return v.map((x) => BLOCKS[hi === lo ? 3 : Math.round(((x - lo) / (hi - lo)) * 7)]).join('');
-};
-// ━ and ─ look alike on the lens; a solid block vs. medium shade reads at a glance
 const bar = (left: number, total: number, width = 12) => { const n = Math.round((left / total) * width); return '█'.repeat(n) + '▒'.repeat(width - n); };
-const cursorCol = (n: number, i: number) => Array.from({ length: n }, (_, k) => (k === i ? '▶' : '')).join('\n');
-
+const NAMES: Record<string, string> = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE: 'Dogecoin', OKB: 'OKB', TON: 'Toncoin' };
 const log = (s: string) => bus.emit('log', s);
 
 // ---------- state
 let screens: Screens;
 let bridge: EvenAppBridge | null = null;
-let state: State = 'HOME';
+let state: State = 'CARD';
 let portfolio: Portfolio | null = null;
-let sel = 0;                       // selected coin on Home
+let page = 0;                      // 0 = portfolio, then coins
 let actionSel = 0;
-let candles: number[] = [];
+let actions: Action[] = [];
 let pending: { preview: Preview; until: number } | null = null;
-let card: { onTap?: () => void; timer?: ReturnType<typeof setTimeout> } = {};
+let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout> } = {};
 let confirmTimer: ReturnType<typeof setInterval> | undefined;
-let lastAlertCoin = '';
 const live = new Map<string, { last: number; open24h: number }>();
+const history = new Map<string, { at: number; closes: number[] }>(); // 24 hourly closes per coin
 
-const coin = () => portfolio?.rows[sel];
-const priceOf = (ccy: string) => live.get(`${ccy}-USDT`)?.last;
+const coins = () => (portfolio?.rows ?? []).filter((r) => r.ccy !== 'USDT' && r.qty > 0);
+const cardCoin = () => (page > 0 ? coins()[page - 1] : undefined);
+const last = (ccy: string) => live.get(`${ccy}-USDT`)?.last;
+const chg = (ccy: string, fallback: number) => { const l = live.get(`${ccy}-USDT`); return l ? l.last / l.open24h - 1 : fallback; };
 
-// ---------- menus (system contextual menu: tap, then hold)
-const HOME_MENU: MenuItem[] = [{ id: 1, label: 'Refresh' }, { id: 2, label: 'OKX news' }, { id: 3, label: 'My alerts' }];
-const COIN_MENU: MenuItem[] = [{ id: 1, label: 'Refresh' }, { id: 3, label: 'My alerts' }];
+const CARD_MENU: MenuItem[] = [{ id: 1, label: 'Refresh' }, { id: 2, label: 'OKX news' }, { id: 3, label: 'My alerts' }];
 
-/** Quick actions on a coin: smart defaults instead of dictation. Each one still goes through preview + tap. */
-const actionsFor = (ccy: string): { label: string; run: () => Promise<void> }[] => {
-  const p = priceOf(ccy) ?? 0;
-  const round = (x: number) => Number(x.toPrecision(3));
-  const list = [
-    { label: `Buy $25 of ${ccy}`, run: () => command(`buy 25 dollars of ${ccy}`) },
-    { label: `Buy $100 of ${ccy}`, run: () => command(`buy 100 dollars of ${ccy}`) },
-  ];
-  if ((coin()?.qty ?? 0) > 0) list.push(
-    { label: `Sell 25% of my ${ccy}`, run: () => command(`sell 25% of ${ccy}`) },
-    { label: `Sell all my ${ccy}`, run: () => command(`sell all ${ccy}`) },
-  );
-  if (p) list.push(
-    { label: `Alert if below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
-    { label: `Alert if above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
-  );
-  return list;
-};
+// ---------- data
 
-// ---------- screens
-
-async function home(reload = false) {
-  state = 'HOME';
-  if (reload || !portfolio) portfolio = await api<Portfolio>('/api/portfolio').catch((e) => { log('portfolio: ' + e.message); return portfolio; });
-  if (!portfolio) return showCard('Can\'t reach the server', 'Check that the backend is running', 0);
-  sel = Math.min(sel, portfolio.rows.length - 1);
-  bus.emit('portfolio', portfolio);
-  return drawHome();
+async function loadPortfolio() {
+  portfolio = await api<Portfolio>('/api/portfolio').catch((e) => { log('portfolio: ' + e.message); return portfolio; });
+  if (portfolio) { page = Math.min(page, coins().length); bus.emit('portfolio', portfolio); }
 }
 
-function drawHome() {
-  if (!portfolio) return;
-  const rows = portfolio.rows.slice(0, 5);
+async function closes(ccy: string): Promise<number[]> {
+  const h = history.get(ccy);
+  if (h && Date.now() - h.at < 5 * 60_000) return h.closes;
+  const rows = await api<{ close: number }[]>(`/api/candles?coin=${ccy}&bar=1H&limit=24`).catch(() => []);
+  const c = rows.map((r) => r.close);
+  if (c.length) history.set(ccy, { at: Date.now(), closes: c });
+  return c;
+}
+
+/** Portfolio value over the last 24h: what you hold now, priced at each hour. */
+async function portfolioSeries(): Promise<number[]> {
+  const cs = coins();
+  const series = await Promise.all(cs.map((r) => closes(r.ccy)));
+  const n = Math.min(...series.map((s) => s.length).filter(Boolean), 24);
+  if (!Number.isFinite(n) || n < 2) return [];
+  const cash = portfolio?.rows.find((r) => r.ccy === 'USDT')?.usd ?? 0;
+  return Array.from({ length: n }, (_, i) => cash + cs.reduce((sum, r, k) => sum + r.qty * (series[k][series[k].length - n + i] ?? 0), 0));
+}
+
+// ---------- cards
+
+function totals() {
   let total = 0, open = 0;
-  for (const r of portfolio.rows) {
+  for (const r of portfolio?.rows ?? []) {
     const l = live.get(`${r.ccy}-USDT`);
     total += l ? r.qty * l.last : r.usd;
     open += l ? r.qty * l.open24h : r.usd / (1 + r.chg24h);
   }
-  const more = portfolio.rows.length - rows.length;
-  return screens.show(L_HOME(HOME_MENU), {
-    total: money(total),
-    chg: `${move(open ? total / open - 1 : 0)}  24h`,
-    cursor: cursorCol(rows.length, sel),
-    names: rows.map((r) => r.ccy).join('\n'),
-    values: rows.map((r) => { const l = live.get(`${r.ccy}-USDT`); return money(l ? r.qty * l.last : r.usd); }).join('\n'),
-    moves: rows.map((r) => { const l = live.get(`${r.ccy}-USDT`); return r.ccy === 'USDT' ? '' : move(l ? l.last / l.open24h - 1 : r.chg24h); }).join('\n'),
-    foot: `${portfolio.mode === 'demo' ? 'DEMO' : 'REHEARSAL'}   ·   tap to open${more > 0 ? `   ·   +${more} more` : ''}`,
-  });
+  return { total, chg: open ? total / open - 1 : 0 };
 }
 
-async function openCoin() {
-  const r = coin();
-  if (!r) return;
-  state = 'COIN';
-  candles = [];
-  await drawCoin();
-  if (r.ccy !== 'USDT') {
-    candles = (await api<{ close: number }[]>(`/api/candles?coin=${r.ccy}&bar=1H&limit=24`).catch(() => [])).map((c) => c.close);
-    if (state === 'COIN' && coin()?.ccy === r.ccy) await drawCoin();
+const dots = () => Array.from({ length: coins().length + 1 }, (_, i) => (i === page ? '●' : '○')).join(' ');
+
+function cardTexts() {
+  const c = cardCoin();
+  if (!c) {
+    const t = totals();
+    const movers = coins().slice(0, 3).map((r) => `${r.ccy} ${move(chg(r.ccy, r.chg24h))}`).join('     ');
+    return { label: portfolio?.mode === 'demo' ? 'PORTFOLIO  ·  DEMO' : 'PORTFOLIO', dots: dots(), chg: `${move(t.chg)}  24h`, foot: movers };
+  }
+  const p = last(c.ccy) ?? c.usd / c.qty;
+  return {
+    label: `${c.ccy}  ·  ${NAMES[c.ccy] ?? c.ccy}`,
+    dots: dots(),
+    chg: `${move(chg(c.ccy, c.chg24h))}  24h`,
+    foot: `${qty(c.qty)} ${c.ccy}  ·  ${money(c.qty * p)}  ·  P&L ${move(c.uplRatio)}`,
+  };
+}
+
+let heroAt = 0, chartAt = 0, heroText = '';
+async function drawCard(full = true) {
+  state = 'CARD';
+  await screens.show(L_CARD(CARD_MENU), cardTexts());
+  const c = cardCoin();
+  const text = c ? price(last(c.ccy) ?? c.usd / c.qty) : money(totals().total);
+  if (full || (text !== heroText && Date.now() - heroAt > 2000)) {   // the big number: at most every 2 s on live prices
+    heroText = text; heroAt = Date.now();
+    screens.image('hero', hero(text, 288, 84));
+  }
+  if (full || Date.now() - chartAt > 15_000) {                       // the chart: when the card opens, then every 15 s
+    chartAt = Date.now();
+    const shown = page;
+    const values = c ? [...await closes(c.ccy)] : await portfolioSeries();
+    if (state !== 'CARD' || page !== shown) return;
+    if (c && last(c.ccy) && values.length) values[values.length - 1] = last(c.ccy)!;
+    const avg = c && c.qty > 0 ? (last(c.ccy) ?? 0) - c.upl / c.qty : undefined;
+    const [l, r] = areaChart(values, 576, 108, avg && avg > 0 ? avg : undefined);
+    screens.image('chartL', l); screens.image('chartR', r);
   }
 }
 
-function drawCoin() {
-  const r = coin();
-  if (!r) return;
-  const l = live.get(`${r.ccy}-USDT`);
-  const last = l?.last ?? (r.qty ? r.usd / r.qty : 0);
-  const stable = r.ccy === 'USDT';
-  return screens.show(L_COIN(COIN_MENU), {
-    coin: r.ccy,
-    price: stable ? money(r.qty) : price(last),
-    chg: stable ? '' : `${move(l ? l.last / l.open24h - 1 : r.chg24h)}  24h`,
-    spark: stable ? '' : spark(candles) || ' ',
-    hold: `You hold  ${qty(r.qty)} ${r.ccy}   ${money(r.qty * (stable ? 1 : last))}` + (stable ? '' : `\nP&L  ${move(r.uplRatio)}   ${r.upl >= 0 ? '+' : '-'}${money(Math.abs(r.upl))}`),
-    foot: 'tap: buy · sell · alert      double tap: back',
-  });
+// ---------- actions (native list)
+
+function actionsFor(ccy: string): Action[] {
+  const p = last(ccy) ?? 0;
+  const round = (x: number) => Number(x.toPrecision(3));
+  return [
+    { label: 'Buy $25', run: () => command(`buy 25 dollars of ${ccy}`) },
+    { label: 'Buy $100', run: () => command(`buy 100 dollars of ${ccy}`) },
+    { label: 'Sell 25%', run: () => command(`sell 25% of ${ccy}`) },
+    { label: 'Sell all', run: () => command(`sell all ${ccy}`) },
+    ...(p ? [
+      { label: `Alert below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
+      { label: `Alert above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
+    ] : []),
+  ];
 }
 
-function drawActions() {
-  const r = coin();
-  if (!r) return;
-  const list = actionsFor(r.ccy);
-  actionSel = Math.min(actionSel, list.length - 1);
+async function openActions() {
+  const c = cardCoin();
+  if (!c) return;
+  actions = actionsFor(c.ccy);
+  actionSel = 0;
   state = 'ACTIONS';
-  return screens.show(L_PICK, {
-    title: r.ccy,
-    cursor: cursorCol(list.length, actionSel),
-    body: list.map((a) => a.label).join('\n'),
-    foot: 'tap: choose      double tap: back',
-  });
+  await screens.show(L_ACTIONS(actions.map((a) => a.label)), { title: `${c.ccy}   ${price(last(c.ccy) ?? 0)}` });
+  screens.previewSelect(0);
 }
+
+// ---------- confirm
 
 function drawConfirm() {
   if (!pending) return;
   const s = pending.preview.summary;
   const left = Math.max(0, pending.until - Date.now());
   bus.emit('preview', { summary: s, until: pending.until, total: pending.preview.expiresInMs });
-  const verb = s.side === 'buy' ? 'Buy' : 'Sell';
-  const head = s.byUsd ? `${verb} ${money(s.usd)} of ${s.coin}` : `${verb} ${qty(s.qty)} ${s.coin}`;
-  const got = s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`;
-  return screens.show(L_CONFIRM, {
+  const first = !screens.showing('confirm');
+  const p = screens.show(L_CONFIRM, {
     frame: '',
-    head,
-    detail: `${got} at ${price(s.price)}\nFee ~${money(s.fee)}`,
-    bar: `${bar(left, pending.preview.expiresInMs)}  ${Math.ceil(left / 1000)}s`,
-    foot: 'tap: confirm      double tap: cancel',
+    verb: `${s.side === 'buy' ? 'BUY' : 'SELL'}  ${s.coin}`,
+    detail: `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${price(s.price)}\nFee ~${money(s.fee)}`,
+    bar: `${bar(left, pending.preview.expiresInMs)}   ${Math.ceil(left / 1000)}s`,
+    foot: 'tap to confirm      double tap to cancel',
   });
+  if (first) screens.image('hero', hero(s.byUsd ? money(s.usd) : `${qty(s.qty)} ${s.coin}`, 288, 80));
+  return p;
 }
 
-/** One bordered card (alert, result, question). ms = 0 keeps it until a gesture. */
-async function showCard(text: string, foot = '', ms = 4000, onTap?: () => void) {
-  state = 'CARD';
-  clearTimeout(card.timer);
-  card = { onTap, timer: ms ? setTimeout(() => void back(), ms) : undefined };
-  await screens.show(L_CARD(text.split('\n').length), { card: text, foot });
-}
+// ---------- notes (alert / result / question)
 
-/** Back to wherever makes sense after a card: the coin if one is open, else Home. */
-function back() {
-  clearTimeout(card.timer);
-  if (lastScreen === 'COIN' && coin()) { state = 'COIN'; return drawCoin(); }
-  return home();
+async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void) {
+  state = 'NOTE';
+  clearTimeout(note.timer);
+  note = { onTap, timer: ms ? setTimeout(() => void drawCard(), ms) : undefined };
+  await screens.show(L_NOTE(text.split('\n').length), { card: text, foot });
 }
-let lastScreen: 'HOME' | 'COIN' = 'HOME';
 
 async function showList(title: string, lines: string[]) {
   state = 'LIST';
-  await screens.show(L_LIST, { title, body: lines.join('\n') || 'Nothing here yet.', foot: 'double tap: back' });
+  await screens.show(L_LIST, { title, body: lines.join('\n') || 'Nothing here yet.', foot: '' });
 }
 
-// ---------- commands (typed or menu now; voice uses the same path)
+// ---------- commands (actions, phone, or typed; voice will use the same path)
 
 async function command(text: string) {
   log(`> ${text}`);
@@ -204,13 +202,13 @@ async function command(text: string) {
         void drawConfirm();
       }, 1000);
       await drawConfirm();
-    } else if (r.kind === 'portfolio') { portfolio = r; await home(); }
-    else if (r.kind === 'price') await showCard(`${r.coin}  ${price(r.last)}\n${move(r.chg24h)}  24h`);
-    else if (r.kind === 'info') await showCard(`● ${r.lines[0]}`, 'it will show here and on your phone', 3500);
-    else await showCard(r.lines?.[0] ?? 'OK', 'try again', 4000);
+    } else if (r.kind === 'portfolio') { portfolio = r; page = 0; await drawCard(); }
+    else if (r.kind === 'price') await showNote(`${r.coin}  ${price(r.last)}\n${move(r.chg24h)}  24h`);
+    else if (r.kind === 'info') await showNote(`● ${r.lines[0]}`, 'shows here and on your phone', 3500);
+    else await showNote(r.lines?.[0] ?? 'OK', '', 4000);
   } catch (e: any) {
     log('error: ' + e.message);
-    await showCard(`Can't do that\n${e.message}`, '', 4500);
+    await showNote(`Can't do that\n${e.message}`, '', 4500);
   }
 }
 
@@ -219,27 +217,28 @@ async function confirm() {
   const { id, summary: s } = pending.preview;
   pending = null; clearInterval(confirmTimer);
   bus.emit('preview', null);
-  await showCard('Sending to OKX...', '', 0);
+  await showNote('Sending to OKX...', '', 0);
   try {
     const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number }>('/api/order/confirm', { id });
     log('filled: ' + (r.filled ?? 'sent'));
     const done = r.qty && r.avgPx
       ? `● ${s.side === 'buy' ? 'Bought' : 'Sold'} ${qty(r.qty)} ${s.coin}\n${money(r.usd ?? r.qty * r.avgPx)} at ${price(r.avgPx)}`
       : `● Order sent\n${s.side === 'buy' ? 'Buy' : 'Sell'} ${s.coin}, waiting for the fill`;
-    await showCard(done, '', 3500);
-    void api<Portfolio>('/api/portfolio').then((p) => { portfolio = p; bus.emit('portfolio', p); bus.emit('order', { coin: s.coin }); }).catch(() => {});
-  } catch (e: any) { await showCard(`Not sent\n${e.message}`, '', 4500); }
+    await showNote(done, '', 3500);
+    await loadPortfolio();
+    bus.emit('order', { coin: s.coin });
+  } catch (e: any) { await showNote(`Not sent\n${e.message}`, '', 4500); }
 }
 
 async function cancel(why = 'Cancelled. Nothing was sent.') {
   if (pending) void api('/api/order/cancel', { id: pending.preview.id }).catch(() => {});
   pending = null; clearInterval(confirmTimer);
   bus.emit('preview', null);
-  await showCard(why, '', 2500);
+  await showNote(why, '', 2500);
 }
 
 async function menuItem(id: number) {
-  if (id === 1) { await (state === 'COIN' ? openCoin() : home(true)); return; }
+  if (id === 1) { await loadPortfolio(); history.clear(); return drawCard(); }
   if (id === 2) {
     const news = await api<{ title: string }[]>('/api/news').catch(() => []);
     return showList('OKX news on your coins', news.slice(0, 3).map((n) => `• ${n.title.length > 64 ? n.title.slice(0, 63) + '...' : n.title}`));
@@ -252,37 +251,31 @@ async function menuItem(id: number) {
 
 // ---------- gestures
 
-function gesture(g: Gesture) {
+function gesture(g: Gesture, listIndex?: number) {
   switch (state) {
-    case 'HOME': {
-      const n = Math.min(5, portfolio?.rows.length ?? 0);
-      if (g === 'up' && n) { sel = (sel - 1 + n) % n; void drawHome(); }
-      else if (g === 'down' && n) { sel = (sel + 1) % n; void drawHome(); }
-      else if (g === 'tap' && n) { lastScreen = 'COIN'; void openCoin(); }
+    case 'CARD': {
+      const n = coins().length + 1;
+      if (g === 'down') { page = (page + 1) % n; void drawCard(); }
+      else if (g === 'up') { page = (page - 1 + n) % n; void drawCard(); }
+      else if (g === 'tap') { if (page === 0) { page = Math.min(1, n - 1); void drawCard(); } else void openActions(); }
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
     }
-    case 'COIN':
-      if (g === 'tap' && coin()?.ccy !== 'USDT') { actionSel = 0; void drawActions(); }
-      else if (g === 'double') { lastScreen = 'HOME'; void home(); }
+    case 'ACTIONS':
+      // on glasses the firmware moves the highlight and reports the index; in the browser we move it
+      if (g === 'up' || g === 'down') { if (!bridge) { actionSel = (actionSel + (g === 'down' ? 1 : -1) + actions.length) % actions.length; screens.previewSelect(actionSel); } }
+      else if (g === 'tap') void actions[listIndex ?? actionSel]?.run();
+      else if (g === 'double') void drawCard();
       return;
-    case 'ACTIONS': {
-      const list = actionsFor(coin()?.ccy ?? '');
-      if (g === 'up') { actionSel = (actionSel - 1 + list.length) % list.length; void drawActions(); }
-      else if (g === 'down') { actionSel = (actionSel + 1) % list.length; void drawActions(); }
-      else if (g === 'tap') void list[actionSel]?.run();
-      else if (g === 'double') { state = 'COIN'; void drawCoin(); }
-      return;
-    }
     case 'CONFIRM':
       if (g === 'tap') void confirm(); else if (g === 'double') void cancel();
       return;
-    case 'CARD':
-      if (g === 'tap' && card.onTap) { clearTimeout(card.timer); card.onTap(); }
-      else if (g === 'tap' || g === 'double') void back();
+    case 'NOTE':
+      clearTimeout(note.timer);
+      if (g === 'tap' && note.onTap) note.onTap(); else if (g === 'tap' || g === 'double') void drawCard();
       return;
     case 'LIST':
-      if (g === 'double' || g === 'tap') void back();
+      if (g === 'double' || g === 'tap') void drawCard();
       return;
   }
 }
@@ -291,8 +284,9 @@ function onEvent(ev: EvenHubEvent) {
   const anyEv = ev as any;
   if (anyEv.menuItemClickEvent?.itemID) { void menuItem(anyEv.menuItemClickEvent.itemID); return; }
   if (ev.audioEvent) return; // voice input: next step
-  const t = ev.textEvent?.eventType ?? ev.listEvent?.eventType ?? ev.sysEvent?.eventType;
-  if (t === undefined || t === OsEventTypeList.CLICK_EVENT) gesture('tap'); // CLICK arrives without eventType
+  const t = ev.listEvent?.eventType ?? ev.textEvent?.eventType ?? ev.sysEvent?.eventType;
+  const idx = ev.listEvent?.currentSelectItemIndex;
+  if (t === undefined || t === OsEventTypeList.CLICK_EVENT) gesture('tap', idx); // CLICK arrives without eventType
   else if (t === OsEventTypeList.DOUBLE_CLICK_EVENT) gesture('double');
   else if (t === OsEventTypeList.SCROLL_TOP_EVENT) gesture('up');
   else if (t === OsEventTypeList.SCROLL_BOTTOM_EVENT) gesture('down');
@@ -307,26 +301,26 @@ function listen() {
     const t = JSON.parse((e as MessageEvent).data);
     live.set(t.instId, t);
     bus.emit('tick', t);
-    // the lens gets at most ~1 redraw/s; only the screens that show prices
-    if (Date.now() - lastDraw < 900) return;
+    if (state !== 'CARD' || Date.now() - lastDraw < 1000) return;
+    const c = cardCoin();
+    if (c && t.instId !== `${c.ccy}-USDT`) return;
     lastDraw = Date.now();
-    if (state === 'HOME') void drawHome();
-    else if (state === 'COIN' && t.instId === `${coin()?.ccy}-USDT`) void drawCoin();
+    void drawCard(false);
   });
   es.addEventListener('alert', (e) => {
     const a = JSON.parse((e as MessageEvent).data);
     log('ALERT ' + a.text);
     bus.emit('alert', a);
     if (state === 'CONFIRM') return; // never cover an order being confirmed
-    lastAlertCoin = a.coin;
     const l = live.get(`${a.coin}-USDT`);
     const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
     const text = a.kind === 'price'
       ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${price(a.level)}\nnow ${price(a.px)}${day}`
       : `● ${a.coin} ${move(a.change)} in ${a.minutes} min\nnow ${price(a.px)}${day}`;
-    void showCard(text, `tap: open ${a.coin}`, 8000, () => {
-      const i = portfolio?.rows.findIndex((r) => r.ccy === lastAlertCoin) ?? -1;
-      if (i >= 0) { sel = i; lastScreen = 'COIN'; void openCoin(); } else void back();
+    void showNote(text, `tap to open ${a.coin}`, 8000, () => {
+      const i = coins().findIndex((r) => r.ccy === a.coin);
+      page = i >= 0 ? i + 1 : 0;
+      void drawCard();
     });
   });
   es.onerror = () => log('server connection lost, retrying...');
@@ -344,10 +338,9 @@ async function start() {
   screens.onError = (m) => log('glasses: ' + m);
   await screens.show(L_LOADING, { title: 'OKX on G2', sub: 'Connecting to OKX...' }); // never a black screen
   bridge?.onEvenHubEvent(onEvent);
-
   bus.actions = {
-    command, confirm, cancel: () => cancel(), gesture, menuItem,
-    focusCoin: (ccy) => { const i = portfolio?.rows.findIndex((r) => r.ccy === ccy) ?? -1; if (i >= 0 && state === 'HOME') { sel = i; void drawHome(); } },
+    command, confirm, cancel: () => cancel(), gesture: (g) => gesture(g), menuItem,
+    focusCoin: (ccy) => { const i = coins().findIndex((r) => r.ccy === ccy); if (i >= 0 && state === 'CARD') { page = i + 1; void drawCard(); } },
   };
   initPhone();
   document.addEventListener('keydown', (e) => {
@@ -356,7 +349,10 @@ async function start() {
     if (k[e.key]) { e.preventDefault(); gesture(k[e.key]); }
   });
   listen();
-  await home(true);
+  await loadFont();
+  await loadPortfolio();
+  if (!portfolio) return showNote("Can't reach the server", 'Check that the backend is running', 0);
+  await drawCard();
 }
 
 void start();
