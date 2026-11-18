@@ -32,6 +32,58 @@ export function hero(text: string, w: number, h: number, weight = 600): HTMLCanv
   return c;
 }
 
+export type Candle = { open: number; high: number; low: number; close: number };
+
+/**
+ * TradingView-style candles for the lens, as two 288-wide tiles (left = older candles, right = recent + price axis).
+ * One colour, so the classic convention: HOLLOW = up, FILLED = down. The last price is a dashed line ending in an
+ * inverted tag on the axis. Only the right tile changes while the last candle moves: send just that one.
+ */
+export function candleChart(rows: Candle[], w = 576, h = 144, livePrice?: number): [HTMLCanvasElement, HTMLCanvasElement] {
+  const { c, ctx } = canvas(w, h);
+  const axisW = 84, pad = 8;
+  const plotW = w - axisW - pad;
+  if (rows.length > 1) {
+    const data = rows.map((r, i) => (i === rows.length - 1 && livePrice ? { ...r, close: livePrice, high: Math.max(r.high, livePrice), low: Math.min(r.low, livePrice) } : r));
+    let lo = Math.min(...data.map((d) => d.low)), hi = Math.max(...data.map((d) => d.high));
+    const span = hi - lo || hi * 0.01;
+    lo -= span * 0.06; hi += span * 0.06;
+    const y = (v: number) => pad + (1 - (v - lo) / (hi - lo)) * (h - pad * 2);
+    const step = plotW / data.length;
+    const body = Math.max(3, Math.floor(step * 0.62));
+    data.forEach((d, i) => {
+      const cx = Math.round(pad + i * step + step / 2);
+      const up = d.close >= d.open;
+      const top = y(Math.max(d.open, d.close)), bot = y(Math.min(d.open, d.close));
+      const bh = Math.max(2, bot - top);
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff';
+      ctx.fillRect(cx - 1, y(d.high), 2, Math.max(1, top - y(d.high)));        // upper wick
+      ctx.fillRect(cx - 1, top + bh, 2, Math.max(1, y(d.low) - (top + bh)));   // lower wick
+      if (up) { ctx.lineWidth = 2; ctx.strokeRect(cx - body / 2 + 1, top + 1, body - 2, Math.max(1, bh - 2)); }
+      else ctx.fillRect(cx - body / 2, top, body, bh);
+    });
+    // price axis: high, middle, low (dim), last price as an inverted tag
+    const label = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 1 ? v.toFixed(2) : v.toPrecision(3));
+    ctx.font = `500 17px ${FONT}, sans-serif`; ctx.textBaseline = 'middle';
+    const ax = w - axisW + 6;
+    const lastV = data.at(-1)!.close, ly = y(lastV);
+    for (const v of [hi - span * 0.06, (hi + lo) / 2, lo + span * 0.06]) {
+      if (Math.abs(y(v) - ly) < 18) continue; // the tag wins
+      ctx.fillStyle = '#7a7a7a'; ctx.fillText(label(v), ax, y(v));
+    }
+    ctx.setLineDash([4, 5]); ctx.strokeStyle = '#8a8a8a'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pad, ly); ctx.lineTo(w - axisW, ly); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(w - axisW + 1, ly - 12, axisW - 3, 24, 4); ctx.fill();
+    ctx.fillStyle = '#000'; ctx.font = `700 17px ${FONT}, sans-serif`; ctx.fillText(label(lastV), ax, ly + 1);
+  }
+  const half = (sx: number) => {
+    const t = canvas(w / 2, h);
+    t.ctx.drawImage(c, sx, 0, w / 2, h, 0, 0, w / 2, h);
+    return t.c;
+  };
+  return [half(0), half(w / 2)];
+}
+
 /** Brightness per asset in the allocation: the lens is one colour, so assets differ by level. */
 const SHADES = ['#ffffff', '#a8a8a8', '#646464', '#3a3a3a', '#262626'];
 

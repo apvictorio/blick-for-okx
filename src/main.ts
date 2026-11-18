@@ -2,15 +2,15 @@
 //
 //   1 Home      portfolio value, 24h, allocation between assets        tap: your assets · double tap: exit dialog
 //   2 Assets    native list: each asset + "Buy another coin"           tap: open
-//     Market    native list: coins you don't hold yet                  tap: open
-//   3 Coin      price, 24h chart, what you hold                        tap: actions · scroll: next coin in the same list
+//     Watchlist native list: coins you follow (● = you hold it)        tap: open
+//   3 Coin      price, candles (TradingView style), what you hold      tap: actions · scroll: timeframe 15m/1H/4H/1D
 //   4 Actions   native list: buy / sell / alert                        tap: preview
 //   5 Confirm   the order, amount big                                  tap: send · double tap: cancel (15 s)
 // Notes (alert / result / question) sit on top and go away by themselves.
 // Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
 import { OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { Screens, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, type MenuItem } from './screens';
-import { allocation, areaChart, hero, loadFont } from './render';
+import { allocation, candleChart, hero, loadFont, type Candle } from './render';
 import { api, bus, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 
@@ -118,27 +118,37 @@ function assets(): Promise<void> {
       label: `${r.ccy}     ${money(valueOf(r))}${r.ccy === 'USDT' ? '' : `     ${move(chg(r.ccy, r.chg24h))}`}`,
       run: (): Promise<void> => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
     })),
-    { label: '+  Buy another coin', run: (): Promise<void> => openMarket() },
+    { label: '☆  Watchlist  ·  follow and buy other coins', run: (): Promise<void> => openMarket() },
   ]);
 }
 
 async function openMarket(): Promise<void> {
   market = await api<MarketCoin[]>('/api/market').catch(() => market);
-  const mine = new Set(held().map((r) => r.ccy));
-  const list = market.filter((m) => !mine.has(m.coin));
-  return showPick('MARKET', 'PORTFOLIO  /  BUY ANOTHER COIN', list.length
-    ? list.map((m) => ({ label: `${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
-    : [{ label: 'You already hold all of them', run: (): Promise<void> => assets() }]);
+  return showPick('MARKET', 'PORTFOLIO  /  WATCHLIST', market.length
+    ? market.map((m) => ({ label: `${rowOf(m.coin) ? '●' : '○'}  ${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
+    : [{ label: 'Your watchlist is empty', run: (): Promise<void> => assets() }]);
 }
 
-// ---------- 3 Coin
+// ---------- 3 Coin: price + TradingView-style candles. Scroll changes the timeframe.
 
-const siblings = () => (coin?.from === 'MARKET' ? market.filter((m) => !rowOf(m.coin)).map((m) => m.coin) : held().map((r) => r.ccy));
+const TFS = ['15m', '1H', '4H', '1D'] as const;
+const TF_MS: Record<(typeof TFS)[number], number> = { '15m': 900_000, '1H': 3_600_000, '4H': 14_400_000, '1D': 86_400_000 };
+let tf: (typeof TFS)[number] = '1H';
+let bars: (Candle & { time: number })[] = [];
+let barsKey = '';
+let chartAt = 0, chartLast = 0;
 
-let chartAt = 0;
 async function openCoin(ccy: string, from: 'ASSETS' | 'MARKET') {
   coin = { ccy, from };
   return drawCoin(true);
+}
+
+async function loadBars(ccy: string) {
+  const key = `${ccy}:${tf}`;
+  const rows = await api<(Candle & { time: number })[]>(`/api/candles?coin=${ccy}&bar=${tf}&limit=36`).catch(() => []);
+  if (coin?.ccy !== ccy || `${ccy}:${tf}` !== key) return false;
+  bars = rows; barsKey = key;
+  return true;
 }
 
 async function drawCoin(full = true) {
@@ -147,24 +157,26 @@ async function drawCoin(full = true) {
   const { ccy } = coin;
   const r = rowOf(ccy);
   const p = last(ccy) ?? 0;
-  const sib = siblings();
   await screens.show(L_COIN(MENU), {
-    label: `${coin.from === 'MARKET' ? 'MARKET' : 'PORTFOLIO'}  /  ${ccy}  ${NAMES[ccy] ? '· ' + NAMES[ccy] : ''}`,
-    dots: sib.length > 1 ? sib.map((c) => (c === ccy ? '●' : '○')).join(' ') : '',
+    label: `${coin.from === 'MARKET' ? 'WATCHLIST' : 'PORTFOLIO'}  /  ${ccy}`,
+    tf: TFS.map((t) => (t === tf ? `[${t}]` : t)).join('  '),
     chg: `${move(chg(ccy, r?.chg24h))}  24h`,
-    foot: r ? `${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : `You don't hold ${ccy}  ·  tap to buy`,
+    foot: r ? `${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : `You don't hold ${ccy}  ·  tap to buy or set an alert`,
   });
   const text = price(p);
-  if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 288, 84)); }
-  if (full || Date.now() - chartAt > 15_000) {
-    chartAt = Date.now();
-    const values = [...await closes(ccy)];
-    if (screen !== 'COIN' || coin?.ccy !== ccy) return;
-    if (last(ccy) && values.length) values[values.length - 1] = last(ccy)!;
-    const avg = r && r.qty > 0 ? p - r.upl / r.qty : undefined;
-    const [a, b] = areaChart(values, 576, 108, avg && avg > 0 ? avg : undefined);
-    screens.image('chartL', a); screens.image('chartR', b);
+  if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 280, 58)); }
+  // candles: full redraw when the coin/timeframe changes or a new candle opens; otherwise only the last candle moves,
+  // which lives in the right tile, so Screens resends just that tile (the left one is byte-identical and skipped)
+  const newCandle = bars.length && Date.now() >= bars.at(-1)!.time * 1000 + TF_MS[tf];
+  if (full || barsKey !== `${ccy}:${tf}` || newCandle) {
+    if (!(await loadBars(ccy))) return;
+    chartAt = 0;
   }
+  if (screen !== 'COIN' || coin?.ccy !== ccy || !bars.length) return;
+  if (chartAt && (Date.now() - chartAt < 3000 || p === chartLast)) return;
+  chartAt = Date.now(); chartLast = p;
+  const [a, b] = candleChart(bars, 576, 144, p || undefined);
+  screens.image('chartL', a); screens.image('chartR', b);
 }
 
 // ---------- 4 Actions
@@ -308,10 +320,9 @@ function gesture(g: Gesture, listIndex?: number) {
       else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'MARKET' ? assets() : drawCoin());
       return;
     case 'COIN': {
-      const sib = siblings();
-      if ((g === 'up' || g === 'down') && coin && sib.length > 1) {
-        const i = sib.indexOf(coin.ccy);
-        void openCoin(sib[(i + (g === 'down' ? 1 : -1) + sib.length) % sib.length], coin.from);
+      if (g === 'up' || g === 'down') {
+        tf = TFS[(TFS.indexOf(tf) + (g === 'down' ? 1 : -1) + TFS.length) % TFS.length];
+        void drawCoin(true);
       } else if (g === 'tap') void actions();
       else if (g === 'double') void (coin?.from === 'MARKET' ? openMarket() : assets());
       return;
