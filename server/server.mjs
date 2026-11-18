@@ -80,6 +80,14 @@ const routes = {
   'POST /api/order/confirm': (b) => orders.confirm(String(b.id)),
   'POST /api/order/cancel': (b) => ({ cancelled: orders.cancel(String(b.id)) }),
   'GET /api/alerts': async () => alerts.list(),
+  'GET /api/market': async () => {
+    // coins to add to the portfolio: a short, liquid list (spot vs USDT), with price and 24h change
+    const list = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'OKB', 'TON', 'ADA'];
+    const all = await okx.public('/api/v5/market/tickers', { instType: 'SPOT' });
+    const by = new Map(all.map((t) => [t.instId, t]));
+    return list.map((c) => by.get(`${c}-USDT`)).filter(Boolean)
+      .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.open24h ? +t.last / +t.open24h - 1 : 0 }));
+  },
   'GET /api/candles': async (_, q) => {
     // OHLCV for the phone chart (oldest first). bar: 15m | 1H | 4H | 1D. The lens sparkline uses the closes.
     const coin = String(q.get('coin') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

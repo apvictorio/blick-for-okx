@@ -1,58 +1,64 @@
-// G2 app: one card per screen. Card 0 is the portfolio, then one card per coin you hold.
+// G2 app, in layers. Tap goes in, double tap goes back one level, everywhere.
 //
-//   Cards     scroll: next/previous card · tap (on a coin): quick actions · double tap: exit dialog (root page)
-//   Actions   native list, firmware moves the highlight · tap: preview · double tap: back
-//   Confirm   tap: send · double tap: cancel · expires in 15 s
-//   Note      alert / result / question · tap: open the coin or dismiss · goes away by itself
-// Works with the ring alone (Even QA). The system contextual menu (tap, then hold) has refresh, news, alerts.
+//   1 Home      portfolio value, 24h, allocation between assets        tap: your assets · double tap: exit dialog
+//   2 Assets    native list: each asset + "Buy another coin"           tap: open
+//     Market    native list: coins you don't hold yet                  tap: open
+//   3 Coin      price, 24h chart, what you hold                        tap: actions · scroll: next coin in the same list
+//   4 Actions   native list: buy / sell / alert                        tap: preview
+//   5 Confirm   the order, amount big                                  tap: send · double tap: cancel (15 s)
+// Notes (alert / result / question) sit on top and go away by themselves.
+// Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
 import { OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_ACTIONS, L_CARD, L_CONFIRM, L_LIST, L_LOADING, L_NOTE, type MenuItem } from './screens';
-import { areaChart, hero, loadFont } from './render';
-import { api, bus, type Portfolio, type Summary } from './bus';
+import { Screens, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, type MenuItem } from './screens';
+import { allocation, areaChart, hero, loadFont } from './render';
+import { api, bus, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type State = 'CARD' | 'ACTIONS' | 'CONFIRM' | 'NOTE' | 'LIST';
+type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'COIN' | 'ACTIONS' | 'CONFIRM' | 'NOTE' | 'INFO';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
-type Action = { label: string; run: () => Promise<void> };
+type Item = { label: string; run: () => void | Promise<void> };
+type MarketCoin = { coin: string; last: number; chg24h: number };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 // ---------- formatting for a glance (glyphs the G2 font has: no "≈", no "−")
 const money = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: n >= 10_000 ? 0 : 2, maximumFractionDigits: n >= 10_000 ? 0 : 2 });
-const price = (n: number) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 1 : n >= 1 ? 2 : 6 });
+const price = (n: number) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 1 : n >= 1 ? 2 : 4 });
 const move = (r: number) => Math.abs(r) < 0.0005 ? '0.0%' : `${r > 0 ? '△' : '▽'} ${(Math.abs(r) * 100).toFixed(1)}%`;
 const qty = (n: number) => String(Number(n.toPrecision(4)));
 const bar = (left: number, total: number, width = 12) => { const n = Math.round((left / total) * width); return '█'.repeat(n) + '▒'.repeat(width - n); };
-const NAMES: Record<string, string> = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE: 'Dogecoin', OKB: 'OKB', TON: 'Toncoin' };
+const NAMES: Record<string, string> = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE: 'Dogecoin', OKB: 'OKB', TON: 'Toncoin', ADA: 'Cardano', USDT: 'Tether' };
 const log = (s: string) => bus.emit('log', s);
 
 // ---------- state
 let screens: Screens;
 let bridge: EvenAppBridge | null = null;
-let state: State = 'CARD';
+let screen: Screen = 'HOME';
 let portfolio: Portfolio | null = null;
-let page = 0;                      // 0 = portfolio, then coins
-let actionSel = 0;
-let actions: Action[] = [];
+let market: MarketCoin[] = [];
+let items: Item[] = [];                 // the native list on screen (assets, market, actions)
+let sel = 0;                            // browser preview only: the firmware tracks it on the glasses
+let coin: { ccy: string; from: 'ASSETS' | 'MARKET' } | null = null;
 let pending: { preview: Preview; until: number } | null = null;
-let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout> } = {};
+let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout>; back: () => void } | null = null;
 let confirmTimer: ReturnType<typeof setInterval> | undefined;
 const live = new Map<string, { last: number; open24h: number }>();
-const history = new Map<string, { at: number; closes: number[] }>(); // 24 hourly closes per coin
+const history = new Map<string, { at: number; closes: number[] }>();
 
-const coins = () => (portfolio?.rows ?? []).filter((r) => r.ccy !== 'USDT' && r.qty > 0);
-const cardCoin = () => (page > 0 ? coins()[page - 1] : undefined);
-const last = (ccy: string) => live.get(`${ccy}-USDT`)?.last;
-const chg = (ccy: string, fallback: number) => { const l = live.get(`${ccy}-USDT`); return l ? l.last / l.open24h - 1 : fallback; };
+const held = () => (portfolio?.rows ?? []).filter((r) => r.ccy !== 'USDT' && r.qty > 0);
+const rowOf = (ccy: string): Row | undefined => portfolio?.rows.find((r) => r.ccy === ccy && r.qty > 0);
+const last = (ccy: string) => live.get(`${ccy}-USDT`)?.last ?? market.find((m) => m.coin === ccy)?.last;
+const chg = (ccy: string, fallback = 0) => { const l = live.get(`${ccy}-USDT`); return l ? l.last / l.open24h - 1 : market.find((m) => m.coin === ccy)?.chg24h ?? fallback; };
+const valueOf = (r: Row) => (r.ccy === 'USDT' ? r.usd : r.qty * (last(r.ccy) ?? r.usd / r.qty));
 
-const CARD_MENU: MenuItem[] = [{ id: 1, label: 'Refresh' }, { id: 2, label: 'OKX news' }, { id: 3, label: 'My alerts' }];
+const MENU: MenuItem[] = [{ id: 1, label: 'Refresh' }, { id: 2, label: 'OKX news' }, { id: 3, label: 'My alerts' }];
 
 // ---------- data
 
 async function loadPortfolio() {
   portfolio = await api<Portfolio>('/api/portfolio').catch((e) => { log('portfolio: ' + e.message); return portfolio; });
-  if (portfolio) { page = Math.min(page, coins().length); bus.emit('portfolio', portfolio); }
+  if (portfolio) bus.emit('portfolio', portfolio);
 }
 
 async function closes(ccy: string): Promise<number[]> {
@@ -64,96 +70,126 @@ async function closes(ccy: string): Promise<number[]> {
   return c;
 }
 
-/** Portfolio value over the last 24h: what you hold now, priced at each hour. */
-async function portfolioSeries(): Promise<number[]> {
-  const cs = coins();
-  const series = await Promise.all(cs.map((r) => closes(r.ccy)));
-  const n = Math.min(...series.map((s) => s.length).filter(Boolean), 24);
-  if (!Number.isFinite(n) || n < 2) return [];
-  const cash = portfolio?.rows.find((r) => r.ccy === 'USDT')?.usd ?? 0;
-  return Array.from({ length: n }, (_, i) => cash + cs.reduce((sum, r, k) => sum + r.qty * (series[k][series[k].length - n + i] ?? 0), 0));
-}
-
-// ---------- cards
-
 function totals() {
   let total = 0, open = 0;
   for (const r of portfolio?.rows ?? []) {
-    const l = live.get(`${r.ccy}-USDT`);
-    total += l ? r.qty * l.last : r.usd;
-    open += l ? r.qty * l.open24h : r.usd / (1 + r.chg24h);
+    const v = valueOf(r);
+    total += v;
+    open += r.ccy === 'USDT' ? v : v / (1 + chg(r.ccy, r.chg24h));
   }
   return { total, chg: open ? total / open - 1 : 0 };
 }
 
-const dots = () => Array.from({ length: coins().length + 1 }, (_, i) => (i === page ? '●' : '○')).join(' ');
+// ---------- 1 Home
 
-function cardTexts() {
-  const c = cardCoin();
-  if (!c) {
-    const t = totals();
-    const movers = coins().slice(0, 3).map((r) => `${r.ccy} ${move(chg(r.ccy, r.chg24h))}`).join('     ');
-    return { label: portfolio?.mode === 'demo' ? 'PORTFOLIO  ·  DEMO' : 'PORTFOLIO', dots: dots(), chg: `${move(t.chg)}  24h`, foot: movers };
-  }
-  const p = last(c.ccy) ?? c.usd / c.qty;
-  return {
-    label: `${c.ccy}  ·  ${NAMES[c.ccy] ?? c.ccy}`,
-    dots: dots(),
-    chg: `${move(chg(c.ccy, c.chg24h))}  24h`,
-    foot: `${qty(c.qty)} ${c.ccy}  ·  ${money(c.qty * p)}  ·  P&L ${move(c.uplRatio)}`,
-  };
-}
-
-let heroAt = 0, chartAt = 0, heroText = '';
-async function drawCard(full = true) {
-  state = 'CARD';
-  await screens.show(L_CARD(CARD_MENU), cardTexts());
-  const c = cardCoin();
-  const text = c ? price(last(c.ccy) ?? c.usd / c.qty) : money(totals().total);
-  if (full || (text !== heroText && Date.now() - heroAt > 2000)) {   // the big number: at most every 2 s on live prices
-    heroText = text; heroAt = Date.now();
-    screens.image('hero', hero(text, 288, 84));
-  }
-  if (full || Date.now() - chartAt > 15_000) {                       // the chart: when the card opens, then every 15 s
-    chartAt = Date.now();
-    const shown = page;
-    const values = c ? [...await closes(c.ccy)] : await portfolioSeries();
-    if (state !== 'CARD' || page !== shown) return;
-    if (c && last(c.ccy) && values.length) values[values.length - 1] = last(c.ccy)!;
-    const avg = c && c.qty > 0 ? (last(c.ccy) ?? 0) - c.upl / c.qty : undefined;
-    const [l, r] = areaChart(values, 576, 108, avg && avg > 0 ? avg : undefined);
-    screens.image('chartL', l); screens.image('chartR', r);
+let heroAt = 0, heroText = '', allocAt = 0;
+async function home(full = true) {
+  screen = 'HOME';
+  const t = totals();
+  await screens.show(L_HOME(MENU), {
+    label: 'PORTFOLIO',
+    tag: portfolio?.mode === 'demo' ? 'DEMO' : 'REHEARSAL',
+    chg: `${move(t.chg)}  24h`,
+    foot: 'tap  ·  your assets, buy and sell',
+  });
+  const text = money(t.total);
+  if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 288, 84)); }
+  if (full || Date.now() - allocAt > 30_000) {
+    allocAt = Date.now();
+    const [l, r] = allocation((portfolio?.rows ?? []).map((x) => ({ label: x.ccy, value: valueOf(x) })));
+    screens.image('allocL', l); screens.image('allocR', r);
   }
 }
 
-// ---------- actions (native list)
+// ---------- 2 Assets / Market (native lists)
 
-function actionsFor(ccy: string): Action[] {
-  const p = last(ccy) ?? 0;
-  const round = (x: number) => Number(x.toPrecision(3));
-  return [
-    { label: 'Buy $25', run: () => command(`buy 25 dollars of ${ccy}`) },
-    { label: 'Buy $100', run: () => command(`buy 100 dollars of ${ccy}`) },
-    { label: 'Sell 25%', run: () => command(`sell 25% of ${ccy}`) },
-    { label: 'Sell all', run: () => command(`sell all ${ccy}`) },
-    ...(p ? [
-      { label: `Alert below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
-      { label: `Alert above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
-    ] : []),
-  ];
-}
-
-async function openActions() {
-  const c = cardCoin();
-  if (!c) return;
-  actions = actionsFor(c.ccy);
-  actionSel = 0;
-  state = 'ACTIONS';
-  await screens.show(L_ACTIONS(actions.map((a) => a.label)), { title: `${c.ccy}   ${price(last(c.ccy) ?? 0)}` });
+async function showPick(key: Screen, title: string, list: Item[]) {
+  screen = key;
+  items = list;
+  sel = 0;
+  await screens.show(L_PICK(key, list.map((i) => i.label)), { title });
   screens.previewSelect(0);
 }
 
-// ---------- confirm
+function assets(): Promise<void> {
+  const rows = [...(portfolio?.rows ?? [])].filter((r) => r.qty > 0).sort((a, b) => valueOf(b) - valueOf(a));
+  return showPick('ASSETS', `PORTFOLIO  ·  ${money(totals().total)}`, [
+    ...rows.map((r) => ({
+      label: `${r.ccy}     ${money(valueOf(r))}${r.ccy === 'USDT' ? '' : `     ${move(chg(r.ccy, r.chg24h))}`}`,
+      run: (): Promise<void> => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
+    })),
+    { label: '+  Buy another coin', run: (): Promise<void> => openMarket() },
+  ]);
+}
+
+async function openMarket(): Promise<void> {
+  market = await api<MarketCoin[]>('/api/market').catch(() => market);
+  const mine = new Set(held().map((r) => r.ccy));
+  const list = market.filter((m) => !mine.has(m.coin));
+  return showPick('MARKET', 'PORTFOLIO  /  BUY ANOTHER COIN', list.length
+    ? list.map((m) => ({ label: `${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
+    : [{ label: 'You already hold all of them', run: (): Promise<void> => assets() }]);
+}
+
+// ---------- 3 Coin
+
+const siblings = () => (coin?.from === 'MARKET' ? market.filter((m) => !rowOf(m.coin)).map((m) => m.coin) : held().map((r) => r.ccy));
+
+let chartAt = 0;
+async function openCoin(ccy: string, from: 'ASSETS' | 'MARKET') {
+  coin = { ccy, from };
+  return drawCoin(true);
+}
+
+async function drawCoin(full = true) {
+  if (!coin) return;
+  screen = 'COIN';
+  const { ccy } = coin;
+  const r = rowOf(ccy);
+  const p = last(ccy) ?? 0;
+  const sib = siblings();
+  await screens.show(L_COIN(MENU), {
+    label: `${coin.from === 'MARKET' ? 'MARKET' : 'PORTFOLIO'}  /  ${ccy}  ${NAMES[ccy] ? '· ' + NAMES[ccy] : ''}`,
+    dots: sib.length > 1 ? sib.map((c) => (c === ccy ? '●' : '○')).join(' ') : '',
+    chg: `${move(chg(ccy, r?.chg24h))}  24h`,
+    foot: r ? `${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : `You don't hold ${ccy}  ·  tap to buy`,
+  });
+  const text = price(p);
+  if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 288, 84)); }
+  if (full || Date.now() - chartAt > 15_000) {
+    chartAt = Date.now();
+    const values = [...await closes(ccy)];
+    if (screen !== 'COIN' || coin?.ccy !== ccy) return;
+    if (last(ccy) && values.length) values[values.length - 1] = last(ccy)!;
+    const avg = r && r.qty > 0 ? p - r.upl / r.qty : undefined;
+    const [a, b] = areaChart(values, 576, 108, avg && avg > 0 ? avg : undefined);
+    screens.image('chartL', a); screens.image('chartR', b);
+  }
+}
+
+// ---------- 4 Actions
+
+function actions() {
+  if (!coin) return;
+  const { ccy } = coin;
+  const p = last(ccy) ?? 0;
+  const round = (x: number) => Number(x.toPrecision(3));
+  const mine = Boolean(rowOf(ccy));
+  return showPick('ACTIONS', `${ccy}  ·  ${price(p)}`, [
+    { label: `Buy $25 of ${ccy}`, run: () => command(`buy 25 dollars of ${ccy}`) },
+    { label: `Buy $100 of ${ccy}`, run: () => command(`buy 100 dollars of ${ccy}`) },
+    ...(mine ? [
+      { label: `Sell 25% of my ${ccy}`, run: () => command(`sell 25% of ${ccy}`) },
+      { label: `Sell all my ${ccy}`, run: () => command(`sell all ${ccy}`) },
+    ] : []),
+    ...(p ? [
+      { label: `Alert me below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
+      { label: `Alert me above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
+    ] : []),
+  ]);
+}
+
+// ---------- 5 Confirm
 
 function drawConfirm() {
   if (!pending) return;
@@ -172,21 +208,27 @@ function drawConfirm() {
   return p;
 }
 
-// ---------- notes (alert / result / question)
+// ---------- notes and info
+
+/** Where "back" goes from a note: the coin if one is open, else Home. */
+const backTarget = () => (coin && (screen === 'COIN' || screen === 'ACTIONS' || screen === 'CONFIRM' || screen === 'NOTE') ? () => drawCoin() : () => home());
 
 async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void) {
-  state = 'NOTE';
-  clearTimeout(note.timer);
-  note = { onTap, timer: ms ? setTimeout(() => void drawCard(), ms) : undefined };
+  const back = note?.back ?? backTarget();
+  clearTimeout(note?.timer);
+  screen = 'NOTE';
+  note = { onTap, back, timer: ms ? setTimeout(() => { const b = note?.back; note = null; void b?.(); }, ms) : undefined };
   await screens.show(L_NOTE(text.split('\n').length), { card: text, foot });
 }
 
-async function showList(title: string, lines: string[]) {
-  state = 'LIST';
+let infoBack: () => void = () => home();
+async function info(title: string, lines: string[]) {
+  infoBack = screen === 'COIN' ? () => drawCoin() : screen === 'ASSETS' ? () => assets() : () => home();
+  screen = 'INFO';
   await screens.show(L_LIST, { title, body: lines.join('\n') || 'Nothing here yet.', foot: '' });
 }
 
-// ---------- commands (actions, phone, or typed; voice will use the same path)
+// ---------- commands (lists, phone, typed; voice will use the same path)
 
 async function command(text: string) {
   log(`> ${text}`);
@@ -194,15 +236,15 @@ async function command(text: string) {
     const r = await api<any>('/api/command', { text });
     if (r.kind === 'preview') {
       pending = { preview: r, until: Date.now() + r.expiresInMs };
-      state = 'CONFIRM';
+      screen = 'CONFIRM';
       clearInterval(confirmTimer);
       confirmTimer = setInterval(() => {
-        if (!pending || state !== 'CONFIRM') return clearInterval(confirmTimer);
+        if (!pending || screen !== 'CONFIRM') return clearInterval(confirmTimer);
         if (Date.now() > pending.until) { void cancel('Time is up. Nothing was sent.'); return; }
         void drawConfirm();
       }, 1000);
       await drawConfirm();
-    } else if (r.kind === 'portfolio') { portfolio = r; page = 0; await drawCard(); }
+    } else if (r.kind === 'portfolio') { portfolio = r; await home(); }
     else if (r.kind === 'price') await showNote(`${r.coin}  ${price(r.last)}\n${move(r.chg24h)}  24h`);
     else if (r.kind === 'info') await showNote(`● ${r.lines[0]}`, 'shows here and on your phone', 3500);
     else await showNote(r.lines?.[0] ?? 'OK', '', 4000);
@@ -221,13 +263,15 @@ async function confirm() {
   try {
     const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number }>('/api/order/confirm', { id });
     log('filled: ' + (r.filled ?? 'sent'));
+    await loadPortfolio();
+    if (coin) coin.from = rowOf(coin.ccy) ? 'ASSETS' : coin.from; // a coin you just bought now lives in your assets
     const done = r.qty && r.avgPx
       ? `● ${s.side === 'buy' ? 'Bought' : 'Sold'} ${qty(r.qty)} ${s.coin}\n${money(r.usd ?? r.qty * r.avgPx)} at ${price(r.avgPx)}`
       : `● Order sent\n${s.side === 'buy' ? 'Buy' : 'Sell'} ${s.coin}, waiting for the fill`;
+    note = null;
     await showNote(done, '', 3500);
-    await loadPortfolio();
     bus.emit('order', { coin: s.coin });
-  } catch (e: any) { await showNote(`Not sent\n${e.message}`, '', 4500); }
+  } catch (e: any) { note = null; await showNote(`Not sent\n${e.message}`, '', 4500); }
 }
 
 async function cancel(why = 'Cancelled. Nothing was sent.') {
@@ -238,44 +282,52 @@ async function cancel(why = 'Cancelled. Nothing was sent.') {
 }
 
 async function menuItem(id: number) {
-  if (id === 1) { await loadPortfolio(); history.clear(); return drawCard(); }
+  if (id === 1) { await loadPortfolio(); history.clear(); return screen === 'COIN' ? drawCoin() : home(); }
   if (id === 2) {
     const news = await api<{ title: string }[]>('/api/news').catch(() => []);
-    return showList('OKX news on your coins', news.slice(0, 3).map((n) => `• ${n.title.length > 64 ? n.title.slice(0, 63) + '...' : n.title}`));
+    return info('OKX news on your coins', news.slice(0, 3).map((n) => `• ${n.title.length > 64 ? n.title.slice(0, 63) + '...' : n.title}`));
   }
   if (id === 3) {
     const alerts = await api<any[]>('/api/alerts').catch(() => []);
-    return showList('Your alerts', alerts.slice(0, 6).map((a) => a.kind === 'price' ? `• ${a.coin} ${a.direction} ${price(a.price)}` : `• ${a.coin} moves ${(a.pct * 100).toFixed(0)}% in ${Math.round(a.windowMs / 60000)} min`));
+    return info('Your alerts', alerts.slice(0, 6).map((a) => a.kind === 'price' ? `• ${a.coin} ${a.direction} ${price(a.price)}` : `• ${a.coin} moves ${(a.pct * 100).toFixed(0)}% in ${Math.round(a.windowMs / 60000)} min`));
   }
 }
 
-// ---------- gestures
+// ---------- gestures: tap goes in, double tap goes back one level
 
 function gesture(g: Gesture, listIndex?: number) {
-  switch (state) {
-    case 'CARD': {
-      const n = coins().length + 1;
-      if (g === 'down') { page = (page + 1) % n; void drawCard(); }
-      else if (g === 'up') { page = (page - 1 + n) % n; void drawCard(); }
-      else if (g === 'tap') { if (page === 0) { page = Math.min(1, n - 1); void drawCard(); } else void openActions(); }
+  switch (screen) {
+    case 'HOME':
+      if (g === 'tap') void assets();
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
-    }
-    case 'ACTIONS':
-      // on glasses the firmware moves the highlight and reports the index; in the browser we move it
-      if (g === 'up' || g === 'down') { if (!bridge) { actionSel = (actionSel + (g === 'down' ? 1 : -1) + actions.length) % actions.length; screens.previewSelect(actionSel); } }
-      else if (g === 'tap') void actions[listIndex ?? actionSel]?.run();
-      else if (g === 'double') void drawCard();
+    case 'ASSETS': case 'MARKET': case 'ACTIONS':
+      // on glasses the firmware moves the highlight and reports the index on tap; in the browser we move it
+      if (g === 'up' || g === 'down') { if (!bridge) { sel = (sel + (g === 'down' ? 1 : -1) + items.length) % items.length; screens.previewSelect(sel); } }
+      else if (g === 'tap') void items[listIndex ?? sel]?.run();
+      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'MARKET' ? assets() : drawCoin());
       return;
+    case 'COIN': {
+      const sib = siblings();
+      if ((g === 'up' || g === 'down') && coin && sib.length > 1) {
+        const i = sib.indexOf(coin.ccy);
+        void openCoin(sib[(i + (g === 'down' ? 1 : -1) + sib.length) % sib.length], coin.from);
+      } else if (g === 'tap') void actions();
+      else if (g === 'double') void (coin?.from === 'MARKET' ? openMarket() : assets());
+      return;
+    }
     case 'CONFIRM':
       if (g === 'tap') void confirm(); else if (g === 'double') void cancel();
       return;
-    case 'NOTE':
-      clearTimeout(note.timer);
-      if (g === 'tap' && note.onTap) note.onTap(); else if (g === 'tap' || g === 'double') void drawCard();
+    case 'NOTE': {
+      const n = note;
+      clearTimeout(n?.timer);
+      note = null;
+      if (g === 'tap' && n?.onTap) n.onTap(); else if (g === 'tap' || g === 'double') void n?.back();
       return;
-    case 'LIST':
-      if (g === 'double' || g === 'tap') void drawCard();
+    }
+    case 'INFO':
+      if (g === 'tap' || g === 'double') infoBack();
       return;
   }
 }
@@ -301,27 +353,21 @@ function listen() {
     const t = JSON.parse((e as MessageEvent).data);
     live.set(t.instId, t);
     bus.emit('tick', t);
-    if (state !== 'CARD' || Date.now() - lastDraw < 1000) return;
-    const c = cardCoin();
-    if (c && t.instId !== `${c.ccy}-USDT`) return;
-    lastDraw = Date.now();
-    void drawCard(false);
+    if (Date.now() - lastDraw < 1000) return;
+    if (screen === 'HOME') { lastDraw = Date.now(); void home(false); }
+    else if (screen === 'COIN' && t.instId === `${coin?.ccy}-USDT`) { lastDraw = Date.now(); void drawCoin(false); }
   });
   es.addEventListener('alert', (e) => {
     const a = JSON.parse((e as MessageEvent).data);
     log('ALERT ' + a.text);
     bus.emit('alert', a);
-    if (state === 'CONFIRM') return; // never cover an order being confirmed
+    if (screen === 'CONFIRM') return; // never cover an order being confirmed
     const l = live.get(`${a.coin}-USDT`);
     const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
     const text = a.kind === 'price'
       ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${price(a.level)}\nnow ${price(a.px)}${day}`
       : `● ${a.coin} ${move(a.change)} in ${a.minutes} min\nnow ${price(a.px)}${day}`;
-    void showNote(text, `tap to open ${a.coin}`, 8000, () => {
-      const i = coins().findIndex((r) => r.ccy === a.coin);
-      page = i >= 0 ? i + 1 : 0;
-      void drawCard();
-    });
+    void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
   });
   es.onerror = () => log('server connection lost, retrying...');
 }
@@ -340,7 +386,7 @@ async function start() {
   bridge?.onEvenHubEvent(onEvent);
   bus.actions = {
     command, confirm, cancel: () => cancel(), gesture: (g) => gesture(g), menuItem,
-    focusCoin: (ccy) => { const i = coins().findIndex((r) => r.ccy === ccy); if (i >= 0 && state === 'CARD') { page = i + 1; void drawCard(); } },
+    focusCoin: (ccy) => { if (screen === 'HOME' || screen === 'ASSETS' || screen === 'COIN') void openCoin(ccy, rowOf(ccy) ? 'ASSETS' : 'MARKET'); },
   };
   initPhone();
   document.addEventListener('keydown', (e) => {
@@ -351,8 +397,9 @@ async function start() {
   listen();
   await loadFont();
   await loadPortfolio();
+  void api<MarketCoin[]>('/api/market').then((m) => { market = m; }).catch(() => {});
   if (!portfolio) return showNote("Can't reach the server", 'Check that the backend is running', 0);
-  await drawCard();
+  await home();
 }
 
 void start();

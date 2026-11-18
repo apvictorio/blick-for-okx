@@ -32,6 +32,48 @@ export function hero(text: string, w: number, h: number, weight = 600): HTMLCanv
   return c;
 }
 
+/** Brightness per asset in the allocation: the lens is one colour, so assets differ by level. */
+const SHADES = ['#ffffff', '#a8a8a8', '#646464', '#3a3a3a', '#262626'];
+
+/**
+ * Allocation across the lens width (two 288-wide tiles): one bar split by asset, and a legend under it
+ * with a swatch, the ticker and the share. Up to 4 assets named; the rest are summed as "Other".
+ */
+export function allocation(rows: { label: string; value: number }[], w = 576, h = 96): [HTMLCanvasElement, HTMLCanvasElement] {
+  const { c, ctx } = canvas(w, h);
+  const total = rows.reduce((s, r) => s + r.value, 0);
+  if (total > 0) {
+    const sorted = [...rows].sort((a, b) => b.value - a.value);
+    const shown = sorted.length > 4 ? [...sorted.slice(0, 3), { label: 'Other', value: sorted.slice(3).reduce((s, r) => s + r.value, 0) }] : sorted;
+    const pad = 16, gap = 4, barY = 6, barH = 18;
+    let x = pad;
+    const usable = w - pad * 2 - gap * (shown.length - 1);
+    shown.forEach((r, i) => {
+      const sw = Math.max(4, Math.round((r.value / total) * usable));
+      ctx.fillStyle = SHADES[i];
+      ctx.beginPath(); ctx.roundRect(x, barY, Math.min(sw, w - pad - x), barH, 4); ctx.fill();
+      x += sw + gap;
+    });
+    // legend: equal slots, so it never collides however small a share is
+    const slot = (w - pad * 2) / shown.length;
+    shown.forEach((r, i) => {
+      const lx = pad + i * slot, ly = 58;
+      ctx.fillStyle = SHADES[i];
+      ctx.beginPath(); ctx.roundRect(lx, ly - 14, 14, 14, 3); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = `600 24px ${FONT}, sans-serif`; ctx.textBaseline = 'alphabetic';
+      ctx.fillText(r.label, lx + 22, ly);
+      ctx.fillStyle = '#9a9a9a'; ctx.font = `500 22px ${FONT}, sans-serif`;
+      ctx.fillText(`${Math.round((r.value / total) * 100)}%`, lx + 22, ly + 28);
+    });
+  }
+  const half = (sx: number) => {
+    const t = canvas(w / 2, h);
+    t.ctx.drawImage(c, sx, 0, w / 2, h, 0, 0, w / 2, h);
+    return t.c;
+  };
+  return [half(0), half(w / 2)];
+}
+
 /**
  * 24h area chart across the whole lens width, returned as two 288-wide tiles (an image box is at most 288x144).
  * Bright 3 px line, dim flat fill under it, a dot on the last price. A dashed level (avg cost / alert) is optional.
