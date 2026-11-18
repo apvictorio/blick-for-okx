@@ -103,6 +103,12 @@
     input, select { height: 40px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 99px; background: var(--bg2); min-width: 0; }
     input { flex: 1; }
 
+    .chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 12px; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chips .chip-btn { height: 32px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+    .chips .chip-btn[aria-pressed="true"] { background: var(--ink); color: #000; border-color: var(--ink); }
+    .chips.dim { opacity: .4; }
+    .coins small.mut { margin-left: 8px; font-size: 12px; }
     .stack { display: grid; gap: 12px; margin-top: 12px; }
     .word { color: var(--mut); font-size: 14px; }
     .small { font-size: 12.5px; line-height: 1.5; }
@@ -233,18 +239,20 @@
           </div>
           <div class="card">
             <div class="row" style="justify-content:space-between;margin-bottom:10px">
-              <p class="label" style="margin:0">All coins on OKX · most traded first · tap ☆ to follow</p>
+              <p class="label" style="margin:0">All coins on OKX · by market cap · tap ☆ to follow</p>
               <input id="coin-search" placeholder="Search BTC, PEPE, SUI..." autocomplete="off" style="flex:0 1 260px" />
             </div>
+            <div class="chips" id="coin-cats" role="tablist" aria-label="Catalog"></div>
             <ul class="plain coins" id="all-coins"></ul>
             <button class="btn" id="more-coins" style="margin-top:10px" hidden>Show more</button>
+            <p class="mut small" style="margin:12px 0 0">Market cap and categories: <a href="https://www.coingecko.com" target="_blank" rel="noopener" style="color:inherit">CoinGecko</a>. Prices: OKX.</p>
           </div>
         </div>
       </section>
 
       <!-- Auto-buy: a market buy the server places when the price crosses your level, once -->
       <section data-view="auto" hidden>
-        <div class="ph"><h1>Auto-buy</h1><span class="pill">Demo trading · runs once</span></div>
+        <div class="ph"><h1>Auto-buy</h1><span class="pill" id="auto-mode">Trigger orders on OKX</span></div>
         <div class="grid">
           <div class="card">
             <p class="label" id="auto-title">New auto-buy</p>
@@ -256,8 +264,7 @@
                 <select name="coin" class="coin-select" aria-label="Coin"></select>
               </div>
               <div class="inline">
-                <span class="word">when it</span>
-                <select name="direction" aria-label="Direction"><option value="below">falls below</option><option value="above">rises above</option></select>
+                <span class="word">when the price reaches</span>
                 <input name="price" type="number" step="any" min="0" placeholder="Price in USD" inputmode="decimal" />
               </div>
               <p class="hint" id="auto-hint"></p>
@@ -267,7 +274,7 @@
               </div>
               <div class="row" id="auto-actions"><button class="btn buy">Review</button><button type="button" class="btn" id="auto-cancel" hidden>Cancel edit</button></div>
             </form>
-            <p class="mut small" style="margin:14px 0 0">A market order on OKX demo the moment the price crosses your level, then it stops. Uses your USDT at that moment (skipped if there is not enough). Up to $1,000. Runs while the app's server is on.</p>
+            <p class="mut small" style="margin:14px 0 0" id="auto-note">A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here. Up to $1,000.</p>
           </div>
           <div class="card">
             <p class="label">Waiting</p>

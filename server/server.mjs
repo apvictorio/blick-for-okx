@@ -10,6 +10,8 @@ import { Account } from './account.mjs';
 import { Orders } from './orders.mjs';
 import { Alerts } from './alerts.mjs';
 import { MAX_ORDER_USD } from './orders.mjs';
+import { Catalog, CATEGORIES } from './catalog.mjs';
+import { Triggers } from './triggers.mjs';
 import { parseIntent } from './intent.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
 import { analyze, ADVICE } from './analysis.mjs';
@@ -82,6 +84,21 @@ async function placeOrder(body) {
   return out;
 }
 const orders = new Orders({ market, account, place: placeOrder });
+const catalog = new Catalog({ log, file: path.join(DATA_DIR, 'catalog.json') });
+// auto-buys: OKX trigger orders in demo mode (they run on OKX), the local engine in rehearsal
+const triggers = new Triggers({
+  okx, account, market, alerts, maxUsd: MAX_ORDER_USD, log,
+  onChange: () => send('alerts', null),
+  onFired: (i) => {
+    const ok = i.status === 'done';
+    const usd = i.fill?.usd ?? i.usd ?? 0;
+    log('auto-buy on OKX', ok ? 'filled' : 'failed', i.id);
+    send('alert', { kind: 'buy', coin: i.coin, ok, usd, avgPx: i.fill?.avgPx ?? i.price, error: i.error,
+      text: ok ? `Auto-buy: bought $${usd.toFixed(2)} of ${i.coin}` : `Auto-buy ${i.coin} failed: ${i.error}` });
+    send('order', { coin: i.coin });
+    send('alerts', null);
+  },
+});
 
 /** What the socket should follow: everything held + everything with an alert. */
 async function refreshWatch() {
@@ -172,9 +189,13 @@ const routes = {
   },
   'GET /api/coins': async (_, q) => {
     // all coins, most traded first; ?q= filters by ticker; each row says if it is in the watchlist
+    // ?cat= top | <category id> | all (default): sorted by market cap. ?q= searches every coin.
     const term = String(q.get('q') ?? '').toUpperCase().trim();
+    const cat = term ? 'all' : String(q.get('cat') ?? 'all');
     const fav = new Set(watchlist);
-    const rows = (await allCoins()).filter((c) => !term || c.coin.includes(term));
+    const coins = await allCoins();
+    const sorted = await catalog.section(coins, cat).catch((e) => { if (cat !== 'all') throw e; return coins; }); // no market caps: volume order
+    const rows = sorted.filter((c) => !term || c.coin.includes(term));
     const offset = Math.max(0, Number(q.get('offset')) || 0), limit = Math.min(500, Number(q.get('limit')) || 500);
     return { total: rows.length, rows: rows.slice(offset, offset + limit).map((c) => ({ ...c, fav: fav.has(c.coin) })) };
   },
@@ -201,6 +222,7 @@ const routes = {
   // alerts and auto-buys: one list, three kinds (see alerts.mjs)
   'POST /api/alerts/add': async (b) => {
     const kind = b.kind ?? 'price';
+    if (kind === 'buy') throw new Error('Auto-buys go through /api/triggers');
     await mustBeTraded(b.coin);
     const r = alerts.add({ ...b, kind });
     await refreshWatch();
@@ -208,12 +230,18 @@ const routes = {
     return r;
   },
   'POST /api/alerts/update': async (b) => {
+    if (alerts.get(String(b.id))?.kind === 'buy') throw new Error('Auto-buys go through /api/triggers');
     if (b.coin) await mustBeTraded(b.coin);
     const r = alerts.update(String(b.id), b);
     await refreshWatch();
     send('alerts', null);
     return r;
   },
+  'GET /api/triggers': async () => ({ native: triggers.native, items: await triggers.list() }),
+  'POST /api/triggers/add': (b) => triggers.create(b),
+  'POST /api/triggers/edit': (b) => triggers.edit(String(b.id), b),
+  'POST /api/triggers/cancel': (b) => triggers.cancel(String(b.id), String(b.coin ?? '')),
+  'GET /api/catalog': async () => ({ sections: [{ id: 'top', name: 'Top 100' }, ...CATEGORIES, { id: 'all', name: 'All' }], source: 'CoinGecko' }),
   'POST /api/alerts/remove': async (b) => {
     const ok = alerts.remove(String(b.id));
     await refreshWatch();
@@ -276,5 +304,7 @@ const held = await refreshWatch();
 if (firstRun) { for (const c of held) alerts.add({ kind: 'move', coin: c, direction: 'any', pct: 0.02, window: '15m' }); await refreshWatch(); }
 // load the speech model in the background (first run downloads it once)
 stt.warmUp().then(() => log(`speech model ready: ${stt.MODEL}`), (e) => log('speech model failed to load:', e.message));
+triggers.start();
+void catalog.warm(); // market caps and categories load in the background (cached on disk)
 server.listen(PORT, '127.0.0.1', () => log(`server on http://127.0.0.1:${PORT} · mode: ${account.mode}${account.mode === 'rehearsal' ? ' (no demo key in .env: sample portfolio, orders are not sent)' : ' (OKX demo trading)'}`));
 process.on('SIGINT', () => { market.close(); server.close(); process.exit(0); });

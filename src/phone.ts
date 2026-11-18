@@ -199,7 +199,8 @@ async function loadChart() {
   const [rows, fills, alerts] = await Promise.all([
     api<Candle[]>(`/api/candles?coin=${coin}&bar=${bar}&limit=300`).catch(() => []),
     api<Fill[]>(`/api/fills?coin=${coin}`).catch(() => []),
-    api<Rule[]>('/api/alerts').catch(() => []),
+    Promise.all([api<Rule[]>('/api/alerts').catch(() => [] as Rule[]), triggers().then((r) => r.items).catch(() => [] as Trigger[])])
+      .then(([al, tr]) => [...al.filter((a) => a.kind !== 'buy'), ...tr.filter((t) => t.status === 'waiting').map((t) => ({ kind: 'buy', active: true, coin: t.coin, price: t.price, usd: t.usd, direction: t.side } as Rule))]),
   ]);
   if (coin !== chartCoin || !candles || !volume) return;
   const ref = rows.at(-1)?.close ?? 1;
@@ -300,7 +301,10 @@ function liveCandle(last: number) {
 
 // ---------- markets: your watchlist + every coin on OKX (search, ☆ to follow)
 
-type CoinRow = { coin: string; last: number; chg24h: number; fav?: boolean };
+type CoinRow = { coin: string; last: number; chg24h: number; fav?: boolean; rank?: number | null; mcap?: number | null };
+const cap = (n: number) => n >= 1e12 ? `$${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : `$${(n / 1e6).toFixed(0)}M`;
+let coinSection = 'top';
+let sections: { id: string; name: string }[] = [];
 let watchSet = new Set<string>(['BTC', 'ETH', 'SOL']);
 let coinsShown = 40;
 let searchTerm = '';
@@ -309,7 +313,7 @@ function coinLi(c: CoinRow) {
   const fav = watchSet.has(c.coin);
   const star = h('button', { class: `star${fav ? ' on' : ''}`, 'aria-label': fav ? `Remove ${c.coin} from watchlist` : `Add ${c.coin} to watchlist` }, fav ? '★' : '☆');
   star.addEventListener('click', (e) => { e.stopPropagation(); void toggleFav(c.coin); });
-  const li = h('li', {}, star, h('b', {}, c.coin), h('span', { class: 'num r' }, px(c.last)), h('span', { class: `num r ${tone(c.chg24h)}` }, pct(c.chg24h)));
+  const li = h('li', {}, star, h('span', {}, h('b', {}, c.coin), c.rank ? h('small', { class: 'mut' }, `#${c.rank}${c.mcap ? ` · ${cap(c.mcap)}` : ''}`) : ''), h('span', { class: 'num r' }, px(c.last)), h('span', { class: `num r ${tone(c.chg24h)}` }, pct(c.chg24h)));
   li.addEventListener('click', () => { chartCoin = c.coin; bus.actions?.focusCoin(c.coin); setTab('chart'); });
   return li;
 }
@@ -324,13 +328,27 @@ async function toggleFav(coin: string) {
   } catch (e: any) { toast(e.message); }
 }
 
+/** Top 100, then categories, then everything. A search looks at every coin (the chips dim). */
+function renderSections() {
+  const bar = $('#coin-cats');
+  bar.classList.toggle('dim', Boolean(searchTerm));
+  bar.replaceChildren(...sections.map((c) => {
+    const b = h('button', { class: 'chip-btn', role: 'tab', 'aria-pressed': String(c.id === coinSection) }, c.name);
+    b.addEventListener('click', () => { coinSection = c.id; coinsShown = 40; void renderMarkets(); });
+    return b;
+  }));
+}
+
 async function renderMarkets() {
   const term = searchTerm;
   const [watch, all] = await Promise.all([
     api<CoinRow[]>('/api/watchlist').catch(() => []),
-    api<{ total: number; rows: CoinRow[] }>(`/api/coins?q=${encodeURIComponent(term)}&limit=${coinsShown}`).catch(() => ({ total: 0, rows: [] })),
+    api<{ total: number; rows: CoinRow[] }>(`/api/coins?cat=${coinSection}&q=${encodeURIComponent(term)}&limit=${coinsShown}`)
+      .catch((e) => { toast(e.message); return { total: 0, rows: [] as CoinRow[] }; }),
+    sections.length ? null : api<{ sections: typeof sections }>('/api/catalog').then((r) => { sections = r.sections; }).catch(() => {}),
   ]);
   if (term !== searchTerm) return;
+  renderSections();
   watchSet = new Set(watch.map((r) => r.coin));
   $('#watch-list').replaceChildren(...(watch.length ? watch.map(coinLi) : [h('li', { class: 'mut' }, 'Nothing saved yet. Tap ☆ on any coin below.')]));
   $('#all-coins').replaceChildren(...(all.rows.length ? all.rows.map(coinLi) : [h('li', { class: 'mut' }, 'No coin matches.')]));
@@ -488,47 +506,73 @@ async function submitAlert() {
   } catch (e: any) { toast(e.message); }
 }
 
-// ---------- auto-buy
+// ---------- auto-buy: OKX trigger orders (server/triggers.mjs). They live on OKX; this tab lists, creates, edits, cancels.
 
-let editingAuto: string | null = null;
-let autoDirTouched = false;
+type Trigger = {
+  id: string; coin: string; side: 'buy' | 'sell'; usd: number | null; qty: number | null; price: number;
+  status: 'waiting' | 'done' | 'failed' | 'canceled'; created: number | null; firedAt: number | null;
+  fill?: { qty: number; avgPx: number; usd: number } | null; error?: string; mine: boolean; native: boolean;
+};
+let editingAuto: Trigger | null = null;
+
+async function triggers() { return api<{ native: boolean; items: Trigger[] }>('/api/triggers'); }
 
 async function renderAuto() {
-  const rules = (await api<Rule[]>('/api/alerts').catch(() => [] as Rule[])).filter((r) => r.kind === 'buy');
-  const open = rules.filter((r) => r.status === 'waiting' || r.status === 'running');
-  const past = rules.filter((r) => r.status === 'done' || r.status === 'failed').sort((a, b) => (b.firedAt ?? 0) - (a.firedAt ?? 0));
+  let r: { native: boolean; items: Trigger[] };
+  try { r = await triggers(); } catch (e: any) { toast(e.message); return; }
+  $('#auto-mode').textContent = r.native ? 'Trigger orders on OKX' : 'Rehearsal · simulated here';
+  if (!r.native) $('#auto-note').textContent = 'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off. Up to $1,000.';
+  const open = r.items.filter((i) => i.status === 'waiting');
+  const past = r.items.filter((i) => i.status === 'done' || i.status === 'failed').sort((a, b) => (b.firedAt ?? 0) - (a.firedAt ?? 0));
   $('#auto-list').replaceChildren(...(open.length ? open.map(autoLi) : [h('li', { class: 'mut' }, 'Nothing waiting.')]));
   $('#auto-done').replaceChildren(...(past.length ? past.map(autoLi) : [h('li', { class: 'mut' }, 'Nothing yet.')]));
 }
 
-function autoLi(r: Rule) {
-  const { sw, edit, rm } = controls(r, () => editAuto(r));
-  const now = nowPx(r.coin);
-  let sub = '', cls = r.active ? '' : 'off';
-  if (r.status === 'running') sub = 'Buying now...';
-  else if (r.status === 'done' && r.result) { sub = `Bought ${qty(r.result.qty)} ${r.coin} at ${px(r.result.avgPx)}${r.firedAt ? ` · ${when(r.firedAt)}` : ''}`; cls = 'done'; }
-  else if (r.status === 'failed') { sub = `Not bought: ${r.error ?? 'unknown error'}`; cls = 'failed'; }
-  else sub = r.active ? `Waiting${now ? ` · ${r.coin} now ${px(now)}, needs ${r.price! >= now ? '+' : '-'}${Math.abs((r.price! / now - 1) * 100).toFixed(1)}%` : ''}` : 'Paused';
-  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, ruleLabel(r)), h('small', { class: 'mut' }, sub))];
-  if (r.status === 'waiting') kids.push(sw, edit);
-  else if (r.status !== 'running') { // done or failed: set it up again, through the review step
+function triggerLabel(i: Trigger, now?: number) {
+  const verb = i.side === 'buy' ? 'Buy' : 'Sell';
+  const amount = i.usd != null ? money(i.usd) + ' of ' + i.coin : `${qty(i.qty ?? 0)} ${i.coin}`;
+  const way = now == null ? 'reaches' : i.price < now ? 'falls to' : 'rises to';
+  return `${verb} ${amount} when it ${way} ${px(i.price)}`;
+}
+
+function autoLi(i: Trigger) {
+  const now = nowPx(i.coin);
+  let sub: string, cls = '';
+  if (i.status === 'done') { sub = i.fill ? `Bought ${qty(i.fill.qty)} ${i.coin} at ${px(i.fill.avgPx)}` : 'Done'; cls = 'done'; }
+  else if (i.status === 'failed') { sub = `Not bought: ${i.error ?? 'unknown error'}`; cls = 'failed'; }
+  else sub = `Waiting${now ? ` · ${i.coin} now ${px(now)}, needs ${i.price >= now ? '+' : '-'}${Math.abs((i.price / now - 1) * 100).toFixed(1)}%` : ''}`;
+  if (i.firedAt && i.status !== 'waiting') sub += ` · ${when(i.firedAt)}`;
+  if (i.native && !i.mine) sub += ' · made in the OKX app';
+  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, triggerLabel(i, i.status === 'waiting' ? now : undefined)), h('small', { class: 'mut' }, sub))];
+  if (i.status === 'waiting') {
+    if (i.side === 'buy' && i.usd != null) {
+      const edit = h('button', { class: 'icon-btn', 'aria-label': 'Edit', title: 'Edit' }, '✎');
+      edit.addEventListener('click', () => editAuto(i, true));
+      kids.push(edit);
+    }
+    const cancel = h('button', { class: 'icon-btn', 'aria-label': 'Cancel order', title: 'Cancel order' }, '×');
+    cancel.addEventListener('click', async () => {
+      try { await api('/api/triggers/cancel', { id: i.id, coin: i.coin }); toast('Auto-buy canceled'); } catch (e: any) { toast(e.message); }
+      void renderAuto();
+    });
+    kids.push(cancel);
+  } else if (i.side === 'buy' && i.usd != null) {
     const again = h('button', { class: 'chip-btn' }, 'Set again');
-    again.addEventListener('click', () => editAuto(r));
+    again.addEventListener('click', () => editAuto(i, false));
     kids.push(again);
   }
-  if (r.status !== 'running') kids.push(rm);
   return h('li', { class: cls }, ...kids);
 }
 
-function editAuto(r: Rule) {
-  editingAuto = r.id; autoDirTouched = true;
+/** edit = replace this waiting order; otherwise just prefill a new one from an old one. */
+function editAuto(i: Trigger, replace: boolean) {
+  editingAuto = replace ? i : null;
   const sel = field<HTMLSelectElement>('#auto-form', 'coin');
-  if (![...sel.options].some((o) => o.value === r.coin)) sel.append(h('option', { value: r.coin }, r.coin));
-  sel.value = r.coin;
-  field('#auto-form', 'usd').value = String(r.usd);
-  field<HTMLSelectElement>('#auto-form', 'direction').value = r.direction;
-  field('#auto-form', 'price').value = String(r.price);
-  $('#auto-title').textContent = r.status === 'waiting' ? 'Edit auto-buy' : 'Set this auto-buy again';
+  if (![...sel.options].some((o) => o.value === i.coin)) sel.append(h('option', { value: i.coin }, i.coin));
+  sel.value = i.coin;
+  field('#auto-form', 'usd').value = String(i.usd);
+  field('#auto-form', 'price').value = String(i.price);
+  $('#auto-title').textContent = replace ? 'Edit auto-buy' : 'Set this auto-buy again';
   $('#auto-cancel').hidden = false;
   showAutoReview(false);
   autoHint();
@@ -536,7 +580,7 @@ function editAuto(r: Rule) {
 }
 
 function resetAutoForm() {
-  editingAuto = null; autoDirTouched = false;
+  editingAuto = null;
   const coin = field<HTMLSelectElement>('#auto-form', 'coin').value;
   ($('#auto-form') as HTMLFormElement).reset();
   field<HTMLSelectElement>('#auto-form', 'coin').value = coin;
@@ -549,21 +593,14 @@ function resetAutoForm() {
 function autoHint() {
   const coin = field<HTMLSelectElement>('#auto-form', 'coin').value;
   const now = nowPx(coin);
-  const hint = $('#auto-hint');
-  hint.classList.remove('warn');
   const level = Number(field('#auto-form', 'price').value);
-  if (!now) { hint.textContent = ''; return; }
-  if (!(level > 0)) { hint.textContent = `${coin} now ${px(now)}`; return; }
-  const dir = field<HTMLSelectElement>('#auto-form', 'direction');
-  if (!autoDirTouched) dir.value = level >= now ? 'above' : 'below';
-  const past = dir.value === 'above' ? now >= level : now <= level;
-  hint.textContent = `${coin} now ${px(now)} · ${away(level, now)}` + (past ? `. It is already ${dir.value} that: it buys only after the price crosses it again.` : '');
-  hint.classList.toggle('warn', past);
+  $('#auto-hint').textContent = !now ? '' : !(level > 0) ? `${coin} now ${px(now)}`
+    : `${coin} now ${px(now)} · it buys if the price ${level < now ? 'falls' : 'rises'} ${Math.abs((level / now - 1) * 100).toFixed(1)}% to ${px(level)}`;
 }
 
 function autoBody() {
   const f = '#auto-form';
-  return { kind: 'buy', active: true, coin: field<HTMLSelectElement>(f, 'coin').value, usd: Number(field(f, 'usd').value), direction: field<HTMLSelectElement>(f, 'direction').value, price: Number(field(f, 'price').value) };
+  return { coin: field<HTMLSelectElement>(f, 'coin').value, usd: Number(field(f, 'usd').value), price: Number(field(f, 'price').value) };
 }
 
 function showAutoReview(on: boolean) {
@@ -572,24 +609,25 @@ function showAutoReview(on: boolean) {
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#auto-form input, #auto-form select').forEach((el) => (el.disabled = on));
 }
 
-/** First press: a plain sentence of what will happen. Only "Confirm auto-buy" creates it. */
+/** First press: a plain sentence of what will happen. Only "Confirm auto-buy" sends it. */
 function reviewAuto() {
   const b = autoBody();
   if (!(b.usd >= 1)) return toast('Type how many dollars to buy');
   if (!(b.price > 0)) return toast('Type a price');
   if (b.usd > 1000) return toast('Auto-buys are capped at $1,000');
   const now = nowPx(b.coin);
-  $('#auto-summary').textContent = `When ${b.coin} ${b.direction === 'above' ? 'rises above' : 'falls below'} ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`
-    + (now ? ` Now ${px(now)}, ${away(b.price, now)}.` : '') + ' OKX demo account.';
+  const way = now == null ? 'reaches' : b.price < now ? 'falls to' : 'rises to';
+  $('#auto-summary').textContent = `When ${b.coin} ${way} ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`
+    + (now ? ` Now ${px(now)}.` : '') + (editingAuto ? ' This replaces the order you are editing.' : '');
   showAutoReview(true);
 }
 
 async function confirmAuto() {
   const b = autoBody();
   try {
-    if (editingAuto) await api('/api/alerts/update', { id: editingAuto, ...b });
-    else await api('/api/alerts/add', b);
-    toast(editingAuto ? 'Auto-buy saved' : 'Auto-buy set');
+    if (editingAuto) await api('/api/triggers/edit', { id: editingAuto.id, coin0: editingAuto.coin, ...b });
+    else await api('/api/triggers/add', b);
+    toast(editingAuto ? 'Auto-buy updated' : 'Auto-buy set');
     resetAutoForm();
     void renderAuto();
   } catch (e: any) { toast(e.message); showAutoReview(false); }
@@ -607,7 +645,6 @@ function wireRules() {
   $('#auto-back').addEventListener('click', () => showAutoReview(false));
   $('#auto-cancel').addEventListener('click', resetAutoForm);
   $('#auto-form').addEventListener('input', autoHint);
-  field('#auto-form', 'direction').addEventListener('input', () => { autoDirTouched = true; autoHint(); });
 }
 
 // ---------- confirm sheet (mirrors the glasses confirmation)

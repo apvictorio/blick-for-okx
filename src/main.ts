@@ -19,7 +19,7 @@ import { api, bus, type Amount, type Portfolio, type Row, type Summary } from '.
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'ALL' | 'COIN' | 'ACTIONS' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => void | Promise<void> };
@@ -50,6 +50,7 @@ let sel = 0;                            // browser preview only: the firmware tr
 let coin: { ccy: string; from: From } | null = null;
 let watch: string[] = [];      // your watchlist (saved on the backend, shared with the phone)
 let allOffset = 0;               // page of "All coins" you came from
+let allCat = { id: 'top', name: 'Top 100' }; // section of "All coins" (top 100, a category, all)
 let pending: { preview: Preview; until: number } | null = null;
 let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout>; back: () => void } | null = null;
 let confirmTimer: ReturnType<typeof setInterval> | undefined;
@@ -119,7 +120,7 @@ async function showPick(key: Screen, title: string, list: Item[]) {
   screen = key;
   items = list;
   // coming back to a list (double tap from a coin) lands on the item you opened, not on the top
-  pickKey = key === 'ALL' ? `ALL:${allOffset}` : key; // not the title: it carries live values
+  pickKey = key === 'ALL' ? `ALL:${allCat.id}:${allOffset}` : key; // not the title: it carries live values
   sel = key === 'ACTIONS' ? 0 : Math.min(lastSel.get(pickKey) ?? 0, list.length - 1);
   pickFirst = Math.max(0, sel - PICK_ROWS + 1);
   pickTitle = title;
@@ -152,7 +153,7 @@ function assets(): Promise<void> {
       run: (): Promise<void> => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
     })),
     { label: `★  Watchlist  ·  ${watch.length} coin${watch.length === 1 ? '' : 's'} you follow`, run: (): Promise<void> => openMarket() },
-    { label: '+  All coins on OKX', run: (): Promise<void> => openAllCoins(0) },
+    { label: '+  All coins on OKX', run: (): Promise<void> => openCats() },
   ]);
 }
 
@@ -162,17 +163,29 @@ async function openMarket(): Promise<void> {
   watch = market.map((m) => m.coin);
   return showPick('MARKET', 'PORTFOLIO  /  WATCHLIST', market.length
     ? market.map((m) => ({ label: `${rowOf(m.coin) ? '●' : '○'}  ${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
-    : [{ label: 'Empty  ·  add coins from All coins', run: (): Promise<void> => openAllCoins(0) }]);
+    : [{ label: 'Empty  ·  add coins from All coins', run: (): Promise<void> => openCats() }]);
 }
 
 /** Every coin on OKX, most traded first, in pages (the lens list holds at most 20 items). ★ = in your watchlist. */
 const PAGE = 17;
+/** All coins, by catalog: Top 100 by market cap, then categories (Layer 1, Meme, AI...), then everything. */
+async function openCats(): Promise<void> {
+  const r = await api<{ sections: { id: string; name: string }[] }>('/api/catalog').catch(() => ({ sections: [{ id: 'all', name: 'All' }] }));
+  return showPick('CATS', 'ALL COINS  ·  by market cap', r.sections.map((c) => ({
+    label: c.id === 'top' ? 'Top 100' : c.id === 'all' ? 'Every coin on OKX' : c.name,
+    run: (): Promise<void> => { allCat = c; return openAllCoins(0); },
+  })));
+}
+
 async function openAllCoins(offset: number): Promise<void> {
   allOffset = offset;
-  const r = await api<{ total: number; rows: (MarketCoin & { fav: boolean })[] }>(`/api/coins?offset=${offset}&limit=${PAGE}`).catch(() => ({ total: 0, rows: [] }));
+  let err = '';
+  const r = await api<{ total: number; rows: (MarketCoin & { fav: boolean })[] }>(`/api/coins?cat=${allCat.id}&offset=${offset}&limit=${PAGE}`)
+    .catch((e) => { err = e.message; return { total: 0, rows: [] }; });
+  if (err) return showNote(`${allCat.name}\n${err}`, '', 3500); // back to the list of sections
   for (const c of r.rows) if (!market.some((m) => m.coin === c.coin)) market.push(c); // prices for the coin screen
   const pages = Math.max(1, Math.ceil(r.total / PAGE)), page = Math.floor(offset / PAGE) + 1;
-  return showPick('ALL', `ALL COINS  ·  page ${page} of ${pages}  ·  ★ = watchlist`, [
+  return showPick('ALL', `${allCat.name.toUpperCase()}  ·  page ${page} of ${pages}  ·  ★ = watchlist`, [
     ...r.rows.map((c) => ({ label: `${c.fav ? '★' : '☆'}  ${c.coin}     ${price(c.last)}     ${move(c.chg24h)}`, run: (): Promise<void> => openCoin(c.coin, 'ALL') })),
     ...(offset + PAGE < r.total ? [{ label: '▶  Next page', run: (): Promise<void> => openAllCoins(offset + PAGE) }] : []),
     ...(offset > 0 ? [{ label: '◀  First page', run: (): Promise<void> => openAllCoins(0) }] : []),
@@ -371,7 +384,8 @@ function drawConfirm() {
 // ---------- notes and info
 
 /** Where "back" goes from a note: the coin if one is open, else Home. */
-const backTarget = () => (coin && (screen === 'COIN' || screen === 'ACTIONS' || screen === 'CONFIRM' || screen === 'NOTE') ? () => drawCoin() : () => home());
+const backTarget = () => (screen === 'CATS' ? () => openCats()
+  : coin && (screen === 'COIN' || screen === 'ACTIONS' || screen === 'CONFIRM' || screen === 'NOTE') ? () => drawCoin() : () => home());
 
 async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void) {
   const back = note?.back ?? backTarget();
@@ -521,9 +535,11 @@ async function menuItem(id: number) {
   }
   if (id === 3) {
     const alerts = await api<any[]>('/api/alerts').catch(() => []);
-    const on = alerts.filter((a) => a.active);
-    if (!on.length) return info('Your alerts', ['None on. Set them on the phone.']);
-    return info('Your alerts', on.slice(0, 6).map((a) => a.kind === 'buy' ? `• Auto-buy ${dollars(a.usd)} ${a.coin} ${a.direction} ${price(a.price)}`
+    // auto-buys are OKX trigger orders (also the ones made in the OKX app); alerts run on this app's server
+    const trig = (await api<{ items: any[] }>('/api/triggers').catch(() => ({ items: [] }))).items.filter((t) => t.status === 'waiting');
+    const on = [...trig.map((t) => ({ ...t, kind: 'buy' })), ...alerts.filter((a) => a.active && a.kind !== 'buy')];
+    if (!on.length) return info('Alerts and auto-buys', ['None on. Set them on the phone.']);
+    return info('Alerts and auto-buys', on.slice(0, 6).map((a) => a.kind === 'buy' ? `• ${a.side === 'sell' ? 'Sell' : 'Buy'} ${a.usd != null ? dollars(a.usd) + ' ' : ''}${a.coin} at ${price(a.price)}`
       : a.kind === 'price' ? `• ${a.coin} ${a.direction} ${price(a.price)}${a.repeat ? ' (repeats)' : ''}`
       : `• ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${+(a.pct * 100).toFixed(2)}% in ${a.window}`));
   }
@@ -537,12 +553,12 @@ function gesture(g: Gesture, listIndex?: number) {
       if (g === 'tap') void assets();
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
-    case 'ASSETS': case 'MARKET': case 'ALL': case 'ACTIONS':
+    case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS':
       if (g === 'up' || g === 'down') {
         const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
         if (next !== sel) { sel = next; void drawPick(); }
       } else if (g === 'tap') { lastSel.set(pickKey, sel); void items[sel]?.run(); }
-      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'MARKET' || screen === 'ALL' ? assets() : drawCoin());
+      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? assets() : drawCoin());
       return;
     case 'COIN': {
       if (g === 'up' || g === 'down') {

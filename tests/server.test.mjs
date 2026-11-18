@@ -254,3 +254,54 @@ test('reading: zones group pivots at the same price', () => {
   const z = zones(c, atr(c), pivots(c));
   assert.ok(z.some((x) => x.touches >= 3));
 });
+
+// ---------- catalog (market cap + categories) and auto-buy as OKX trigger orders
+import { Catalog } from '../server/catalog.mjs';
+import { Triggers } from '../server/triggers.mjs';
+
+test('catalog: top 100 by market cap, categories match the same coin, not just the symbol', async () => {
+  const markets = [
+    { id: 'bitcoin', symbol: 'btc', market_cap_rank: 1, market_cap: 1e12 },
+    { id: 'pepe', symbol: 'pepe', market_cap_rank: 40, market_cap: 3e9 },
+    { id: 'official-trump', symbol: 'trump', market_cap_rank: 135, market_cap: 2e8 },
+    { id: 'fake-trump', symbol: 'trump', market_cap_rank: 900, market_cap: 1e6 },
+  ];
+  const fetch = async (url) => ({ ok: true, status: 200, json: async () =>
+    url.includes('category=meme-token') ? [{ id: 'pepe' }, { id: 'fake-trump' }] : url.includes('page=1') ? markets : [] });
+  const c = new Catalog({ fetch, gapMs: 0 });
+  const okxCoins = [{ coin: 'TRUMP', vol: 5 }, { coin: 'PEPE', vol: 9 }, { coin: 'BTC', vol: 1 }, { coin: 'NEWCOIN', vol: 99 }];
+  assert.deepEqual((await c.section(okxCoins, 'all')).map((r) => r.coin), ['BTC', 'PEPE', 'TRUMP', 'NEWCOIN']); // no cap: last, by volume
+  assert.deepEqual((await c.section(okxCoins, 'top')).map((r) => r.coin), ['BTC', 'PEPE']);
+  assert.deepEqual((await c.section(okxCoins, 'meme-token')).map((r) => r.coin), ['PEPE']); // fake-trump is not OKX's TRUMP
+});
+
+test('auto-buy on OKX: a trigger order, market, in dollars, checked before it is sent', async () => {
+  const sent = [];
+  const okx = { post: async (path, body) => { sent.push([path, body]); return [{ algoId: 'A1' }]; }, get: async () => [] };
+  const t = new Triggers({
+    okx, alerts: null, maxUsd: 1000,
+    account: { mode: 'demo', holdings: async () => ({ USDT: 500 }) },
+    market: { rules: async () => ({ minSz: 0.00001 }), ticker: async () => ({ last: 62000 }) },
+  });
+  await assert.rejects(t.create({ coin: 'BTC', usd: 600, price: 60000 }), /Not enough USDT/);
+  await assert.rejects(t.create({ coin: 'BTC', usd: 2000, price: 60000 }), /capped/);
+  await t.create({ coin: 'btc', usd: 100, price: 60000 });
+  const [path, body] = sent[0];
+  assert.equal(path, '/api/v5/trade/order-algo');
+  assert.deepEqual({ ...body, algoClOrdId: undefined }, { instId: 'BTC-USDT', tdMode: 'cash', side: 'buy', ordType: 'trigger', sz: '100', tgtCcy: 'quote_ccy', triggerPx: '60000', triggerPxType: 'last', orderPx: '-1', algoClOrdId: undefined });
+  await t.cancel('A1', 'BTC');
+  assert.deepEqual(sent[1], ['/api/v5/trade/cancel-algos', [{ algoId: 'A1', instId: 'BTC-USDT' }]]);
+});
+
+test('auto-buy in rehearsal: the local engine, direction from the current price', async () => {
+  const alerts = new Alerts();
+  const t = new Triggers({
+    okx: null, alerts, maxUsd: 1000,
+    account: { mode: 'rehearsal', holdings: async () => ({ USDT: 300 }) },
+    market: { rules: async () => ({ minSz: 0.00001 }), ticker: async () => ({ last: 62000 }) },
+  });
+  await t.create({ coin: 'BTC', usd: 50, price: 60000 });
+  const [item] = await t.list();
+  assert.equal(item.status, 'waiting');
+  assert.equal(alerts.list()[0].direction, 'below');
+});
