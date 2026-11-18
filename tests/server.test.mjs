@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { parseIntent, parseNumber } from '../server/intent.mjs';
+import { sign, Okx } from '../server/okx.mjs';
+import { Orders, PREVIEW_TTL_MS } from '../server/orders.mjs';
+import { Alerts } from '../server/alerts.mjs';
+import { relevant } from '../server/announcements.mjs';
+
+test('numbers: digits, pt thousands, decimals, words', () => {
+  assert.equal(parseNumber('1.000'), 1000);
+  assert.equal(parseNumber('0,1'), 0.1);
+  assert.equal(parseNumber('0.1'), 0.1);
+  assert.equal(parseNumber('60 mil'), 60000);
+  assert.equal(parseNumber('cinquenta'), 50);
+  assert.equal(parseNumber('fifty'), 50);
+  assert.equal(parseNumber('nada'), null);
+});
+
+test('intents from speech (pt and en)', () => {
+  const cases = {
+    'compra 50 dólares de bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
+    'Compra cinquenta dólares de bitcoin.': { action: 'buy', coin: 'BTC', usd: 50 },
+    'buy fifty dollars of bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
+    'comprar 1.000 dólares de eth': { action: 'buy', coin: 'ETH', usd: 1000 },
+    'vende metade do solana': { action: 'sell', coin: 'SOL', fraction: 0.5 },
+    'sell half of my solana': { action: 'sell', coin: 'SOL', fraction: 0.5 },
+    'vende tudo de ether': { action: 'sell', coin: 'ETH', fraction: 1 },
+    'vende 0,1 eth': { action: 'sell', coin: 'ETH', qty: 0.1 },
+    'vende 10 dólares de bitcoin': { action: 'sell', coin: 'BTC', usd: 10 },
+    'me avisa se o sol passar de 200': { action: 'alert', coin: 'SOL', direction: 'above', price: 200 },
+    'me avisa se o bitcoin cair abaixo de 60 mil': { action: 'alert', coin: 'BTC', direction: 'below', price: 60000 },
+    'alert me if bitcoin drops below 60000': { action: 'alert', coin: 'BTC', direction: 'below', price: 60000 },
+    'quanto tá o btc': { action: 'price', coin: 'BTC' },
+    'portfolio': { action: 'portfolio' },
+  };
+  for (const [phrase, want] of Object.entries(cases)) assert.deepEqual(parseIntent(phrase), want, phrase);
+});
+
+test('vague or unknown amounts and coins are asked back, never guessed', () => {
+  for (const p of ['compra um pouco de bitcoin', 'buy some bitcoin', 'compra bitcoin', 'compra 0,1 btc'])
+    assert.equal(parseIntent(p).action, 'unknown', p);
+  assert.equal(parseIntent('compra 50 de shibainu').reason, 'coin');
+});
+
+test('signature matches HMAC-SHA256/Base64 of timestamp+METHOD+path+body', () => {
+  const args = { timestamp: '2020-12-08T09:08:57.715Z', method: 'get', path: '/api/v5/account/balance?ccy=BTC', secret: 's' };
+  const want = crypto.createHmac('sha256', 's').update('2020-12-08T09:08:57.715ZGET/api/v5/account/balance?ccy=BTC').digest('base64');
+  assert.equal(sign(args), want);
+});
+
+test('every request carries the demo header; private calls need a key', async () => {
+  const seen = [];
+  const fetchFn = async (url, opt) => { seen.push({ url, opt }); return { json: async () => ({ code: '0', data: [{ ok: 1 }] }) }; };
+  const pub = new Okx(null, { fetchFn });
+  await pub.public('/api/v5/market/ticker', { instId: 'BTC-USDT' });
+  assert.equal(seen[0].opt.headers['x-simulated-trading'], '1');
+  await assert.rejects(pub.get('/api/v5/account/balance'), /NO_KEY|not configured/);
+  const priv = new Okx({ key: 'k', secret: 's', passphrase: 'p' }, { fetchFn });
+  await priv.post('/api/v5/trade/order', { a: 1 });
+  const h = seen.at(-1).opt.headers;
+  assert.equal(h['x-simulated-trading'], '1');
+  assert.ok(h['OK-ACCESS-SIGN'] && h['OK-ACCESS-TIMESTAMP'] && h['OK-ACCESS-KEY'] === 'k');
+});
+
+function fakeOrders({ holdings = { USDT: 300, BTC: 0.012, SOL: 4 }, now } = {}) {
+  const placed = [];
+  const o = new Orders({
+    market: {
+      rules: async (i) => ({ 'BTC-USDT': { minSz: 0.00001, lotSz: 1e-8 }, 'SOL-USDT': { minSz: 0.01, lotSz: 1e-6 } })[i] ?? null,
+      ticker: async (i) => ({ 'BTC-USDT': { last: 63000, ask: 63001, bid: 62999 }, 'SOL-USDT': { last: 73, ask: 73.01, bid: 72.99 } })[i],
+    },
+    account: { holdings: async () => holdings, takerFee: async () => 0.001 },
+    place: async (b) => { placed.push(b); return { ordId: '1' }; },
+    now,
+  });
+  return { o, placed };
+}
+
+test('buy preview: quote currency, banAmend, clOrdId, nothing sent before confirm', async () => {
+  const { o, placed } = fakeOrders();
+  const p = await o.preview({ action: 'buy', coin: 'BTC', usd: 50 });
+  assert.equal(p.body.tgtCcy, 'quote_ccy');
+  assert.equal(p.body.sz, '50');
+  assert.equal(p.body.banAmend, true);
+  assert.match(p.body.clOrdId, /^[a-zA-Z0-9]{1,32}$/);
+  assert.equal(placed.length, 0);
+  await o.confirm(p.id);
+  assert.equal(placed.length, 1);
+  await assert.rejects(o.confirm(p.id), /Nothing to confirm/); // single use
+});
+
+test('refusals: no balance, over cap, below minimum, expired preview', async () => {
+  const { o } = fakeOrders();
+  await assert.rejects(o.preview({ action: 'buy', coin: 'BTC', usd: 500 }), /Not enough USDT/);
+  await assert.rejects(o.preview({ action: 'buy', coin: 'XYZ', usd: 5 }), /not tradable/);
+  await assert.rejects(o.preview({ action: 'sell', coin: 'SOL', qty: 0.001 }), /minimum/);
+  const rich = fakeOrders({ holdings: { USDT: 10_000 } }).o;
+  await assert.rejects(rich.preview({ action: 'buy', coin: 'BTC', usd: 5000 }), /capped/);
+  let t = 0;
+  const late = fakeOrders({ now: () => t }).o;
+  const p = await late.preview({ action: 'buy', coin: 'BTC', usd: 10 });
+  t = PREVIEW_TTL_MS + 1;
+  await assert.rejects(late.confirm(p.id), /expired/);
+});
+
+test('sell half rounds down to the lot size', async () => {
+  const { o } = fakeOrders();
+  const p = await o.preview({ action: 'sell', coin: 'SOL', fraction: 0.5 });
+  assert.equal(p.body.sz, '2');
+  assert.equal(p.body.tgtCcy, 'base_ccy');
+});
+
+test('price alert fires once and disarms (no repeats while price wobbles)', () => {
+  const a = new Alerts({ now: () => 0 });
+  a.addPrice({ coin: 'BTC', direction: 'above', price: 100 });
+  assert.equal(a.tick('BTC-USDT', 101).length, 1);
+  assert.equal(a.tick('BTC-USDT', 99).length, 0);
+  assert.equal(a.tick('BTC-USDT', 101).length, 0);
+});
+
+test('move alert respects its cooldown', () => {
+  let t = 0;
+  const a = new Alerts({ now: () => t });
+  a.addMove({ coin: 'SOL', pct: 0.02, windowMs: 60_000, cooldownMs: 300_000 });
+  a.tick('SOL-USDT', 100);
+  t = 10_000; assert.equal(a.tick('SOL-USDT', 102.5).length, 1);
+  t = 20_000; assert.equal(a.tick('SOL-USDT', 104).length, 0);
+});
+
+test('announcements: useful types only, no stablecoin noise, whole symbols', () => {
+  const ann = [
+    { annType: 'latest-events', title: 'Trade BTC to share 200,000 USDT' },
+    { annType: 'announcements-delistings', title: 'OKX to delist SOLV spot pairs' },
+    { annType: 'announcements-new-listings', title: 'OKX to list SOL perpetual on new market' },
+    { annType: 'announcements-trading-updates', title: 'USDT pairs maintenance' },
+  ];
+  const r = relevant(ann, ['BTC', 'SOL', 'USDT']);
+  assert.deepEqual(r.map((x) => x.title), ['OKX to list SOL perpetual on new market']);
+});

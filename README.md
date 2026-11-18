@@ -1,0 +1,80 @@
+# OKX on G2
+
+Your OKX portfolio on Even Realities G2 smart glasses: see it at a glance, buy or sell spot by voice, confirm with one tap, get alerts while your hands are busy.
+
+Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **03 · Exchanges & Stocks**.
+
+> **Demo trading only.** Every private request carries OKX's `x-simulated-trading: 1` header, hard-coded. There is no live mode.
+
+## What it does
+
+| On the lens | How |
+|---|---|
+| Portfolio: total, change today, each coin with value and PnL | `GET /api/v5/account/balance` (OKX returns spot PnL: `spotUpl`, `openAvgPx`) + live prices |
+| "Buy 50 dollars of bitcoin" → preview → **tap to confirm** | Local grammar (EN/PT), market order in USD (`tgtCcy=quote_ccy`), `banAmend=true` |
+| "Alert me if bitcoin drops below 60k" | Alert engine on the server, fed by the OKX price WebSocket |
+| OKX announcements about the coins you hold | `GET /api/v5/support/announcements`, filtered |
+
+Design rules: one thing on screen, a few words. Nothing vague becomes an order ("buy some bitcoin" asks "how much?"). A preview expires in 15 s and can be confirmed once. Voice orders are capped at $1,000.
+
+## Architecture
+
+```
+G2 glasses ⇄ BLE ⇄ Even app (WebView: this app, src/) ⇄ HTTP + SSE ⇄ backend (server/) ⇄ OKX API v5 (demo)
+```
+
+- **`server/`** (Node 22, no dependencies): holds the OKX key, signs requests, runs the alert engine, pushes prices (max 1/s per coin; OKX sends ~6/s) and alerts to the app.
+- **`src/`** (TypeScript + Vite + Even Hub SDK): screens and gestures. Also runs in a normal browser with an on-page lens preview, so you can develop without glasses.
+
+## Setup
+
+Requires Node.js 22+.
+
+```bash
+npm install
+cp .env.example .env      # optional: add an OKX DEMO key (see below)
+npm run server            # backend on 127.0.0.1:8796
+npm run dev               # app on 127.0.0.1:5174
+```
+
+Open http://127.0.0.1:5174 in a browser, or in the Even Hub simulator:
+
+```bash
+npm install -g @evenrealities/evenhub-simulator
+evenhub-simulator http://127.0.0.1:5174
+```
+
+**Modes**
+- **Rehearsal** (no key in `.env`): sample portfolio priced with live OKX data; orders are simulated locally, nothing is sent.
+- **Demo** (key in `.env`): real OKX demo trading account. Create the key at okx.com → Trade → Demo Trading → Personal Center → Demo Trading API. Permissions: **Read + Trade, never Withdraw**.
+
+**On a real G2:** run `HOST=<your LAN or Tailscale IP> npm run dev`, put that URL in `app.json` → `permissions.network.whitelist`, and open it from the Even app (developer mode). `evenhub qr` generates a QR code for the dev server.
+
+**Controls:** tap = open / confirm · double tap = back / cancel · scroll = move. In the browser: Enter, Esc, ↑, ↓, or the on-page buttons.
+
+## Tests
+
+```bash
+npm test          # intent grammar, request signing, order preview/confirm rules, alerts, announcement filter
+npm run typecheck
+```
+
+## Security
+
+- The OKX key lives only in `.env` on the backend (git-ignored). It never reaches the app or the glasses.
+- Demo environment only, enforced in code (`server/okx.mjs`).
+- Orders need a preview the user saw + a tap, within 15 s, once. `clOrdId` makes a duplicate confirm a no-op at OKX too.
+- No financial advice: the app never suggests what to buy.
+
+## Prior work (before Nov 23, 2026)
+
+Per the hackathon rules, what existed before the build week:
+- Research and a public-data simulation of the OKX API (Nov 18).
+- This repository's first version (Nov 18): backend skeleton, OKX client, intent grammar, order preview/confirm, alert engine, announcements filter, basic screens.
+- The screen layer is adapted from the author's earlier personal G2 project (queue + timeout around the Even bridge, empty full-screen box for gestures).
+
+Everything else is built during the hackathon week; see the commit history.
+
+## License
+
+MIT

@@ -1,0 +1,117 @@
+// Local backend for the G2 app. Holds the OKX key, runs the alert engine, and talks to the app over HTTP + SSE.
+// Listens on 127.0.0.1 only; the Vite dev server proxies /api to it.
+import http from 'node:http';
+import { Okx, credsFromEnv } from './okx.mjs';
+import { Market } from './market.mjs';
+import { Account } from './account.mjs';
+import { Orders } from './orders.mjs';
+import { Alerts } from './alerts.mjs';
+import { parseIntent } from './intent.mjs';
+import { fetchAnnouncements, relevant } from './announcements.mjs';
+
+try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env: rehearsal mode */ }
+
+const PORT = Number(process.env.PORT || 8796);
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+
+const okx = new Okx(credsFromEnv());
+const clients = new Set();
+const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
+
+// prices go to the app at most once per second per coin (the lens can't use more; the socket gives ~6/s)
+const lastSent = new Map();
+const alerts = new Alerts({ emit: (a) => { log('alert', a.text); send('alert', a); } });
+const market = new Market(okx, {
+  log,
+  onTick: (t) => {
+    alerts.tick(t.instId, t.last);
+    const now = Date.now();
+    if (now - (lastSent.get(t.instId) ?? 0) >= 1000) { lastSent.set(t.instId, now); send('tick', { instId: t.instId, last: t.last, sodUtc0: t.sodUtc0 }); }
+  },
+});
+const account = new Account(okx, market);
+
+async function placeOrder(body) {
+  if (account.mode === 'rehearsal') { const r = account.rehearse(body); send('order', r); return r; }
+  const [r] = await okx.post('/api/v5/trade/order', body);
+  // market orders fill almost at once; read back the fill to show the real price on the lens
+  await new Promise((ok) => setTimeout(ok, 800));
+  const [o] = await okx.get('/api/v5/trade/order', { instId: body.instId, ordId: r.ordId }).catch(() => [null]);
+  const out = { ordId: r.ordId, clOrdId: r.clOrdId, state: o?.state, filled: o ? `${o.side} ${o.accFillSz} ${body.instId.split('-')[0]} at ${o.avgPx}` : 'sent' };
+  send('order', out);
+  return out;
+}
+const orders = new Orders({ market, account, place: placeOrder });
+
+/** What the socket should follow: everything held + everything with an alert. */
+async function refreshWatch() {
+  const h = await account.holdings().catch(() => ({}));
+  const coins = Object.keys(h).filter((c) => !['USDT', 'USDC'].includes(c) && h[c] > 0);
+  market.watch([...new Set([...coins.map((c) => `${c}-USDT`), ...alerts.instIds()])]);
+  return coins;
+}
+
+async function command(text) {
+  const intent = parseIntent(text);
+  log('command', JSON.stringify(text), '->', JSON.stringify(intent));
+  switch (intent.action) {
+    case 'buy': case 'sell': return { kind: 'preview', intent, ...(await orders.preview(intent)) };
+    case 'alert': {
+      const id = alerts.addPrice(intent);
+      await refreshWatch();
+      return { kind: 'info', lines: [`Alert set: ${intent.coin} ${intent.direction} ${intent.price}`], id };
+    }
+    case 'price': {
+      const t = await market.ticker(`${intent.coin}-USDT`);
+      return { kind: 'price', coin: intent.coin, last: t.last, changeToday: t.sodUtc0 ? t.last / t.sodUtc0 - 1 : 0 };
+    }
+    case 'portfolio': return { kind: 'portfolio', ...(await account.portfolio()) };
+    default: return { kind: 'ask', lines: [intent.ask ?? "Didn't get that. Try: buy 50 dollars of bitcoin"] };
+  }
+}
+
+const routes = {
+  'GET /api/status': async () => ({ mode: account.mode, alerts: alerts.list().length }),
+  'GET /api/portfolio': () => account.portfolio(),
+  'POST /api/command': (b) => command(String(b.text ?? '')),
+  'POST /api/order/confirm': (b) => orders.confirm(String(b.id)),
+  'POST /api/order/cancel': (b) => ({ cancelled: orders.cancel(String(b.id)) }),
+  'GET /api/alerts': async () => alerts.list(),
+  'POST /api/alerts/remove': async (b) => ({ removed: alerts.remove(String(b.id)) }),
+  'GET /api/news': async () => {
+    const coins = await refreshWatch();
+    return relevant(await fetchAnnouncements(okx, 3), coins).slice(0, 5);
+  },
+};
+
+const server = http.createServer(async (req, res) => {
+  const path = req.url.split('?')[0];
+  if (req.method === 'GET' && path === '/api/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(`event: hello\ndata: ${JSON.stringify({ mode: account.mode })}\n\n`);
+    clients.add(res);
+    const keep = setInterval(() => res.write(': keep\n\n'), 15_000);
+    req.on('close', () => { clearInterval(keep); clients.delete(res); });
+    return;
+  }
+  const handler = routes[`${req.method} ${path}`];
+  if (!handler) { res.writeHead(404).end(); return; }
+  try {
+    let body = {};
+    if (req.method === 'POST') {
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 10_000) throw new Error('body too large'); }
+      body = raw ? JSON.parse(raw) : {};
+    }
+    const out = await handler(body);
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(out));
+  } catch (e) {
+    log('error', path, e.message);
+    res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: e.okxMsg ?? e.message }));
+  }
+});
+
+if (okx.hasKey) await okx.syncClock().catch((e) => log('clock sync failed:', e.message));
+const held = await refreshWatch();
+for (const c of held) alerts.addMove({ coin: c, pct: 0.02, windowMs: 10 * 60_000 }); // default: 2% in 10 min
+server.listen(PORT, '127.0.0.1', () => log(`server on http://127.0.0.1:${PORT} · mode: ${account.mode}${account.mode === 'rehearsal' ? ' (no demo key in .env: sample portfolio, orders are not sent)' : ' (OKX demo trading)'}`));
+process.on('SIGINT', () => { market.close(); server.close(); process.exit(0); });

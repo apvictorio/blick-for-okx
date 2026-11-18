@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OKX on G2</title>
+  <style>
+    :root { color-scheme: dark; --bg: #0b0d0c; --fg: #e6efe8; --muted: #8a978d; --lens: #39ff7a; --line: #1f2622; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
+    h1 { font-size: 16px; margin: 0 0 12px; display: flex; gap: 8px; align-items: center; }
+    #mode { font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
+    .lens-wrap { width: 100%; overflow-x: auto; margin-bottom: 12px; }
+    #lens { position: relative; width: 576px; height: 288px; background: #000; border: 1px solid var(--line); border-radius: 8px; }
+    #lens .box { position: absolute; color: var(--lens); font: 20px/1.25 ui-monospace, monospace; white-space: pre; overflow: hidden; }
+    form { display: flex; gap: 8px; margin-bottom: 8px; }
+    input { flex: 1; min-width: 0; padding: 10px; background: #121614; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }
+    button { padding: 8px 12px; background: #17201b; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    #log { list-style: none; padding: 0; margin: 12px 0 0; font: 12px/1.5 ui-monospace, monospace; color: var(--muted); max-height: 40vh; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>OKX on G2 <span id="mode">…</span></h1>
+  <div class="lens-wrap"><div id="lens"></div></div>
+  <form id="form"><input id="cmd" placeholder="buy 50 dollars of bitcoin · compra 50 dólares de bitcoin" autocomplete="off" /><button>Send</button></form>
+  <div class="row">
+    <button data-cmd="buy 50 dollars of bitcoin">Buy $50 BTC</button>
+    <button data-cmd="sell half of my solana">Sell ½ SOL</button>
+    <button data-cmd="alert me if bitcoin drops below 60000">Alert BTC &lt; 60k</button>
+    <button data-cmd="portfolio">Portfolio</button>
+    <button id="news">News</button>
+  </div>
+  <div class="row">
+    <button data-gesture="up">▲</button><button data-gesture="down">▼</button>
+    <button data-gesture="tap">Tap</button><button data-gesture="double">Double tap</button>
+  </div>
+  <ul id="log"></ul>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
