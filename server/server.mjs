@@ -26,7 +26,7 @@ const market = new Market(okx, {
   onTick: (t) => {
     alerts.tick(t.instId, t.last);
     const now = Date.now();
-    if (now - (lastSent.get(t.instId) ?? 0) >= 1000) { lastSent.set(t.instId, now); send('tick', { instId: t.instId, last: t.last, sodUtc0: t.sodUtc0 }); }
+    if (now - (lastSent.get(t.instId) ?? 0) >= 1000) { lastSent.set(t.instId, now); send('tick', { instId: t.instId, last: t.last, open24h: t.open24h }); }
   },
 });
 const account = new Account(okx, market);
@@ -37,7 +37,10 @@ async function placeOrder(body) {
   // market orders fill almost at once; read back the fill to show the real price on the lens
   await new Promise((ok) => setTimeout(ok, 800));
   const [o] = await okx.get('/api/v5/trade/order', { instId: body.instId, ordId: r.ordId }).catch(() => [null]);
-  const out = { ordId: r.ordId, clOrdId: r.clOrdId, state: o?.state, filled: o ? `${o.side} ${o.accFillSz} ${body.instId.split('-')[0]} at ${o.avgPx}` : 'sent' };
+  const coin = body.instId.split('-')[0];
+  const out = o
+    ? { ordId: r.ordId, clOrdId: r.clOrdId, state: o.state, side: o.side, coin, qty: +o.accFillSz, avgPx: +o.avgPx, usd: +o.accFillSz * +o.avgPx, filled: `${o.side} ${o.accFillSz} ${coin} at ${o.avgPx}` }
+    : { ordId: r.ordId, clOrdId: r.clOrdId, side: body.side, coin, filled: 'sent' };
   send('order', out);
   return out;
 }
@@ -63,7 +66,7 @@ async function command(text) {
     }
     case 'price': {
       const t = await market.ticker(`${intent.coin}-USDT`);
-      return { kind: 'price', coin: intent.coin, last: t.last, changeToday: t.sodUtc0 ? t.last / t.sodUtc0 - 1 : 0 };
+      return { kind: 'price', coin: intent.coin, last: t.last, chg24h: t.open24h ? t.last / t.open24h - 1 : 0 };
     }
     case 'portfolio': return { kind: 'portfolio', ...(await account.portfolio()) };
     default: return { kind: 'ask', lines: [intent.ask ?? "Didn't get that. Try: buy 50 dollars of bitcoin"] };
@@ -77,7 +80,28 @@ const routes = {
   'POST /api/order/confirm': (b) => orders.confirm(String(b.id)),
   'POST /api/order/cancel': (b) => ({ cancelled: orders.cancel(String(b.id)) }),
   'GET /api/alerts': async () => alerts.list(),
-  'POST /api/alerts/remove': async (b) => ({ removed: alerts.remove(String(b.id)) }),
+  'GET /api/candles': async (_, q) => {
+    // OHLCV for the phone chart (oldest first). bar: 15m | 1H | 4H | 1D. The lens sparkline uses the closes.
+    const coin = String(q.get('coin') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const bar = ['15m', '1H', '4H', '1D'].includes(q.get('bar')) ? q.get('bar') : '1H';
+    const limit = Math.min(300, Math.max(10, Number(q.get('limit')) || 24));
+    const rows = await okx.public('/api/v5/market/candles', { instId: `${coin}-USDT`, bar, limit });
+    return rows.map((r) => ({ time: Math.floor(+r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] })).reverse();
+  },
+  'GET /api/fills': async (_, q) => {
+    // your executions on this coin, for markers on the chart
+    const coin = String(q.get('coin') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (account.mode === 'rehearsal') return account.fills.filter((f) => f.coin === coin);
+    const rows = await okx.get('/api/v5/trade/orders-history', { instType: 'SPOT', instId: `${coin}-USDT`, state: 'filled', limit: 50 }).catch(() => []);
+    return rows.map((o) => ({ time: Math.floor(+o.fillTime / 1000), side: o.side, px: +o.avgPx, qty: +o.accFillSz, coin }));
+  },
+  'POST /api/alerts/add': async (b) => {
+    const coin = String(b.coin ?? '').toUpperCase(), price = Number(b.price);
+    if (!/^[A-Z0-9]{2,10}$/.test(coin) || !(price > 0) || !['above', 'below'].includes(b.direction)) throw new Error('Invalid alert');
+    const id = alerts.addPrice({ coin, direction: b.direction, price });
+    await refreshWatch();
+    return { id };
+  },
   'GET /api/news': async () => {
     const coins = await refreshWatch();
     return relevant(await fetchAnnouncements(okx, 3), coins).slice(0, 5);
@@ -102,7 +126,7 @@ const server = http.createServer(async (req, res) => {
       let raw = ''; for await (const c of req) { raw += c; if (raw.length > 10_000) throw new Error('body too large'); }
       body = raw ? JSON.parse(raw) : {};
     }
-    const out = await handler(body);
+    const out = await handler(body, new URL(req.url, 'http://x').searchParams);
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(out));
   } catch (e) {
     log('error', path, e.message);

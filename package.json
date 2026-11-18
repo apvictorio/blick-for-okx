@@ -4,7 +4,9 @@
   "private": true,
   "description": "OKX on Even Realities G2: portfolio at a glance, voice orders with tap-to-confirm, alerts.",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "server": "node server/server.mjs",
     "dev": "vite",
@@ -13,7 +15,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@evenrealities/even_hub_sdk": "^0.0.16"
+    "@evenrealities/even_hub_sdk": "^0.0.16",
+    "lightweight-charts": "5.2.1"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

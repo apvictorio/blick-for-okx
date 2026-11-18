@@ -16,6 +16,7 @@ export class Account {
     this.mode = okx.hasKey ? 'demo' : 'rehearsal';
     this.sample = structuredClone(SAMPLE);
     this.fees = new Map();
+    this.fills = []; // rehearsal: executions, for chart markers
   }
 
   /** { [ccy]: qty } available for trading */
@@ -35,29 +36,29 @@ export class Account {
   }
 
   /**
-   * Portfolio for the lens: total, change today, and each coin with value and unrealized PnL.
+   * Portfolio for the lens: total, 24h change, and each coin with value and unrealized PnL.
    * Demo: PnL comes from OKX (spotUpl / openAvgPx). Rehearsal: computed from the sample cost.
    */
   async portfolio() {
     const rows = [];
     if (this.mode === 'rehearsal') {
       for (const [ccy, v] of Object.entries(this.sample)) {
-        if (ccy === 'USDT') { rows.push({ ccy, qty: v.qty, usd: v.qty, upl: 0, uplRatio: 0, open: v.qty }); continue; }
+        if (ccy === 'USDT') { rows.push({ ccy, qty: v.qty, usd: v.qty, upl: 0, uplRatio: 0, open: v.qty, chg24h: 0 }); continue; }
         const t = await this.market.ticker(`${ccy}-USDT`);
-        rows.push({ ccy, qty: v.qty, usd: v.qty * t.last, open: v.qty * t.sodUtc0, uplRatio: t.last / v.avgPx - 1, upl: v.qty * (t.last - v.avgPx) });
+        rows.push({ ccy, qty: v.qty, usd: v.qty * t.last, open: v.qty * t.open24h, chg24h: t.last / t.open24h - 1, uplRatio: t.last / v.avgPx - 1, upl: v.qty * (t.last - v.avgPx) });
       }
     } else {
       const [b] = await this.okx.get('/api/v5/account/balance');
       for (const d of b?.details ?? []) {
         if (+d.eqUsd < 0.01) continue;
         const t = d.ccy === 'USDT' ? null : await this.market.ticker(`${d.ccy}-USDT`).catch(() => null);
-        rows.push({ ccy: d.ccy, qty: +d.eq, usd: +d.eqUsd, open: t ? +d.eq * t.sodUtc0 : +d.eqUsd, upl: +(d.spotUpl || 0), uplRatio: +(d.spotUplRatio || 0) });
+        rows.push({ ccy: d.ccy, qty: +d.eq, usd: +d.eqUsd, open: t ? +d.eq * t.open24h : +d.eqUsd, chg24h: t ? t.last / t.open24h - 1 : 0, upl: +(d.spotUpl || 0), uplRatio: +(d.spotUplRatio || 0) });
       }
     }
     rows.sort((a, b) => b.usd - a.usd);
     const total = rows.reduce((s, r) => s + r.usd, 0);
     const open = rows.reduce((s, r) => s + r.open, 0);
-    return { mode: this.mode, total, changeToday: open ? total / open - 1 : 0, rows };
+    return { mode: this.mode, total, chg24h: open ? total / open - 1 : 0, rows };
   }
 
   /** Rehearsal only: apply a "filled" order to the sample so the flow can be tested end to end. */
@@ -74,6 +75,7 @@ export class Account {
       s[coin].avgPx = (s[coin].qty * s[coin].avgPx + usd) / (s[coin].qty + qty);
       s[coin].qty += qty; s.USDT.qty -= usd;
     } else { s[coin].qty -= qty; s.USDT.qty += usd; }
-    return { ordId: 'rehearsal', clOrdId: body.clOrdId, filled: `${body.side} ${qty.toPrecision(6)} ${coin} for ${fmtUsd(usd)}` };
+    this.fills.push({ time: Math.floor(Date.now() / 1000), side: body.side, px, qty, coin });
+    return { ordId: 'rehearsal', clOrdId: body.clOrdId, side: body.side, coin, qty, usd, avgPx: px, filled: `${body.side} ${qty.toPrecision(6)} ${coin} for ${fmtUsd(usd)}` };
   }
 }

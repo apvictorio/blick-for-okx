@@ -88,6 +88,11 @@ export function parseIntent(phrase) {
     if (VAGUE.test(t)) return { action: 'unknown', reason: 'amount', ask: `How much ${coin}?` };
     if (side === 'sell' && HALF.test(t)) return { action: 'sell', coin, fraction: 0.5 };
     if (side === 'sell' && ALL.test(t)) return { action: 'sell', coin, fraction: 1 };
+    const pct = t.match(/(\d{1,3}(?:[.,]\d+)?)\s*(%|por cento|percent)/);
+    if (side === 'sell' && pct) {
+      const f = parseFloat(pct[1].replace(',', '.')) / 100;
+      return f > 0 && f <= 1 ? { action: 'sell', coin, fraction: f } : { action: 'unknown', reason: 'amount', ask: `How much ${coin}?` };
+    }
     const n = parseNumber(t.replace(new RegExp(`\\b(${Object.keys(COINS).join('|')})\\b`, 'g'), ''));
     if (!n || n <= 0) return { action: 'unknown', reason: 'amount', ask: `How much ${coin}?` };
     if (side === 'buy') {

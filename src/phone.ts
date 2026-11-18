@@ -1,0 +1,292 @@
+// Phone surface: a small trading dashboard (Portfolio, Chart, Alerts, Glasses).
+// Charts use TradingView Lightweight Charts (Apache-2.0); the attribution logo stays on, as its license asks.
+import {
+  CandlestickSeries, HistogramSeries, LineStyle, createChart, createSeriesMarkers,
+  type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
+} from 'lightweight-charts';
+import { api, bus, type Portfolio, type Row } from './bus';
+
+type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
+type Fill = { time: number; side: 'buy' | 'sell'; px: number; qty: number };
+type Alert = { id: string; kind: 'price' | 'move'; coin: string; direction?: string; price?: number; pct?: number; windowMs?: number };
+type Tab = 'portfolio' | 'chart' | 'alerts' | 'glasses';
+
+const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+const h = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === 'class' ? (el.className = v) : el.setAttribute(k, v);
+  el.append(...kids);
+  return el;
+};
+const money = (n: number, d = 2) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const px = (n: number) => '$' + n.toLocaleString('en-US', { maximumFractionDigits: n >= 1000 ? 1 : n >= 1 ? 2 : 6 });
+const pct = (r: number) => `${r >= 0 ? '+' : '−'}${(Math.abs(r) * 100).toFixed(2)}%`;
+const tone = (r: number) => (Math.abs(r) < 0.00005 ? 'flat' : r > 0 ? 'up' : 'down');
+const qty = (n: number) => String(Number(n.toPrecision(5)));
+
+let portfolio: Portfolio | null = null;
+const live = new Map<string, { last: number; open24h: number }>();
+let tab: Tab = 'portfolio';
+let chartCoin = 'BTC';
+let bar: '15m' | '1H' | '4H' | '1D' = '1H';
+let chart: IChartApi | null = null;
+let candles: ISeriesApi<'Candlestick'> | null = null;
+let volume: ISeriesApi<'Histogram'> | null = null;
+let markers: ISeriesMarkersPluginApi<Time> | null = null;
+let lastCandle: Candle | null = null;
+let priceLines: IPriceLine[] = [];
+let sheetTimer: ReturnType<typeof setInterval> | undefined;
+
+const valueOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? r.qty * l.last : r.usd; };
+const chgOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? l.last / l.open24h - 1 : r.chg24h; };
+
+// ---------- shell
+
+function setTab(t: Tab) {
+  tab = t;
+  document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === t)));
+  document.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== t));
+  if (t === 'chart') void loadChart();
+  if (t === 'alerts') void renderAlerts();
+}
+
+function toast(text: string) {
+  const el = h('div', { class: 'toast', role: 'status' }, text);
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+// ---------- portfolio
+
+function renderPortfolio() {
+  if (!portfolio) return;
+  let total = 0, open = 0, upl = 0;
+  for (const r of portfolio.rows) { const v = valueOf(r); total += v; open += v / (1 + chgOf(r)); upl += r.upl; }
+  const chg = open ? total / open - 1 : 0;
+  $('#total').textContent = money(total);
+  const chip = $('#total-chg');
+  chip.textContent = `${pct(chg)} 24h`; chip.className = `chip ${tone(chg)}`;
+  $('#upl').textContent = `${upl >= 0 ? '+' : '−'}${money(Math.abs(upl))}`;
+  $('#upl').className = `num ${tone(upl)}`;
+
+  // allocation bar
+  const alloc = $('#alloc');
+  alloc.replaceChildren(...portfolio.rows.map((r, i) => {
+    const seg = h('span', { title: `${r.ccy} ${((valueOf(r) / total) * 100).toFixed(1)}%` });
+    seg.style.flexGrow = String(valueOf(r));
+    seg.style.background = `var(--c${i % 5})`;
+    return seg;
+  }));
+  $('#alloc-legend').replaceChildren(...portfolio.rows.map((r, i) =>
+    h('span', {}, h('i', { style: `background:var(--c${i % 5})` }), `${r.ccy} ${((valueOf(r) / total) * 100).toFixed(0)}%`)));
+
+  const tbody = $('#holdings');
+  tbody.replaceChildren(...portfolio.rows.map((r) => {
+    const tr = h('tr', { tabindex: '0', 'data-coin': r.ccy },
+      h('td', {}, h('div', { class: 'coin' }, h('span', { class: 'cav' }, r.ccy.slice(0, 3)), h('div', {}, h('b', {}, r.ccy), h('small', { class: 'mut num' }, `${qty(r.qty)}`)))),
+      h('td', { class: 'num r' }, money(valueOf(r))),
+      h('td', { class: `num r ${r.ccy === 'USDT' ? 'mut' : tone(chgOf(r))}` }, r.ccy === 'USDT' ? '—' : pct(chgOf(r))),
+      h('td', { class: `num r hide-sm ${r.ccy === 'USDT' ? 'mut' : tone(r.upl)}` }, r.ccy === 'USDT' ? '—' : `${r.upl >= 0 ? '+' : '−'}${money(Math.abs(r.upl))}`),
+    );
+    const open = () => { if (r.ccy !== 'USDT') { chartCoin = r.ccy; bus.actions?.focusCoin(r.ccy); setTab('chart'); } };
+    tr.addEventListener('click', open);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+    return tr;
+  }));
+  $('#mode').textContent = portfolio.mode === 'demo' ? 'OKX demo account' : 'Rehearsal · sample portfolio';
+  $('#mode').className = `pill ${portfolio.mode}`;
+}
+
+// ---------- chart
+
+function ensureChart() {
+  if (chart) return;
+  const el = $('#chart');
+  chart = createChart(el, {
+    autoSize: true,
+    layout: { background: { color: 'transparent' }, textColor: css('--mut'), fontFamily: 'Inter, system-ui, sans-serif', fontSize: 11, attributionLogo: true },
+    grid: { vertLines: { color: css('--grid') }, horzLines: { color: css('--grid') } },
+    rightPriceScale: { borderVisible: false },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false },
+    crosshair: { horzLine: { labelBackgroundColor: css('--ink') }, vertLine: { labelBackgroundColor: css('--ink') } },
+  });
+  candles = chart.addSeries(CandlestickSeries, {
+    upColor: css('--up'), downColor: css('--down'), borderVisible: false,
+    wickUpColor: css('--up'), wickDownColor: css('--down'),
+  });
+  volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false });
+  volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+  candles.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.22 } });
+  markers = createSeriesMarkers(candles, []);
+}
+
+async function loadChart() {
+  ensureChart();
+  renderCoinPicker();
+  const coin = chartCoin;
+  const [rows, fills, alerts] = await Promise.all([
+    api<Candle[]>(`/api/candles?coin=${coin}&bar=${bar}&limit=200`).catch(() => []),
+    api<Fill[]>(`/api/fills?coin=${coin}`).catch(() => []),
+    api<Alert[]>('/api/alerts').catch(() => []),
+  ]);
+  if (coin !== chartCoin || !candles || !volume) return;
+  const up = css('--up-a'), down = css('--down-a');
+  const ref = rows.at(-1)?.close ?? 1;
+  const precision = ref >= 1000 ? 1 : ref >= 1 ? 2 : 6;
+  candles.applyOptions({ priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision } });
+  // OKX's demo market reports odd volume on the forming candle; cap spikes so the history stays readable
+  const vols = rows.map((c) => c.volume).sort((a, b) => a - b);
+  const cap = (vols[Math.floor(vols.length / 2)] ?? 0) * 6 || Infinity;
+  candles.setData(rows.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })));
+  volume.setData(rows.map((c) => ({ time: c.time as UTCTimestamp, value: Math.min(c.volume, cap), color: c.close >= c.open ? up : down })));
+  lastCandle = rows.at(-1) ?? null;
+
+  // your executions, snapped to the candle they fell in
+  const step = rows.length > 1 ? rows[1].time - rows[0].time : 3600;
+  markers?.setMarkers(fills
+    .filter((f) => rows.length && f.time >= rows[0].time)
+    .map((f) => ({
+      time: (Math.floor(f.time / step) * step) as UTCTimestamp,
+      position: f.side === 'buy' ? 'belowBar' : 'aboveBar',
+      shape: f.side === 'buy' ? 'arrowUp' : 'arrowDown',
+      color: f.side === 'buy' ? css('--up') : css('--down'),
+      text: (f.side === 'buy' ? 'Buy $' : 'Sell $') + Math.round(f.qty * f.px),
+    } as const))
+    .sort((a, b) => (a.time as number) - (b.time as number)));
+
+  // average cost and alert levels as horizontal lines
+  for (const l of priceLines) candles.removePriceLine(l);
+  priceLines = [];
+  const pos = portfolio?.rows.find((r) => r.ccy === coin);
+  if (pos && pos.qty > 0 && lastCandle) {
+    const avg = lastCandle.close - pos.upl / pos.qty;
+    if (avg > 0 && Number.isFinite(avg)) priceLines.push(candles.createPriceLine({ price: avg, color: css('--ink'), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: 'avg cost' }));
+  }
+  for (const a of alerts.filter((x) => x.kind === 'price' && x.coin === coin)) {
+    priceLines.push(candles.createPriceLine({ price: a.price!, color: css('--warn'), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `alert ${a.direction}` }));
+  }
+  chart?.timeScale().fitContent();
+  renderChartHeader();
+  renderPosition();
+}
+
+function renderCoinPicker() {
+  const coins = [...new Set([...(portfolio?.rows.map((r) => r.ccy) ?? []), 'BTC', 'ETH', 'SOL'])].filter((c) => c !== 'USDT');
+  $('#coin-picker').replaceChildren(...coins.map((c) => {
+    const b = h('button', { class: 'seg', 'aria-pressed': String(c === chartCoin) }, c);
+    b.addEventListener('click', () => { chartCoin = c; bus.actions?.focusCoin(c); void loadChart(); });
+    return b;
+  }));
+  document.querySelectorAll<HTMLElement>('[data-bar]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.bar === bar)));
+}
+
+function renderChartHeader() {
+  const l = live.get(`${chartCoin}-USDT`);
+  const last = l?.last ?? lastCandle?.close;
+  $('#chart-coin').textContent = `${chartCoin} / USDT`;
+  $('#chart-price').textContent = last ? px(last) : '…';
+  const chip = $('#chart-chg');
+  if (l) { const c = l.last / l.open24h - 1; chip.textContent = `${pct(c)} 24h`; chip.className = `chip ${tone(c)}`; }
+}
+
+function renderPosition() {
+  const r = portfolio?.rows.find((x) => x.ccy === chartCoin);
+  $('#position').replaceChildren(r && r.qty > 0
+    ? h('div', { class: 'kv' },
+      h('div', {}, h('small', { class: 'mut' }, 'You hold'), h('b', { class: 'num' }, `${qty(r.qty)} ${r.ccy}`)),
+      h('div', {}, h('small', { class: 'mut' }, 'Value'), h('b', { class: 'num' }, money(valueOf(r)))),
+      h('div', {}, h('small', { class: 'mut' }, 'P&L'), h('b', { class: `num ${tone(r.upl)}` }, `${r.upl >= 0 ? '+' : '−'}${money(Math.abs(r.upl))} (${pct(r.uplRatio)})`)))
+    : h('p', { class: 'mut' }, `You don't hold ${chartCoin} yet.`));
+  const held = Boolean(r && r.qty > 0);
+  $('#actions').replaceChildren(
+    ...[['Buy $25', `buy 25 dollars of ${chartCoin}`], ['Buy $100', `buy 100 dollars of ${chartCoin}`],
+      ...(held ? [['Sell 25%', `sell 25% of ${chartCoin}`], ['Sell all', `sell all ${chartCoin}`]] : [])]
+      .map(([label, cmd], i) => {
+        const b = h('button', { class: i < 2 ? 'btn buy' : 'btn sell' }, label);
+        b.addEventListener('click', () => void bus.actions?.command(cmd));
+        return b;
+      }),
+  );
+}
+
+function liveCandle(last: number) {
+  if (!lastCandle || !candles) return;
+  lastCandle = { ...lastCandle, close: last, high: Math.max(lastCandle.high, last), low: Math.min(lastCandle.low, last) };
+  candles.update({ time: lastCandle.time as UTCTimestamp, open: lastCandle.open, high: lastCandle.high, low: lastCandle.low, close: lastCandle.close });
+}
+
+// ---------- alerts
+
+async function renderAlerts() {
+  const alerts = await api<Alert[]>('/api/alerts').catch(() => []);
+  $('#alert-list').replaceChildren(...(alerts.length ? alerts.map((a) => {
+    const rm = h('button', { class: 'icon-btn', 'aria-label': 'Remove alert' }, '×');
+    rm.addEventListener('click', async () => { await api('/api/alerts/remove', { id: a.id }); void renderAlerts(); });
+    const label = a.kind === 'price' ? `${a.coin} ${a.direction} ${px(a.price!)}` : `${a.coin} moves ${(a.pct! * 100).toFixed(0)}% in ${Math.round(a.windowMs! / 60000)} min`;
+    return h('li', {}, h('span', { class: 'dot' }), h('span', { class: 'grow' }, label), h('small', { class: 'mut' }, a.kind === 'price' ? 'once' : 'repeats'), rm);
+  }) : [h('li', { class: 'mut' }, 'No alerts yet.')]));
+}
+
+// ---------- confirm sheet (mirrors the glasses confirmation)
+
+function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
+  const s = p.summary;
+  $('#sheet-title').textContent = s.byUsd ? `${s.side === 'buy' ? 'Buy' : 'Sell'} ${money(s.usd)} of ${s.coin}` : `${s.side === 'buy' ? 'Buy' : 'Sell'} ${qty(s.qty)} ${s.coin}`;
+  $('#sheet-detail').textContent = `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${px(s.price)} · fee ~${money(s.fee, 3)}`;
+  $('#sheet').hidden = false;
+  const tick = () => {
+    const left = Math.max(0, p.until - Date.now());
+    $('#sheet-bar').style.width = `${(left / p.total) * 100}%`;
+    $('#sheet-left').textContent = `${Math.ceil(left / 1000)}s`;
+  };
+  tick(); clearInterval(sheetTimer); sheetTimer = setInterval(tick, 250);
+}
+function hideSheet() { $('#sheet').hidden = true; clearInterval(sheetTimer); }
+
+// ---------- init
+
+export function initPhone() {
+  document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab as Tab)));
+  document.querySelectorAll<HTMLElement>('[data-bar]').forEach((b) => b.addEventListener('click', () => { bar = b.dataset.bar as typeof bar; void loadChart(); }));
+  $('#form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $<HTMLInputElement>('#cmd');
+    if (input.value.trim()) void bus.actions?.command(input.value.trim());
+    input.value = '';
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-gesture]').forEach((b) => b.addEventListener('click', () => bus.actions?.gesture(b.dataset.gesture as any)));
+  $('#menu').addEventListener('click', (e) => { const id = (e.target as HTMLElement).dataset.menu; if (id) void bus.actions?.menuItem(Number(id)); });
+  $('#sheet-ok').addEventListener('click', () => void bus.actions?.confirm());
+  $('#sheet-no').addEventListener('click', () => void bus.actions?.cancel());
+  $('#alert-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target as HTMLFormElement;
+    const data = Object.fromEntries(new FormData(f)) as Record<string, string>;
+    try { await api('/api/alerts/add', { coin: data.coin, direction: data.direction, price: Number(data.price) }); f.reset(); void renderAlerts(); toast('Alert set'); }
+    catch (err: any) { toast(err.message); }
+  });
+
+  bus.on('portfolio', (p) => {
+    portfolio = p;
+    renderPortfolio();
+    const sel = $<HTMLSelectElement>('#alert-coin');
+    const coins = [...new Set([...p.rows.map((r) => r.ccy), 'BTC', 'ETH', 'SOL'])].filter((c) => c !== 'USDT');
+    sel.replaceChildren(...coins.map((c) => h('option', { value: c }, c)));
+    if (tab === 'chart') renderPosition();
+  });
+  let lastPaint = 0;
+  bus.on('tick', (t) => {
+    live.set(t.instId, t);
+    if (t.instId === `${chartCoin}-USDT`) { liveCandle(t.last); renderChartHeader(); }
+    if (Date.now() - lastPaint > 1000) { lastPaint = Date.now(); renderPortfolio(); }
+  });
+  bus.on('alert', (a) => { toast(`Alert · ${a.text}`); if (tab === 'alerts') void renderAlerts(); });
+  bus.on('preview', (p) => (p ? showSheet(p) : hideSheet()));
+  bus.on('order', (o) => { if (tab === 'chart' && o.coin === chartCoin) void loadChart(); });
+  bus.on('log', (s) => {
+    const li = h('li', {}, `${new Date().toTimeString().slice(0, 8)}  ${s}`);
+    $('#log').prepend(li);
+  });
+  setTab('portfolio');
+}

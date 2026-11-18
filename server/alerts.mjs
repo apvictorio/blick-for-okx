@@ -42,7 +42,7 @@ export class Alerts {
       if (r.instId !== instId) continue;
       if (r.kind === 'price' && r.armed && (r.direction === 'above' ? px >= r.price : px <= r.price)) {
         r.armed = false;
-        fired.push({ rule: r.id, coin: r.coin, text: `${r.coin} ${r.direction === 'above' ? 'above' : 'below'} ${r.price}: now ${px}` });
+        fired.push({ rule: r.id, kind: 'price', coin: r.coin, direction: r.direction, level: r.price, px, text: `${r.coin} ${r.direction} ${r.price}: now ${px}` });
         this.rules.delete(r.id); // one-shot
       }
       if (r.kind === 'move' && t - r.lastFired >= r.cooldownMs) {
@@ -51,7 +51,7 @@ export class Alerts {
         const change = px / start[1] - 1;
         if (Math.abs(change) >= r.pct) {
           r.lastFired = t;
-          fired.push({ rule: r.id, coin: r.coin, text: `${r.coin} ${change > 0 ? '+' : ''}${(change * 100).toFixed(1)}% in ${Math.round(r.windowMs / 60000)} min: ${px}` });
+          fired.push({ rule: r.id, kind: 'move', coin: r.coin, change, minutes: Math.round(r.windowMs / 60000), px, text: `${r.coin} ${change > 0 ? '+' : ''}${(change * 100).toFixed(1)}% in ${Math.round(r.windowMs / 60000)} min: ${px}` });
         }
       }
     }

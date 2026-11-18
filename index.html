@@ -2,40 +2,236 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>OKX on G2</title>
   <style>
-    :root { color-scheme: dark; --bg: #0b0d0c; --fg: #e6efe8; --muted: #8a978d; --lens: #39ff7a; --line: #1f2622; }
+    @font-face { font-family: Inter; font-weight: 400; src: url(/fonts/Inter-400-normal.woff2) format('woff2'); font-display: swap; }
+    @font-face { font-family: Inter; font-weight: 600; src: url(/fonts/Inter-600-normal.woff2) format('woff2'); font-display: swap; }
+    @font-face { font-family: Fraunces; font-weight: 600; src: url(/fonts/Fraunces-600-normal.woff2) format('woff2'); font-display: swap; }
+    :root {
+      --bg: #F4F7F1; --surface: #FFFFFF; --ink: #0E3B2E; --mut: #5B7068; --em: #13A06E; --em2: #0E8A5F;
+      --mint: #D2F1E0; --line: rgba(14,59,46,.12); --line2: rgba(14,59,46,.22); --hover: rgba(14,59,46,.045); --sel: #E6F6EC;
+      --up: #13A06E; --down: #D1495B; --up-a: rgba(19,160,110,.35); --down-a: rgba(209,73,91,.35); --warn: #C27A0E; --grid: rgba(14,59,46,.06);
+      --c0: #13A06E; --c1: #0E3B2E; --c2: #7FE9C4; --c3: #C27A0E; --c4: #8A958F;
+      --lens: #3DFF7F; --r: 8px; --r2: 12px;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
-    h1 { font-size: 16px; margin: 0 0 12px; display: flex; gap: 8px; align-items: center; }
-    #mode { font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); }
-    .lens-wrap { width: 100%; overflow-x: auto; margin-bottom: 12px; }
-    #lens { position: relative; width: 576px; height: 288px; background: #000; border: 1px solid var(--line); border-radius: 8px; }
-    #lens .box { position: absolute; color: var(--lens); font: 20px/1.25 ui-monospace, monospace; white-space: pre; overflow: hidden; }
-    form { display: flex; gap: 8px; margin-bottom: 8px; }
-    input { flex: 1; min-width: 0; padding: 10px; background: #121614; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }
-    button { padding: 8px 12px; background: #17201b; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
-    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-    #log { list-style: none; padding: 0; margin: 12px 0 0; font: 12px/1.5 ui-monospace, monospace; color: var(--muted); max-height: 40vh; overflow: auto; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); }
+    body { font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-feature-settings: "tnum" 1, "cv11" 1; -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; color: inherit; }
+    :focus-visible { outline: 2px solid var(--em); outline-offset: 2px; border-radius: 6px; }
+    .num { font-variant-numeric: tabular-nums; }
+    .mut { color: var(--mut); }
+    .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--mut); }
+    [hidden] { display: none !important; }
+
+    /* shell: sidebar on desktop, bottom tabs on phone */
+    .app { display: flex; min-height: 100vh; }
+    .side { width: 232px; flex: 0 0 232px; height: 100vh; position: sticky; top: 0; padding: 14px 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
+    .brand .logo { width: 24px; height: 24px; border-radius: 6px; background: var(--ink); color: var(--lens); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+    .nav button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: none; cursor: pointer; font-weight: 500; text-align: left; }
+    .nav button:hover { background: var(--hover); }
+    .nav button[aria-current="true"] { background: var(--sel); }
+    .nav svg { width: 16px; height: 16px; color: var(--mut); }
+    .nav button[aria-current="true"] svg { color: var(--em2); }
+    .side .foot { margin-top: auto; padding: 8px; font-size: 12px; }
+    main { flex: 1; min-width: 0; padding: 22px 28px 40px; max-width: 1100px; }
+    .ph { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .ph h1 { margin: 0; font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 26px; letter-spacing: -.015em; }
+    .pill { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line2); color: var(--mut); white-space: nowrap; }
+    .pill.demo { background: var(--sel); color: var(--em2); border-color: transparent; }
+
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r2); padding: 16px 18px; }
+    .grid { display: grid; gap: 14px; }
+    .label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); margin: 0 0 6px; }
+    .big { font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 36px; letter-spacing: -.02em; line-height: 1.05; }
+    .chip { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--hover); }
+    .chip.up { background: rgba(19,160,110,.1); } .chip.down { background: rgba(209,73,91,.1); }
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .alloc { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; margin: 14px 0 8px; }
+    .alloc span { display: block; min-width: 3px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--mut); }
+    .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); text-align: left; padding: 0 8px 8px; }
+    td { padding: 10px 8px; border-top: 1px solid var(--line); }
+    tbody tr { cursor: pointer; } tbody tr:hover { background: var(--hover); }
+    .r { text-align: right; }
+    .coin { display: flex; align-items: center; gap: 10px; }
+    .coin small { display: block; font-size: 12px; }
+    .cav { width: 30px; height: 30px; border-radius: 8px; background: var(--mint); display: grid; place-items: center; font-size: 10.5px; font-weight: 700; }
+
+    .seg-group { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--hover); gap: 2px; }
+    .seg { border: 0; background: none; padding: 5px 11px; border-radius: 8px; cursor: pointer; font-weight: 500; font-size: 13px; color: var(--mut); }
+    .seg[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(14,59,46,.12); }
+    #chart { height: 380px; width: 100%; }
+    .kv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .kv small { display: block; font-size: 12px; } .kv b { font-weight: 600; }
+    .btn { height: 38px; padding: 0 16px; border-radius: var(--r); border: 1px solid var(--line2); background: var(--surface); cursor: pointer; font-weight: 600; }
+    .btn.buy { background: var(--em); border-color: var(--em); color: #fff; }
+    .btn.sell { color: var(--down); border-color: rgba(209,73,91,.4); }
+    .btn:hover { filter: brightness(.97); }
+
+    ul.plain { list-style: none; padding: 0; margin: 0; }
+    #alert-list li { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--line); }
+    #alert-list li:first-child { border-top: 0; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .grow { flex: 1; }
+    .icon-btn { border: 0; background: none; cursor: pointer; font-size: 18px; color: var(--mut); width: 28px; height: 28px; border-radius: 6px; }
+    .icon-btn:hover { background: var(--hover); }
+    form.inline { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, select { height: 38px; padding: 0 12px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surface); min-width: 0; }
+    input { flex: 1; }
+
+    /* glasses */
+    .lens-wrap { width: 100%; max-width: 640px; aspect-ratio: 2 / 1; background: #050705; border-radius: 14px; overflow: hidden; position: relative; box-shadow: inset 0 0 0 1px rgba(255,255,255,.04); }
+    #lens { position: absolute; left: 0; top: 0; width: 576px; height: 288px; transform-origin: 0 0; }
+    #lens .box { position: absolute; color: var(--lens); font: 21px/1.38 system-ui, sans-serif; white-space: pre-wrap; overflow: hidden; }
+    #lens .bordered { border: 2px solid var(--lens); border-radius: 8px; padding: 8px; }
+    .ring button { min-width: 54px; }
+    #menu:empty::after { content: "No menu on this screen"; color: var(--mut); font-size: 13px; }
+    #log { list-style: none; padding: 0; margin: 0; font: 12px/1.65 ui-monospace, SFMono-Regular, monospace; color: var(--mut); max-height: 260px; overflow: auto; }
+
+    /* confirm sheet + toasts */
+    .sheet { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); background: var(--surface); border: 1px solid var(--line2); border-radius: 16px; box-shadow: 0 16px 40px rgba(14,59,46,.18); padding: 16px 18px; z-index: 50; }
+    .sheet h2 { margin: 0 0 4px; font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 20px; }
+    .timer { height: 4px; background: var(--hover); border-radius: 99px; overflow: hidden; margin: 12px 0; }
+    #sheet-bar { height: 100%; background: var(--em); transition: width .25s linear; }
+    .sheet .row { justify-content: space-between; }
+    #toasts { position: fixed; top: 16px; right: 16px; display: grid; gap: 8px; z-index: 60; }
+    .toast { background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; box-shadow: 0 8px 24px rgba(14,59,46,.25); max-width: 320px; }
+
+    @media (max-width: 860px) {
+      .app { flex-direction: column; }
+      .side { position: fixed; bottom: 0; top: auto; left: 0; right: 0; width: auto; height: auto; flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); background: rgba(244,247,241,.94); backdrop-filter: blur(8px); z-index: 40; }
+      .side .brand, .side .foot { display: none; }
+      .nav { display: flex; width: 100%; }
+      .nav button { flex-direction: column; height: auto; gap: 2px; padding: 6px 0; font-size: 11px; justify-content: center; align-items: center; }
+      main { padding: 16px 16px 96px; }
+      .big { font-size: 32px; }
+      #chart { height: 300px; }
+      .hide-sm { display: none; }
+      .kv { grid-template-columns: 1fr 1fr; }
+      .sheet { bottom: 84px; }
+    }
   </style>
 </head>
 <body>
-  <h1>OKX on G2 <span id="mode">…</span></h1>
-  <div class="lens-wrap"><div id="lens"></div></div>
-  <form id="form"><input id="cmd" placeholder="buy 50 dollars of bitcoin · compra 50 dólares de bitcoin" autocomplete="off" /><button>Send</button></form>
-  <div class="row">
-    <button data-cmd="buy 50 dollars of bitcoin">Buy $50 BTC</button>
-    <button data-cmd="sell half of my solana">Sell ½ SOL</button>
-    <button data-cmd="alert me if bitcoin drops below 60000">Alert BTC &lt; 60k</button>
-    <button data-cmd="portfolio">Portfolio</button>
-    <button id="news">News</button>
+  <div class="app">
+    <aside class="side">
+      <div class="brand"><span class="logo">G2</span> OKX on G2</div>
+      <nav class="nav">
+        <button data-tab="portfolio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M16 13h2M3 10h18"/></svg>Portfolio</button>
+        <button data-tab="chart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/></svg>Chart</button>
+        <button data-tab="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg>Alerts</button>
+        <button data-tab="glasses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4M3 13l2-6M21 13l-2-6"/></svg>Glasses</button>
+      </nav>
+      <div class="foot mut">Demo trading only.<br />Nothing here is advice.</div>
+    </aside>
+
+    <main>
+      <!-- Portfolio -->
+      <section data-view="portfolio">
+        <div class="ph"><h1>Portfolio</h1><span id="mode" class="pill">…</span></div>
+        <div class="grid">
+          <div class="card">
+            <p class="label">Total balance</p>
+            <div class="row"><span class="big num" id="total">—</span><span class="chip" id="total-chg"></span></div>
+            <div class="row mut" style="margin-top:6px;font-size:13px">Unrealized P&amp;L <span id="upl" class="num"></span></div>
+            <div class="alloc" id="alloc"></div>
+            <div class="legend" id="alloc-legend"></div>
+          </div>
+          <div class="card">
+            <table>
+              <thead><tr><th>Asset</th><th class="r">Value</th><th class="r">24h</th><th class="r hide-sm">P&amp;L</th></tr></thead>
+              <tbody id="holdings"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Chart -->
+      <section data-view="chart" hidden>
+        <div class="ph"><h1 id="chart-coin">Chart</h1><div class="seg-group" id="coin-picker"></div></div>
+        <div class="grid">
+          <div class="card">
+            <div class="row" style="justify-content:space-between">
+              <div class="row"><span class="big num" id="chart-price">—</span><span class="chip" id="chart-chg"></span></div>
+              <div class="seg-group">
+                <button class="seg" data-bar="15m">15m</button><button class="seg" data-bar="1H">1H</button>
+                <button class="seg" data-bar="4H">4H</button><button class="seg" data-bar="1D">1D</button>
+              </div>
+            </div>
+            <div id="chart" style="margin-top:10px"></div>
+          </div>
+          <div class="card">
+            <p class="label">Your position</p>
+            <div id="position"></div>
+            <div class="row" id="actions" style="margin-top:14px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Alerts -->
+      <section data-view="alerts" hidden>
+        <div class="ph"><h1>Alerts</h1><span class="pill">Shown on your glasses</span></div>
+        <div class="grid">
+          <div class="card">
+            <p class="label">New price alert</p>
+            <form id="alert-form" class="inline">
+              <select name="coin" id="alert-coin" aria-label="Coin"></select>
+              <select name="direction" aria-label="Direction"><option value="below">falls below</option><option value="above">rises above</option></select>
+              <input name="price" type="number" step="any" min="0" placeholder="Price in USD" required />
+              <button class="btn buy">Add</button>
+            </form>
+          </div>
+          <div class="card"><ul class="plain" id="alert-list"></ul></div>
+        </div>
+      </section>
+
+      <!-- Glasses -->
+      <section data-view="glasses" hidden>
+        <div class="ph"><h1>Glasses</h1><span class="pill">Live mirror</span></div>
+        <div class="grid">
+          <div class="lens-wrap" id="lens-wrap"><div id="lens"></div></div>
+          <div class="card">
+            <p class="label">Say it (typed for now)</p>
+            <form id="form" class="inline"><input id="cmd" placeholder="buy 50 dollars of bitcoin" autocomplete="off" enterkeyhint="send" /><button class="btn buy">Send</button></form>
+          </div>
+          <div class="card">
+            <p class="label">Ring</p>
+            <div class="row ring">
+              <button class="btn" data-gesture="up" aria-label="Scroll up">▲</button>
+              <button class="btn" data-gesture="down" aria-label="Scroll down">▼</button>
+              <button class="btn" data-gesture="tap">Tap</button>
+              <button class="btn" data-gesture="double">Double tap</button>
+            </div>
+            <p class="label" style="margin-top:14px">Menu · tap, then hold</p>
+            <div class="row" id="menu"></div>
+          </div>
+          <div class="card"><p class="label">Activity</p><ul id="log"></ul></div>
+        </div>
+      </section>
+    </main>
   </div>
-  <div class="row">
-    <button data-gesture="up">▲</button><button data-gesture="down">▼</button>
-    <button data-gesture="tap">Tap</button><button data-gesture="double">Double tap</button>
+
+  <div class="sheet" id="sheet" hidden role="dialog" aria-labelledby="sheet-title">
+    <p class="label">Confirm on glasses or here</p>
+    <h2 id="sheet-title"></h2>
+    <div class="mut num" id="sheet-detail"></div>
+    <div class="timer"><div id="sheet-bar"></div></div>
+    <div class="row"><span class="mut num" id="sheet-left"></span><span class="row"><button class="btn" id="sheet-no">Cancel</button><button class="btn buy" id="sheet-ok">Confirm</button></span></div>
   </div>
-  <ul id="log"></ul>
+  <div id="toasts" aria-live="polite"></div>
+
+  <script>
+    // scale the 576x288 lens mirror to its card
+    const wrap = document.getElementById('lens-wrap'), lens = document.getElementById('lens');
+    new ResizeObserver(() => { lens.style.transform = `scale(${wrap.clientWidth / 576})`; }).observe(wrap);
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

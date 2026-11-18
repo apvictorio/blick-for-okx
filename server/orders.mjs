@@ -58,13 +58,10 @@ export class Orders {
     const id = crypto.randomBytes(6).toString('hex');
     body.clOrdId = 'g2' + id + this.now().toString(36).slice(-6);
     const price = intent.action === 'buy' ? t.ask : t.bid;
-    const lens = [
-      `${intent.action === 'buy' ? 'Buy' : 'Sell'} ${intent.usd ? fmtUsd(usd) + ' of ' + intent.coin : fmtQty(qty) + ' ' + intent.coin}`,
-      `≈ ${intent.usd ? fmtQty(qty) + ' ' + intent.coin : fmtUsd(usd)} at ${fmtUsd(price)}`,
-      `fee ≈ ${fmtUsd(usd * fee, 3)}`,
-    ];
+    // structured: the app lays it out for the lens (only glyphs the G2 font has; no "≈")
+    const summary = { side: intent.action, coin: intent.coin, usd, qty, price, fee: usd * fee, byUsd: Boolean(intent.usd) };
     this.pending.set(id, { body, expires: this.now() + PREVIEW_TTL_MS });
-    return { id, lens, body, expiresInMs: PREVIEW_TTL_MS };
+    return { id, summary, body, expiresInMs: PREVIEW_TTL_MS };
   }
 
   /** Sends the previewed order. Single use; expired or unknown ids are refused. */

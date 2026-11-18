@@ -24,7 +24,10 @@ G2 glasses ⇄ BLE ⇄ Even app (WebView: this app, src/) ⇄ HTTP + SSE ⇄ bac
 ```
 
 - **`server/`** (Node 22, no dependencies): holds the OKX key, signs requests, runs the alert engine, pushes prices (max 1/s per coin; OKX sends ~6/s) and alerts to the app.
-- **`src/`** (TypeScript + Vite + Even Hub SDK): screens and gestures. Also runs in a normal browser with an on-page lens preview, so you can develop without glasses.
+- **`src/`** (TypeScript + Vite + Even Hub SDK): two surfaces in the same WebView.
+  - **Glasses** (`main.ts`, `screens.ts`): one thing per screen, columns as separate boxes (the G2 font is proportional), only glyphs the firmware font has (`lensSafe()` drops the rest, also in the preview), works with the ring alone.
+  - **Phone** (`phone.ts`): portfolio, candlestick chart with volume, your fills and alert levels ([TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/), Apache-2.0), alerts, and a live mirror of the lens.
+- Note: with a demo key, prices and candles come from OKX's **demo market**, which tracks the real one closely but is its own market; orders fill there.
 
 ## Setup
 

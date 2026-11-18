@@ -1,0 +1,39 @@
+// The phone UI and the glasses UI live in the same WebView. The glasses side owns the flow (main.ts);
+// the phone side listens to what happens and calls the same actions. One source of truth, two surfaces.
+
+export type Row = { ccy: string; qty: number; usd: number; upl: number; uplRatio: number; chg24h: number };
+export type Portfolio = { mode: string; total: number; chg24h: number; rows: Row[] };
+export type Summary = { side: 'buy' | 'sell'; coin: string; usd: number; qty: number; price: number; fee: number; byUsd: boolean };
+export type Tick = { instId: string; last: number; open24h: number };
+
+export type Events = {
+  portfolio: Portfolio;
+  tick: Tick;
+  alert: { coin: string; text: string };
+  preview: { summary: Summary; until: number; total: number } | null; // null = no order waiting
+  order: { coin: string };
+  log: string;
+};
+
+export type Actions = {
+  command(text: string): Promise<void>;
+  confirm(): Promise<void>;
+  cancel(): Promise<void>;
+  gesture(g: 'tap' | 'double' | 'up' | 'down'): void;
+  menuItem(id: number): Promise<void>;
+  focusCoin(ccy: string): void;
+};
+
+const target = new EventTarget();
+export const bus = {
+  emit<K extends keyof Events>(type: K, detail: Events[K]) { target.dispatchEvent(new CustomEvent(type, { detail })); },
+  on<K extends keyof Events>(type: K, fn: (d: Events[K]) => void) { target.addEventListener(type, (e) => fn((e as CustomEvent).detail)); },
+  actions: null as Actions | null,
+};
+
+export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j as any).error ?? r.statusText);
+  return j as T;
+}
