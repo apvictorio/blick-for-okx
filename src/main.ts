@@ -4,20 +4,22 @@
 //   2 Assets    native list: each asset + "Buy another coin"           tap: open
 //     Watchlist native list: coins you follow (● = you hold it)        tap: open
 //   3 Coin      price, candles (TradingView style), what you hold      tap: actions · scroll: timeframe 15m/1H/4H/1D/1W
-//   4 Actions   native list: chart reading / buy / sell / alert        tap: preview
+//   4 Actions   native list: chart reading / buy / sell / alert        tap: open
+//     Amount    the value BIG; ring scroll steps it, the phone shows a  tap: preview · double tap: back
+//               keypad to type any value (both stay in sync)
 //     Reading   zones + trend line on the candles, 3 plain sentences   scroll: timeframe · tap / double tap: back
 //   5 Confirm   the order, amount big                                  tap: send · double tap: cancel (15 s)
 // Notes (alert / result / question) sit on top and go away by themselves.
 // Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
 // Voice: HOLD to talk, release to send. The backend transcribes (Whisper) and the same grammar runs the command.
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, L_READ, type MenuItem } from './screens';
+import { Screens, L_AMOUNT, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, L_READ, type MenuItem } from './screens';
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
-import { api, bus, type Portfolio, type Row, type Summary } from './bus';
+import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'COIN' | 'ACTIONS' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'COIN' | 'ACTIONS' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => void | Promise<void> };
 type MarketCoin = { coin: string; last: number; chg24h: number };
@@ -190,17 +192,104 @@ function actions() {
   const mine = Boolean(rowOf(ccy));
   return showPick('ACTIONS', `${ccy}  ·  ${price(p)}`, [
     { label: `Chart reading  ·  support, resistance, trend`, run: () => openReading(ccy) },
-    { label: `Buy $25 of ${ccy}`, run: () => command(`buy 25 dollars of ${ccy}`) },
-    { label: `Buy $100 of ${ccy}`, run: () => command(`buy 100 dollars of ${ccy}`) },
-    ...(mine ? [
-      { label: `Sell 25% of my ${ccy}`, run: () => command(`sell 25% of ${ccy}`) },
-      { label: `Sell all my ${ccy}`, run: () => command(`sell all ${ccy}`) },
-    ] : []),
+    { label: `Buy ${ccy}  ·  choose the amount`, run: () => openAmount('buy') },
+    ...(mine ? [{ label: `Sell ${ccy}  ·  amount or %`, run: () => openAmount('sell') }] : []),
     ...(p ? [
       { label: `Alert me below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
       { label: `Alert me above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
     ] : []),
   ]);
+}
+
+// ---------- 4b Amount: ring steps on the glasses, keypad on the phone, same value
+
+const BUY_STEPS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
+const PCT_STEPS = [10, 25, 50, 75, 100];
+let amount: Amount | null = null;
+
+function openAmount(side: 'buy' | 'sell') {
+  if (!coin) return;
+  const ccy = coin.ccy;
+  const p = last(ccy) ?? 0;
+  const cash = portfolio?.rows.find((r) => r.ccy === 'USDT')?.qty ?? 0;
+  const holdQty = rowOf(ccy)?.qty ?? 0;
+  const max = side === 'buy' ? Math.floor(cash * 100) / 100 : 100;
+  if (side === 'buy' && max < 1) return showNote('No USDT to buy with', 'add USDT to your OKX account first', 3500);
+  amount = { side, coin: ccy, mode: side === 'buy' ? 'usd' : 'pct', value: side === 'buy' ? Math.min(25, max) : 25, max, price: p, holdQty, cash };
+  return drawAmount(true);
+}
+
+const capUsd = (a: Amount) => (a.side === 'buy' ? a.max : Math.floor(a.holdQty * a.price * 100) / 100);
+const steps = (a: Amount) => {
+  if (a.mode === 'pct') return PCT_STEPS;
+  const cap = capUsd(a);
+  return BUY_STEPS.filter((v) => v < cap).concat(cap > 0 ? [cap] : []); // the last step is "all you have"
+};
+const usdOf = (a: Amount) => (a.mode === 'usd' ? a.value : (a.value / 100) * a.holdQty * a.price);
+const coinOf = (a: Amount) => (a.price ? usdOf(a) / a.price : 0);
+/** "$37", "$12.50", "$1,000": no ".00" on whole amounts. */
+const dollars = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const showAmount = (a: Amount) => (a.mode === 'pct' ? `${a.value}%` : dollars(a.value));
+
+let amountHero = '';
+async function drawAmount(full = false) {
+  const a = amount;
+  if (!a) return;
+  screen = 'AMOUNT';
+  bus.emit('amount', { ...a });
+  const st = steps(a);
+  const i = st.findIndex((v) => v >= a.value);
+  const around = st.slice(Math.max(0, i - 2), Math.max(0, i - 2) + 5);
+  await screens.show(L_AMOUNT, {
+    label: `${a.side === 'buy' ? 'BUY' : 'SELL'}  ${a.coin}  ·  how much?`,
+    sub: a.side === 'buy'
+      ? `~${qty(coinOf(a))} ${a.coin}   ·   you have ${money(a.cash)}`
+      : `~${qty(coinOf(a))} ${a.coin}   ·   ~${money(usdOf(a))}   ·   of ${qty(a.holdQty)}`,
+    steps: around.map((v) => { const t = a.mode === 'pct' ? `${v}%` : dollars(v); return v === a.value ? `[${t}]` : t; }).join('    '),
+    foot: 'scroll: change   ·   tap: continue   ·   or type on phone',
+  });
+  const h = showAmount(a);
+  if (full || h !== amountHero) { amountHero = h; screens.image('hero', hero(h, 288, 88)); }
+}
+
+function stepAmount(dir: 1 | -1) {
+  const a = amount;
+  if (!a) return;
+  const st = steps(a);
+  if (!st.length) return;
+  let i = st.findIndex((v) => v >= a.value);
+  if (i < 0) i = st.length - 1;
+  else if (st[i] !== a.value && dir < 0) i -= 1; // between two steps: going down lands on the lower one
+  else i += dir;
+  a.value = st[Math.max(0, Math.min(st.length - 1, i))];
+  void drawAmount();
+}
+
+/** From the phone keypad: any value, clamped to what you have. */
+function setAmount(value: number, mode?: 'usd' | 'pct') {
+  const a = amount;
+  if (!a) return;
+  if (mode && a.side === 'sell') a.mode = mode;
+  const max = a.mode === 'pct' ? 100 : capUsd(a);
+  a.value = Math.max(0, Math.min(max, Number.isFinite(value) ? value : 0));
+  void drawAmount();
+}
+
+function submitAmount() {
+  const a = amount;
+  if (!a || !a.value) return;
+  amount = null;
+  bus.emit('amount', null);
+  const text = a.side === 'buy' ? `buy ${a.value} dollars of ${a.coin}`
+    : a.mode === 'pct' ? `sell ${a.value}% of ${a.coin}` : `sell ${a.value} dollars of ${a.coin}`;
+  return command(text);
+}
+
+function closeAmount() {
+  if (!amount) return;
+  amount = null;
+  bus.emit('amount', null);
+  if (screen === 'AMOUNT') void actions();
 }
 
 // ---------- 5 Confirm
@@ -256,6 +345,7 @@ async function command(text: string) {
 
 /** One place for what a command (typed, list, phone or voice) turns into. */
 async function handleResult(r: any, heard?: string) {
+  if (amount) { amount = null; bus.emit('amount', null); } // a new command replaces an amount being chosen
   {
     if (r.kind === 'preview') {
       pending = { preview: r, until: Date.now() + r.expiresInMs };
@@ -400,6 +490,11 @@ function gesture(g: Gesture, listIndex?: number) {
       else if (g === 'double') void (coin?.from === 'MARKET' ? openMarket() : assets());
       return;
     }
+    case 'AMOUNT':
+      if (g === 'up') stepAmount(1); else if (g === 'down') stepAmount(-1);
+      else if (g === 'tap') void submitAmount();
+      else if (g === 'double') closeAmount();
+      return;
     case 'READ':
       if (g === 'up' || g === 'down') { tf = TFS[(TFS.indexOf(tf) + (g === 'down' ? 1 : -1) + TFS.length) % TFS.length]; void openReading(reading ?? undefined); }
       else if (g === 'tap' || g === 'double') { reading = null; void drawCoin(); }
@@ -478,6 +573,7 @@ async function start() {
     command, confirm, cancel: () => cancel(), gesture: (g) => gesture(g), menuItem,
     listen: (on) => void (on ? startListening('phone') : stopListening()),
     hasMic: () => Boolean(bridge),
+    setAmount, submitAmount: () => void submitAmount(), closeAmount,
     focusCoin: (ccy) => { if (screen === 'HOME' || screen === 'ASSETS' || screen === 'COIN') void openCoin(ccy, rowOf(ccy) ? 'ASSETS' : 'MARKET'); },
   };
   initPhone();

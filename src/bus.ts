@@ -5,6 +5,7 @@ export type Row = { ccy: string; qty: number; usd: number; upl: number; uplRatio
 export type Portfolio = { mode: string; total: number; chg24h: number; rows: Row[] };
 export type Summary = { side: 'buy' | 'sell'; coin: string; usd: number; qty: number; price: number; fee: number; byUsd: boolean };
 export type Tick = { instId: string; last: number; open24h: number };
+export type Amount = { side: 'buy' | 'sell'; coin: string; mode: 'usd' | 'pct'; value: number; max: number; price: number; holdQty: number; cash: number };
 
 export type Events = {
   portfolio: Portfolio;
@@ -12,6 +13,8 @@ export type Events = {
   alert: { coin: string; text: string };
   preview: { summary: Summary; until: number; total: number } | null; // null = no order waiting
   order: { coin: string };
+  /** Choosing how much to buy or sell (glasses and phone at the same time). null = closed. */
+  amount: Amount | null;
   log: string;
 };
 
@@ -24,6 +27,9 @@ export type Actions = {
   focusCoin(ccy: string): void;
   listen(on: boolean): void;   // phone microphone: press to start, release to send
   hasMic(): boolean;           // only inside the Even app (the SDK owns the microphones)
+  setAmount(value: number, mode?: 'usd' | 'pct'): void;
+  submitAmount(): void;
+  closeAmount(): void;
 };
 
 const target = new EventTarget();

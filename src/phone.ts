@@ -312,6 +312,45 @@ function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
 }
 function hideSheet() { $('#sheet').hidden = true; clearInterval(sheetTimer); }
 
+// ---------- amount keypad (mirrors the glasses: what you type shows on the lens as you type)
+
+let typed = '';
+let padState: import('./bus').Amount | null = null;
+
+function renderPad(a: import('./bus').Amount) {
+  const usd = a.mode === 'usd' ? a.value : (a.value / 100) * a.holdQty * a.price;
+  const coinQty = a.price ? usd / a.price : 0;
+  $('#pad').hidden = false;
+  $('#pad-title').textContent = `${a.side === 'buy' ? 'Buy' : 'Sell'} ${a.coin}`;
+  $('#pad-mode').hidden = a.side !== 'sell';
+  document.querySelectorAll<HTMLElement>('#pad-mode [data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === a.mode)));
+  const shown = typed !== '' && Number(typed) === a.value ? typed : String(a.value);
+  $('#pad-value').textContent = a.mode === 'pct' ? shown + '%' : '$' + shown;
+  $('#pad-sub').textContent = a.side === 'buy'
+    ? `~${qty(coinQty)} ${a.coin} · you have ${money(a.cash)}`
+    : `~${qty(coinQty)} ${a.coin} · ~${money(usd)} · you hold ${qty(a.holdQty)}`;
+  const allUsd = Math.floor(a.holdQty * a.price * 100) / 100;
+  const chips: [string, number][] = a.mode === 'pct'
+    ? [['25%', 25], ['50%', 50], ['75%', 75], ['All', 100]]
+    : a.side === 'buy'
+      ? [['$10', 10], ['$50', 50], ['$100', 100], ['Max', a.max]]
+      : [['$10', 10], ['$50', 50], ['$100', 100], ['All', allUsd]];
+  $('#pad-chips').replaceChildren(...chips.map(([label, v]) => {
+    const b = h('button', { class: 'btn' }, label);
+    b.addEventListener('click', () => { typed = String(v); bus.actions?.setAmount(v); });
+    return b;
+  }));
+  ($('#pad-go') as HTMLButtonElement).disabled = !(a.value > 0);
+}
+
+function key(k: string) {
+  if (!padState) return;
+  if (k === 'del') typed = typed.slice(0, -1);
+  else if (k === '.') { if (padState.mode === 'pct' || typed.includes('.')) return; typed = (typed || '0') + '.'; }
+  else { if (typed === '0') typed = ''; if (/\.\d\d$/.test(typed)) return; typed += k; }
+  bus.actions?.setAmount(Number(typed || '0'));
+}
+
 // ---------- init
 
 export function initPhone() {
@@ -359,6 +398,20 @@ export function initPhone() {
   });
   bus.on('alert', (a) => { toast(`Alert · ${a.text}`); if (tab === 'alerts') void renderAlerts(); });
   bus.on('preview', (p) => (p ? showSheet(p) : hideSheet()));
+  bus.on('amount', (a) => {
+    if (!a) { padState = null; typed = ''; $('#pad').hidden = true; return; }
+    if (!padState || padState.side !== a.side || padState.coin !== a.coin || padState.mode !== a.mode) typed = '';
+    padState = a;
+    renderPad(a);
+  });
+  document.querySelectorAll<HTMLElement>('[data-key]').forEach((b) => b.addEventListener('click', () => key(b.dataset.key!)));
+  document.querySelectorAll<HTMLElement>('#pad-mode [data-mode]').forEach((b) => b.addEventListener('click', () => {
+    typed = '';
+    const m = b.dataset.mode as 'usd' | 'pct';
+    bus.actions?.setAmount(m === 'pct' ? 25 : 10, m);
+  }));
+  $('#pad-go').addEventListener('click', () => bus.actions?.submitAmount());
+  $('#pad-close').addEventListener('click', () => bus.actions?.closeAmount());
   bus.on('order', (o) => { if (tab === 'chart' && o.coin === chartCoin) void loadChart(); });
   bus.on('log', (s) => {
     const li = h('li', {}, `${new Date().toTimeString().slice(0, 8)}  ${s}`);

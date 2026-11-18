@@ -84,6 +84,11 @@
     #alert-list li:first-child { border-top: 0; }
     #reading-lines li { padding: 7px 0; border-top: 1px solid var(--line); } #reading-lines li:first-child { border-top: 0; }
     #mic.on { background: var(--pink); border-color: var(--pink); }
+    .pad .big { font-size: 44px; margin-top: 8px; }
+    .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .keys button { height: 54px; border-radius: 14px; border: 0; background: var(--container); color: var(--ink); font-size: 22px; font-weight: 500; cursor: pointer; }
+    .keys button:active { background: var(--line2); }
+    #pad-chips .btn { height: 34px; padding: 0 14px; font-size: 13px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
     .grow { flex: 1; }
     .icon-btn { border: 0; background: none; cursor: pointer; font-size: 18px; color: var(--mut); width: 30px; height: 30px; border-radius: 99px; }
@@ -238,6 +243,23 @@
     <div class="mut num" id="sheet-detail"></div>
     <div class="timer"><div id="sheet-bar"></div></div>
     <div class="row"><span class="mut num" id="sheet-left"></span><span class="row"><button class="btn" id="sheet-no">Cancel</button><button class="btn buy" id="sheet-ok">Confirm</button></span></div>
+  </div>
+  <div class="sheet pad" id="pad" hidden role="dialog" aria-labelledby="pad-title">
+    <div class="row" style="justify-content:space-between">
+      <p class="label" id="pad-title" style="margin:0">Buy</p>
+      <div class="row"><div class="seg-group" id="pad-mode" hidden><button class="seg" data-mode="pct">%</button><button class="seg" data-mode="usd">$</button></div>
+      <button class="icon-btn" id="pad-close" aria-label="Close">×</button></div>
+    </div>
+    <div class="big num" id="pad-value">$0</div>
+    <div class="mut num" id="pad-sub"></div>
+    <div class="row" id="pad-chips" style="margin:12px 0"></div>
+    <div class="keys">
+      <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
+      <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button>
+      <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button>
+      <button data-key=".">.</button><button data-key="0">0</button><button data-key="del" aria-label="Delete">⌫</button>
+    </div>
+    <button class="btn buy" id="pad-go" style="width:100%;height:48px;margin-top:12px">Continue</button>
   </div>
   <div id="toasts" aria-live="polite"></div>
 

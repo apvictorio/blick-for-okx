@@ -258,6 +258,16 @@ export const L_READ: Layout = { name: 'read', boxes: [
   { id: 5, name: 'chartR', x: 288, y: 36, w: 288, h: 144 },
 ] };
 
+/** Amount: how much to buy or sell. The value BIG, what it means under it, the steps the ring moves through. */
+export const L_AMOUNT: Layout = { name: 'amount', boxes: [
+  { id: 2, name: 'label', x: M, y: 8, w: 544, h: 32, brightness: 3 },
+  { id: 3, name: 'sub', x: M, y: 136, w: 544, h: 34, brightness: 3 },
+  { id: 4, name: 'steps', x: M, y: 186, w: 544, h: 34, brightness: 2 },
+  { id: 5, name: 'foot', x: M, y: 248, w: 544, h: 34, brightness: 2 },
+], images: [
+  { id: 6, name: 'hero', x: M, y: 42, w: 288, h: 88 },
+] };
+
 /** Order confirmation: what you do in words, the amount BIG, details, countdown. */
 export const L_CONFIRM: Layout = { name: 'confirm', boxes: [
   { id: 2, name: 'frame', x: M, y: 8, w: 544, h: 196, border: true },
