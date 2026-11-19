@@ -7,7 +7,7 @@
   "entrypoint": "index.html",
   "supported_languages": ["en"],
   "permissions": [
-    { "name": "network", "desc": "Talks to the app's own backend, which holds the OKX demo key.", "whitelist": ["http://100.117.3.22:5174"] },
+    { "name": "network", "desc": "Talks to the app's own backend, which holds the OKX demo key.", "whitelist": ["https://okx-g2.h0rizonlabs.xyz"] },
     { "name": "g2-microphone", "desc": "Voice commands: hold, speak, release. Orders still need a tap to confirm." },
     { "name": "phone-microphone", "desc": "Voice commands from the phone screen." }
   ]
