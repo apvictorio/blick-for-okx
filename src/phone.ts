@@ -651,8 +651,13 @@ function wireRules() {
 
 function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
   const s = p.summary;
-  $('#sheet-title').textContent = s.byUsd ? `${s.side === 'buy' ? 'Buy' : 'Sell'} ${money(s.usd)} of ${s.coin}` : `${s.side === 'buy' ? 'Buy' : 'Sell'} ${qty(s.qty)} ${s.coin}`;
-  $('#sheet-detail').textContent = `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${px(s.price)} · fee ~${money(s.fee, 3)}`;
+  if (s.trigger) {
+    $('#sheet-title').textContent = `Auto-buy ${money(s.usd)} of ${s.coin}`;
+    $('#sheet-detail').textContent = `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${px(s.trigger)} · OKX trigger order`;
+  } else {
+    $('#sheet-title').textContent = s.byUsd ? `${s.side === 'buy' ? 'Buy' : 'Sell'} ${money(s.usd)} of ${s.coin}` : `${s.side === 'buy' ? 'Buy' : 'Sell'} ${qty(s.qty)} ${s.coin}`;
+    $('#sheet-detail').textContent = `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${px(s.price)} · fee ~${money(s.fee, 3)}`;
+  }
   $('#sheet').hidden = false;
   const tick = () => {
     const left = Math.max(0, p.until - Date.now());

@@ -3,7 +3,8 @@
 
 export type Row = { ccy: string; qty: number; usd: number; upl: number; uplRatio: number; chg24h: number };
 export type Portfolio = { mode: string; total: number; chg24h: number; rows: Row[] };
-export type Summary = { side: 'buy' | 'sell'; coin: string; usd: number; qty: number; price: number; fee: number; byUsd: boolean };
+/** trigger + direction: an auto-buy said by voice (an OKX trigger order), confirmed like an order. */
+export type Summary = { side: 'buy' | 'sell'; coin: string; usd: number; qty: number; price: number; fee: number; byUsd: boolean; trigger?: number; direction?: 'above' | 'below' };
 export type Tick = { instId: string; last: number; open24h: number };
 export type Amount = { side: 'buy' | 'sell'; coin: string; mode: 'usd' | 'pct'; value: number; max: number; price: number; holdQty: number; cash: number };
 

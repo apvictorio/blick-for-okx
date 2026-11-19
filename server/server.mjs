@@ -12,7 +12,8 @@ import { Alerts } from './alerts.mjs';
 import { MAX_ORDER_USD } from './orders.mjs';
 import { Catalog, CATEGORIES } from './catalog.mjs';
 import { Triggers } from './triggers.mjs';
-import { parseIntent } from './intent.mjs';
+import { parseIntent, buildCoinIndex, askLine, helpLines } from './intent.mjs';
+import { fmtUsd } from './orders.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
 import { analyze, ADVICE } from './analysis.mjs';
 import * as stt from './stt.mjs';
@@ -108,27 +109,102 @@ async function refreshWatch() {
   return coins;
 }
 
-async function command(text) {
-  const intent = parseIntent(text);
+// ---------- voice and typed commands: the grammar (./grammar) turns words into an intent, this runs it
+
+const UI_LANG = 'en'; // interface language (the setting comes with the Settings tab)
+let coinIndex = { at: 0, index: null };
+/** Every coin OKX trades + names from the catalog (Top 100), rebuilt every 5 min. */
+async function coinsForSpeech() {
+  if (coinIndex.index && Date.now() - coinIndex.at < 300_000) return coinIndex.index;
+  const tickers = (await allCoins().catch(() => [])).map((c) => c.coin);
+  coinIndex = { at: Date.now(), index: buildCoinIndex({ tickers, catalog: [...catalog.top.bySymbol] }) };
+  return coinIndex.index;
+}
+
+/** "bitcoin at 70" said meaning 70 thousand: a level 100x+ below the price that fits once x1000 is taken as thousands. */
+function fixScale(price, last) {
+  if (!(last > 0) || price >= last / 100) return price;
+  const k = price * 1000;
+  return k >= last * 0.2 && k <= last * 5 ? k : price;
+}
+
+const lastOf = async (coin) => (await market.ticker(`${coin}-USDT`)).last;
+
+async function command(text, ctx = {}) {
+  const intent = parseIntent(text, { coins: await coinsForSpeech(), coin: ctx.coin ? String(ctx.coin).toUpperCase() : undefined });
   log('command', JSON.stringify(text), '->', JSON.stringify(intent));
+  const coin = intent.coin;
   switch (intent.action) {
-    case 'buy': case 'sell': return { kind: 'preview', intent, ...(await orders.preview(intent)) };
+    case 'buy': case 'sell': {
+      if (coin) await mustBeTraded(coin);
+      // "compra 0,1 bitcoin": buying is in dollars on OKX, so the amount of coin becomes dollars at the ask
+      const i = intent.action === 'buy' && intent.qty ? { ...intent, usd: Math.round(intent.qty * (await market.ticker(`${coin}-USDT`)).ask * 100) / 100, qty: undefined } : intent;
+      return { kind: 'preview', intent: i, ...(await orders.preview(i)) };
+    }
+    case 'autobuy': {
+      await mustBeTraded(coin);
+      const last = await lastOf(coin);
+      const price = fixScale(intent.price, last);
+      const usd = intent.usd ?? Math.round(intent.qty * price * 100) / 100;
+      const spec = await triggers.validate({ coin, usd, price });
+      const summary = { side: 'buy', coin, usd: spec.usd, qty: spec.usd / price, price, fee: 0, byUsd: true, trigger: price, direction: price < last ? 'below' : 'above' };
+      return { kind: 'preview', intent, ...orders.previewAction(summary, async () => ({ autobuy: true, ...(await triggers.create(spec)), coin, usd: spec.usd, price })) };
+    }
     case 'alert': {
-      const r = alerts.add({ kind: 'price', coin: intent.coin, direction: intent.direction, price: intent.price, repeat: false });
+      await mustBeTraded(coin);
+      const last = await lastOf(coin);
+      const price = fixScale(intent.price, last);
+      const direction = intent.direction ?? (price >= last ? 'above' : 'below');
+      const r = alerts.add({ kind: 'price', coin, direction, price, repeat: false });
       await refreshWatch();
       send('alerts', null);
-      return { kind: 'info', lines: [`Alert set: ${intent.coin} ${intent.direction} ${intent.price}`], id: r.id };
+      return { kind: 'info', lines: [`Alert: ${coin} ${direction === 'above' ? 'rises to' : 'falls to'} ${fmtUsd(price, price < 1 ? 6 : 2)}`], id: r.id };
+    }
+    case 'move': {
+      await mustBeTraded(coin);
+      const r = alerts.add({ kind: 'move', coin, direction: intent.direction, pct: intent.pct, window: intent.window });
+      await refreshWatch();
+      send('alerts', null);
+      const how = { up: 'rises', down: 'falls', any: 'moves' }[intent.direction];
+      return { kind: 'info', lines: [`Alert: ${coin} ${how} ${+(intent.pct * 100).toFixed(2)}% in ${intent.window}`], id: r.id };
+    }
+    case 'alerts': {
+      const rows = alerts.list().filter((r) => r.kind !== 'buy' && (!coin || r.coin === coin));
+      return { kind: 'list', title: coin ? `${coin} alerts` : 'Your alerts', lines: rows.map(ruleLine) };
+    }
+    case 'unalert': {
+      const rows = alerts.list().filter((r) => r.kind !== 'buy' && (intent.all && !coin ? true : r.coin === coin));
+      for (const r of rows) alerts.remove(r.id);
+      await refreshWatch();
+      send('alerts', null);
+      return { kind: 'info', lines: [rows.length ? `Deleted ${rows.length} alert${rows.length > 1 ? 's' : ''}${coin ? ` on ${coin}` : ''}` : 'No alerts to delete'] };
+    }
+    case 'watch': {
+      await mustBeTraded(coin);
+      watchlist = intent.on ? [...new Set([...watchlist, coin])] : watchlist.filter((c) => c !== coin);
+      saveWatchlist();
+      send('watchlist', watchlist);
+      return { kind: 'info', lines: [intent.on ? `${coin} added to your watchlist` : `${coin} removed from your watchlist`], coin };
     }
     case 'price': {
-      const t = await market.ticker(`${intent.coin}-USDT`);
-      return { kind: 'price', coin: intent.coin, last: t.last, chg24h: t.open24h ? t.last / t.open24h - 1 : 0 };
+      const t = await market.ticker(`${coin}-USDT`);
+      return { kind: 'price', coin, last: t.last, chg24h: t.open24h ? t.last / t.open24h - 1 : 0 };
     }
     case 'portfolio': return { kind: 'portfolio', ...(await account.portfolio()) };
+    case 'help': return { kind: 'list', ...helpLines(intent.lang, UI_LANG) };
     // navigation and chart reading: the app moves; the server only checks the coin exists
-    case 'show': case 'analysis': case 'timeframe': case 'back': return { kind: intent.action, ...intent };
-    default: return { kind: 'ask', lines: [intent.ask ?? "Didn't get that. Try: buy 50 dollars of bitcoin"] };
+    case 'show': case 'analysis': if (coin) await mustBeTraded(coin); return { kind: intent.action, ...intent };
+    case 'timeframe': case 'back': case 'view': return { kind: intent.action, ...intent };
+    default: return { kind: 'ask', lines: [askLine(intent, UI_LANG)] };
   }
 }
+
+const ruleLine = (r) => {
+  const p = (n) => fmtUsd(n, n < 1 ? 6 : 2);
+  const off = r.active === false ? '  (off)' : '';
+  if (r.kind === 'price') return `${r.coin} ${r.direction === 'above' ? 'rises to' : 'falls to'} ${p(r.price)}${off}`;
+  return `${r.coin} ${{ up: 'rises', down: 'falls', any: 'moves' }[r.direction]} ${+(r.pct * 100).toFixed(2)}% in ${r.window}${off}`;
+};
 
 // ---------- watchlist (the coins you follow) and the full list of coins on OKX
 const WATCH_FILE = process.env.WATCHLIST_FILE || path.join(DATA_DIR, 'watchlist.json');
@@ -173,7 +249,7 @@ const routes = {
   },
   'GET /api/status': async () => ({ mode: account.mode, alerts: alerts.list().length }),
   'GET /api/portfolio': () => account.portfolio(),
-  'POST /api/command': (b) => command(String(b.text ?? '')),
+  'POST /api/command': (b) => command(String(b.text ?? ''), { coin: b.coin }),
   'POST /api/order/confirm': (b) => orders.confirm(String(b.id)),
   'POST /api/order/cancel': (b) => ({ cancelled: orders.cancel(String(b.id)) }),
   'GET /api/alerts': async () => alerts.list(),
@@ -272,9 +348,10 @@ const server = http.createServer(async (req, res) => {
       const pcm = Buffer.concat(parts);
       if (pcm.length < 16000) throw new Error('too short');
       const t0 = Date.now();
-      const text = await stt.transcribe(pcm);
-      log('voice', `${(pcm.length / 32000).toFixed(1)}s audio, ${Date.now() - t0} ms ->`, JSON.stringify(text));
-      const result = text ? await command(text).catch((e) => ({ kind: 'error', error: e.okxMsg ?? e.message })) : { kind: 'ask', lines: ["Didn't hear anything"] };
+      const { text, level } = await stt.transcribe(pcm);
+      log('voice', `${(pcm.length / 32000).toFixed(1)}s audio, ${Date.now() - t0} ms, level ${JSON.stringify(level)} ->`, JSON.stringify(text));
+      const coinOnScreen = new URL(req.url, 'http://x').searchParams.get('coin') ?? undefined;
+      const result = text ? await command(text, { coin: coinOnScreen }).catch((e) => ({ kind: 'error', error: e.okxMsg ?? e.message })) : { kind: 'ask', lines: ["Didn't hear anything"] };
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ text, result }));
     } catch (e) {
       log('voice error', e.message);

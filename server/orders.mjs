@@ -64,13 +64,23 @@ export class Orders {
     return { id, summary, body, expiresInMs: PREVIEW_TTL_MS };
   }
 
+  /**
+   * Anything else that moves money and must be seen and tapped first (an auto-buy said by voice): same single-use,
+   * same 15 s window, same confirm call; `run` happens only on confirm.
+   */
+  previewAction(summary, run) {
+    const id = crypto.randomBytes(6).toString('hex');
+    this.pending.set(id, { run, expires: this.now() + PREVIEW_TTL_MS });
+    return { id, summary, expiresInMs: PREVIEW_TTL_MS };
+  }
+
   /** Sends the previewed order. Single use; expired or unknown ids are refused. */
   async confirm(id) {
     const p = this.pending.get(id);
     this.pending.delete(id);
     if (!p) throw new Error('Nothing to confirm');
     if (this.now() > p.expires) throw new Error('Preview expired, say it again');
-    return this.place(p.body);
+    return p.run ? p.run() : this.place(p.body);
   }
 
   cancel(id) { return this.pending.delete(id); }

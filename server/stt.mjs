@@ -1,35 +1,84 @@
 // Speech to text inside the backend: Whisper running in Node through transformers.js (ONNX, CPU).
 // No Python, no GPU, no paid API, audio never leaves the backend. The model downloads once on first use.
 //
+// Whisper gets a vocabulary prompt (coin names + command words, as if said just before): on a synthesized bench of
+// 22 commands in pt it took the right intent from 18 to 21 and wrote "token", "Dogecoin", "Toncoin" right.
+// The price of a prompt: on silence or noise Whisper repeats it. A transcript made only of prompt words is dropped.
+//
 // Input: PCM 16 kHz, 16-bit, mono (what the G2 microphone sends through the Even SDK).
 import os from 'node:os';
 import path from 'node:path';
+import { sttPrompt } from './intent.mjs';
+import { normalize } from './grammar/text.mjs';
 
 export const SAMPLE_RATE = 16000;
 export const MODEL = process.env.STT_MODEL || 'onnx-community/whisper-small';
-/** 'portuguese', 'english'... or empty for automatic detection (less reliable on very short commands). */
+/** 'portuguese', 'english', 'spanish' (or pt/en/es), or empty for automatic detection (less reliable on short commands). */
 export const LANGUAGE = process.env.STT_LANG ?? 'portuguese';
+const CODES = { portuguese: 'pt', english: 'en', spanish: 'es', french: 'fr', german: 'de', italian: 'it' };
+export const LANG_CODE = CODES[LANGUAGE.toLowerCase()] ?? (LANGUAGE.length === 2 ? LANGUAGE.toLowerCase() : '');
+const USE_PROMPT = process.env.STT_PROMPT !== '0';
 
 let loading = null;
 
-async function pipeline() {
+async function load() {
   loading ??= (async () => {
     const t = await import('@huggingface/transformers');
     t.env.cacheDir = process.env.STT_CACHE || path.join(os.homedir(), '.cache', 'okx-g2', 'models');
-    return t.pipeline('automatic-speech-recognition', MODEL, { dtype: process.env.STT_DTYPE || 'q8' });
+    const dtype = process.env.STT_DTYPE || 'q8';
+    const [processor, model] = await Promise.all([
+      t.AutoProcessor.from_pretrained(MODEL),
+      t.WhisperForConditionalGeneration.from_pretrained(MODEL, { dtype }),
+    ]);
+    return { processor, model, tok: processor.tokenizer };
   })();
   return loading;
 }
 
 /** Loads the model ahead of the first command (first load downloads it; later loads take a few seconds). */
-export function warmUp() { return pipeline().then(() => true, (e) => { loading = null; throw e; }); }
+export function warmUp() { return load().then(() => true, (e) => { loading = null; throw e; }); }
 
-/** PCM s16le bytes -> text. */
-export async function transcribe(pcm) {
+/** Decoder start: [<|startofprev|> prompt] <|startoftranscript|> <|lang|> <|transcribe|> <|notimestamps|>. */
+function initTokens(tok, lang, prompt) {
+  const id = (s) => { const v = tok.convert_tokens_to_ids([s])[0]; if (v == null) throw new Error(`Whisper token ${s} missing`); return v; };
+  const start = [id('<|startoftranscript|>'), ...(lang ? [id(`<|${lang}|>`), id('<|transcribe|>'), id('<|notimestamps|>')] : [])];
+  return prompt ? [id('<|startofprev|>'), ...tok.encode(prompt, { add_special_tokens: false }), ...start] : start;
+}
+
+/** Whisper repeating its prompt (what it does on silence or noise): every word of the text is a prompt word. */
+export function isPromptEcho(text, prompt) {
+  const words = normalize(text).split(' ').filter((w) => w.length > 1);
+  if (!words.length) return true;
+  const vocab = new Set(normalize(prompt).split(' '));
+  return words.length >= 2 && words.every((w) => vocab.has(w));
+}
+
+/** Loudness of the recording, logged with every command to tune for the G2 microphone. */
+export function level(samples) {
+  let peak = 0, sum = 0, loud = 0;
+  const frame = 480; // 30 ms
+  for (let i = 0; i < samples.length; i += frame) {
+    let e = 0;
+    for (let k = i; k < Math.min(i + frame, samples.length); k++) { const v = Math.abs(samples[k]); e += v * v; if (v > peak) peak = v; }
+    const rms = Math.sqrt(e / frame);
+    sum += rms; if (rms > 0.02) loud++;
+  }
+  const n = Math.ceil(samples.length / frame);
+  return { peak: +peak.toFixed(3), rms: +(sum / n).toFixed(4), loudMs: loud * 30 };
+}
+
+/** PCM s16le bytes -> { text, level }. */
+export async function transcribe(pcm, { lang = LANG_CODE, prompt = USE_PROMPT ? sttPrompt(lang || 'en') : '' } = {}) {
   const buf = Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm);
   const samples = new Float32Array(Math.floor(buf.length / 2));
   for (let i = 0; i < samples.length; i++) samples[i] = buf.readInt16LE(i * 2) / 32768;
-  const asr = await pipeline();
-  const out = await asr(samples, { ...(LANGUAGE ? { language: LANGUAGE } : {}), task: 'transcribe', chunk_length_s: 30 });
-  return String(out?.text ?? '').trim();
+  const lv = level(samples);
+  const { processor, model, tok } = await load();
+  const init = initTokens(tok, lang, prompt);
+  const { input_features } = await processor(samples);
+  const out = await model.generate({ inputs: input_features, decoder_input_ids: [init], max_new_tokens: 96 });
+  const ids = Array.from(out.tolist()[0], Number).slice(init.length);
+  let text = tok.decode(ids, { skip_special_tokens: true }).trim();
+  if (prompt && isPromptEcho(text, prompt)) text = '';
+  return { text, level: lv };
 }

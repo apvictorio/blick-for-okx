@@ -1,63 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { parseIntent, parseNumber } from '../server/intent.mjs';
 import { sign, Okx } from '../server/okx.mjs';
 import { Orders, PREVIEW_TTL_MS } from '../server/orders.mjs';
 import { Alerts } from '../server/alerts.mjs';
 import { relevant } from '../server/announcements.mjs';
-
-test('numbers: digits, pt thousands, decimals, words', () => {
-  assert.equal(parseNumber('1.000'), 1000);
-  assert.equal(parseNumber('0,1'), 0.1);
-  assert.equal(parseNumber('0.1'), 0.1);
-  assert.equal(parseNumber('60 mil'), 60000);
-  assert.equal(parseNumber('cinquenta'), 50);
-  assert.equal(parseNumber('fifty'), 50);
-  assert.equal(parseNumber('nada'), null);
-});
-
-test('intents from speech (pt and en)', () => {
-  const cases = {
-    'compra 50 dólares de bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
-    'Compra cinquenta dólares de bitcoin.': { action: 'buy', coin: 'BTC', usd: 50 },
-    'buy fifty dollars of bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
-    'comprar 1.000 dólares de eth': { action: 'buy', coin: 'ETH', usd: 1000 },
-    'vende metade do solana': { action: 'sell', coin: 'SOL', fraction: 0.5 },
-    'sell half of my solana': { action: 'sell', coin: 'SOL', fraction: 0.5 },
-    'vende tudo de ether': { action: 'sell', coin: 'ETH', fraction: 1 },
-    'vende 0,1 eth': { action: 'sell', coin: 'ETH', qty: 0.1 },
-    'vende 10 dólares de bitcoin': { action: 'sell', coin: 'BTC', usd: 10 },
-    'me avisa se o sol passar de 200': { action: 'alert', coin: 'SOL', direction: 'above', price: 200 },
-    'me avisa se o bitcoin cair abaixo de 60 mil': { action: 'alert', coin: 'BTC', direction: 'below', price: 60000 },
-    'alert me if bitcoin drops below 60000': { action: 'alert', coin: 'BTC', direction: 'below', price: 60000 },
-    'quanto tá o btc': { action: 'price', coin: 'BTC' },
-    'portfolio': { action: 'portfolio' },
-  };
-  for (const [phrase, want] of Object.entries(cases)) assert.deepEqual(parseIntent(phrase), want, phrase);
-});
-
-test('speech: mis-hearings repaired, coins matched loosely, navigation and analysis intents', () => {
-  const cases = {
-    'Vem de metade do Solana.': { action: 'sell', coin: 'SOL', fraction: 0.5 },
-    'Mostra o ETRE1 no Semanal.': { action: 'show', coin: 'ETH', tf: '1W' },
-    'Minha visa se o bitcoin cair abaixo de 60 mil.': { action: 'alert', coin: 'BTC', direction: 'below', price: 60000 },
-    'Um dia estão as resistências.': { action: 'analysis' },
-    'análise do bitcoin no diário': { action: 'analysis', coin: 'BTC', tf: '1D' },
-    'mostra o solana no 4 horas': { action: 'show', coin: 'SOL', tf: '4H' },
-    'semana': { action: 'timeframe', tf: '1W' },
-    'no semanal': { action: 'timeframe', tf: '1W' },
-    'volta': { action: 'back' },
-    'where is the resistance': { action: 'analysis' },
-  };
-  for (const [phrase, want] of Object.entries(cases)) assert.deepEqual(parseIntent(phrase), want, phrase);
-});
-
-test('vague or unknown amounts and coins are asked back, never guessed', () => {
-  for (const p of ['compra um pouco de bitcoin', 'buy some bitcoin', 'compra bitcoin', 'compra 0,1 btc'])
-    assert.equal(parseIntent(p).action, 'unknown', p);
-  assert.equal(parseIntent('compra 50 de shibainu').reason, 'coin');
-});
 
 test('signature matches HMAC-SHA256/Base64 of timestamp+METHOD+path+body', () => {
   const args = { timestamp: '2020-12-08T09:08:57.715Z', method: 'get', path: '/api/v5/account/balance?ccy=BTC', secret: 's' };

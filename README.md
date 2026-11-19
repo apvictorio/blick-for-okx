@@ -11,15 +11,15 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 | On the lens | How |
 |---|---|
 | Portfolio: total, change today, each coin with value and PnL | `GET /api/v5/account/balance` (OKX returns spot PnL: `spotUpl`, `openAvgPx`) + live prices |
-| "Buy 50 dollars of bitcoin" → preview → **tap to confirm** | Local grammar (EN/PT), market order in USD (`tgtCcy=quote_ccy`), `banAmend=true` |
+| "Buy 50 dollars of bitcoin" → preview → **tap to confirm** | Local grammar (EN/PT/ES), market order in USD (`tgtCcy=quote_ccy`), `banAmend=true` |
 | Alerts: price crosses a level (once or every time), or moves x% up/down within 15 min, 1 h or 24 h. Edit, pause, delete on the phone; coin picker = your watchlist, then every OKX coin | Alert engine on the server (`server/alerts.mjs`), fed by the OKX price WebSocket, saved to disk |
-| **Auto-buy**: "buy $100 of BTC when it reaches 60,000", set on the phone with a review step | An **OKX trigger order** (`POST /api/v5/trade/order-algo`, `ordType=trigger`, market, in USDT): it waits on OKX, so it runs with this app and the glasses off, and shows in the OKX app. Trigger orders made in the OKX app show here too; the lens tells you when one filled. Checked first: balance, minimum, $1,000 cap. (Rehearsal mode simulates it locally.) |
+| **Auto-buy**: "buy $100 of BTC when it reaches 60,000", by voice (confirmed on the lens like an order) or on the phone with a review step | An **OKX trigger order** (`POST /api/v5/trade/order-algo`, `ordType=trigger`, market, in USDT): it waits on OKX, so it runs with this app and the glasses off, and shows in the OKX app. Trigger orders made in the OKX app show here too; the lens tells you when one filled. Checked first: balance, minimum, $1,000 cap. (Rehearsal mode simulates it locally.) |
 | **All coins by catalog**: Top 100 by market cap, then Layer 1, Layer 2, Meme, AI, DeFi, RWA, Gaming, DePIN, Privacy, Exchange tokens, then everything | Prices from OKX; market cap and categories from [CoinGecko](https://www.coingecko.com)'s public API (OKX's API has neither), matched by coin, not just ticker; cached on disk |
 | OKX announcements about the coins you hold | `GET /api/v5/support/announcements`, filtered |
-| **Voice**: hold the touchpad (or ring), speak, release | G2 mic (PCM 16 kHz) → backend → Whisper (transformers.js, CPU, no external API) → the same command grammar |
+| **Voice**: hold the touchpad (or ring), speak, release. Orders, auto-buys, alerts ("tell me if bitcoin goes above 70k", "if ETH drops 5% in an hour"), list/delete alerts, watchlist, navigation, "what can I say". No coin said = the coin on screen | G2 mic (PCM 16 kHz) → backend → Whisper (transformers.js, CPU, no external API) with a vocabulary prompt → the same command grammar |
 | **Chart reading**: support/resistance zones, trend line, structure, double top/bottom, range | Plain code over OKX candles (`server/analysis.mjs`), fixed descriptive sentences, never advice |
 
-**No AI on the money path, no agent.** Voice is speech-to-text plus a grammar (`server/intent.mjs`) that also repairs typical mis-hearings ("vem de" → "vende") and matches coin names loosely. The chart reading is deterministic: the same chart gives the same reading, and its sentences only describe (where price reacted, how many times); a test checks none of them reads as advice.
+**No AI on the money path, no agent.** Voice is speech-to-text plus a grammar (`server/grammar/`): one engine and one vocabulary file per language (`lang/pt.mjs`, `en.mjs`, `es.mjs`; a new language is a new file). It reads numbers as people say them ("setenta mil e quinhentos", "70.5k", "zero point five"), knows every coin OKX trades by ticker and by name (Top 100 names from the catalog), repairs typical mis-hearings ("Tolkien" → token, "AKB" → OKB, "árbitro um" → Arbitrum) and never takes a command word for a coin. A level said without a direction ("when bitcoin hits 70k") is read against the current price, and "70" said for bitcoin means 70 thousand. Whisper repeats its vocabulary prompt on silence or noise; that transcript is dropped. `node tools/voice-bench.mjs <folder>` runs recordings through speech-to-text and the grammar (22 synthesized pt commands + silence/noise: 29/29). The chart reading is deterministic: the same chart gives the same reading, and its sentences only describe (where price reacted, how many times); a test checks none of them reads as advice.
 
 Design rules: one thing on screen, a few words. Nothing vague becomes an order ("buy some bitcoin" asks "how much?"). A preview expires in 15 s and can be confirmed once. Voice orders are capped at $1,000.
 
@@ -66,7 +66,7 @@ evenhub-simulator http://127.0.0.1:5174
 ## Tests
 
 ```bash
-npm test          # intent grammar, request signing, order preview/confirm rules, alerts, announcement filter
+npm test          # voice grammar (pt/en/es), request signing, order preview/confirm rules, alerts, announcement filter
 npm run typecheck
 ```
 

@@ -373,8 +373,10 @@ function drawConfirm() {
   const first = !screens.showing('confirm');
   const p = screens.show(L_CONFIRM, {
     frame: '',
-    verb: `${s.side === 'buy' ? 'BUY' : 'SELL'}  ${s.coin}`,
-    detail: `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${price(s.price)}\nFee ~${money(s.fee)}`,
+    verb: s.trigger ? `AUTO-BUY  ${s.coin}` : `${s.side === 'buy' ? 'BUY' : 'SELL'}  ${s.coin}`,
+    detail: s.trigger
+      ? `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${price(s.trigger)}\nan OKX trigger order, it waits on OKX`
+      : `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${price(s.price)}\nFee ~${money(s.fee)}`,
     bar: `${bar(left, pending.preview.expiresInMs)}   ${Math.ceil(left / 1000)}s`,
     foot: 'tap to confirm      double tap to cancel',
   });
@@ -427,7 +429,7 @@ async function info(title: string, lines: string[]) {
 async function command(text: string) {
   log(`> ${text}`);
   try {
-    await handleResult(await api<any>('/api/command', { text }));
+    await handleResult(await api<any>('/api/command', { text, coin: coin?.ccy }));
   } catch (e: any) {
     log('error: ' + e.message);
     await showNote(`Can't do that\n${e.message}`, '', 4500);
@@ -450,7 +452,14 @@ async function handleResult(r: any, heard?: string) {
       await drawConfirm();
     } else if (r.kind === 'portfolio') { portfolio = r; await home(); }
     else if (r.kind === 'price') await showNote(`${r.coin}  ${price(r.last)}\n${move(r.chg24h)}  24h`);
-    else if (r.kind === 'info') await showNote(`● ${r.lines[0]}`, 'shows here and on your phone', 3500);
+    else if (r.kind === 'info') await showNote(r.lines[0], 'shows here and on your phone', 3500, undefined, 'done');
+    else if (r.kind === 'list') await info(r.title, r.lines);
+    else if (r.kind === 'view') {
+      note = null;
+      if (r.view === 'watchlist') await openMarket();
+      else if (r.view === 'market') await openCats();
+      else await home();
+    }
     else if (r.kind === 'show') {
       if (r.tf) tf = r.tf;
       note = null;
@@ -516,7 +525,7 @@ async function stopListening() {
   const pcm = new Uint8Array(r.size);
   let off = 0; for (const p of r.parts) { pcm.set(p, off); off += p.length; }
   await showNote('Got it...', '', 0, undefined, 'thinking');
-  const res = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm })
+  const res = await fetch(`/api/voice${coin ? `?coin=${coin.ccy}` : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm })
     .then((x) => x.json()).catch((e) => ({ error: String(e) }));
   if (res.error) return showNote(`Couldn't understand\n${res.error}`, '', 3500, undefined, 'oops');
   log(`heard: "${res.text}"`);
@@ -531,7 +540,8 @@ async function confirm() {
   bus.emit('preview', null);
   await showNote('Sending to OKX...', '', 0, undefined, 'sending');
   try {
-    const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number }>('/api/order/confirm', { id });
+    const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number; autobuy?: boolean; price?: number }>('/api/order/confirm', { id });
+    if (r.autobuy) { note = null; bus.emit('rules', null); return void showNote(`Auto-buy set\n${money(r.usd ?? 0)} of ${s.coin} at ${price(r.price ?? 0)}`, 'see it in the Auto-buy tab', 3500, undefined, 'done'); }
     log('filled: ' + (r.filled ?? 'sent'));
     await loadPortfolio();
     if (coin) coin.from = rowOf(coin.ccy) ? 'ASSETS' : coin.from; // a coin you just bought now lives in your assets
