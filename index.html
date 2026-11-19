@@ -43,6 +43,12 @@
     .auth-msg { min-height: 20px; margin: 4px 0 0; color: var(--pink); font-size: 14px; }
     .auth-go { height: 48px; width: 100%; margin-top: 4px; }
     .auth-go:disabled { opacity: .5; cursor: default; }
+    .auth-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: 10px; }
+    .auth-link { border: 0; background: none; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; padding: 8px 2px; cursor: pointer; font-size: 14px; }
+    .auth-note { font-size: 12px; margin-top: -2px; }
+    .auth-card input.auth-code { font-size: 24px; letter-spacing: .4em; font-variant-numeric: tabular-nums; }
+    .acct-form { margin-top: 10px; }
+    .acct-form .auth-msg { min-height: 0; }
 
     /* shell: sidebar on desktop, bottom tabs on phone */
     .app { display: flex; min-height: 100vh; }
@@ -462,7 +468,8 @@
           </div>
           <div class="card">
             <p class="label">Account</p>
-            <button class="btn" id="sign-out" type="button">Sign out</button>
+            <div id="acct"></div>
+            <button class="btn" id="sign-out" type="button" style="margin-top:14px">Sign out</button>
           </div>
           <h2 class="sub">Glasses</h2>
           <div class="lens-wrap" id="lens-wrap"><div id="lens" data-no-i18n></div></div>

@@ -273,10 +273,11 @@ test('password: create once, sign in, wrong tries lock, sessions expire and end'
   const a = new Auth({ dir, now: () => t });
   assert.equal(a.hasPassword, false);
   await assert.rejects(a.login('whatever1'), /Create a password first/);
-  await assert.rejects(a.setup('short'), /At least 8/);
-  const s1 = await a.setup('correct horse');
+  await assert.rejects(a.setup('short', 'me@example.com'), /At least 8/);
+  await assert.rejects(a.setup('correct horse', 'not-an-email'), /valid email/);
+  const s1 = await a.setup('correct horse', 'me@example.com');
   assert.ok(a.valid(s1));
-  await assert.rejects(a.setup('another one'), /already exists/);           // only the first open may create it
+  await assert.rejects(a.setup('another one', 'x@example.com'), /already exists/);           // only the first open may create it
   assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes('correct horse'));
   assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes(s1)); // only the session's hash on disk
   // survives a restart
@@ -295,4 +296,56 @@ test('password: create once, sign in, wrong tries lock, sessions expire and end'
   assert.equal(tokenOf({ headers: { cookie: `a=1; ${COOKIE}=${s1}; b=2` } }), s1);
   assert.match(cookie(s1), /HttpOnly; SameSite=Strict/);
   fs.rmSync(dir, { recursive: true });
+});
+
+test('forgot password: code by email, limits, new password ends every session; email change needs the password', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-auth-'));
+  let t = 5_000_000;
+  const a = new Auth({ dir, now: () => t });
+  const s1 = await a.setup('first password', 'Lucas.Test@Example.com');
+  assert.equal(a.maskedEmail, 'lu********@example.com');
+  const { code, email } = a.startReset();
+  assert.match(code, /^\d{6}$/); assert.equal(email, 'lucas.test@example.com');
+  assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes(`"${code}"`)); // only its hash
+  assert.throws(() => a.startReset(), (e) => e.status === 429);              // one per minute
+  const wrong = code === '000000' ? '111111' : '000000';
+  await assert.rejects(a.finishReset(wrong, 'new password 1'), (e) => e.status === 401 && e.triesLeft === 4);
+  await assert.rejects(a.finishReset(code, 'short'), /At least 8/);
+  const s2 = await a.finishReset(code, 'new password 1');
+  assert.ok(a.valid(s2) && !a.valid(s1));                                     // the old session is out
+  await assert.rejects(a.finishReset(code, 'again password'), (e) => e.status === 410); // spent
+  await assert.rejects(a.login('first password'), /Wrong password/);
+  assert.ok(a.valid(await a.login('new password 1')));
+  // 5 wrong codes kill the code; expiry after 15 min
+  t += 61_000; let c = a.startReset().code;
+  for (let i = 0; i < 4; i++) await assert.rejects(a.finishReset(c === '000000' ? '111111' : '000000', 'whatever 123'), (e) => e.status === 401);
+  await assert.rejects(a.finishReset(c === '000000' ? '111111' : '000000', 'whatever 123'), (e) => e.status === 410);
+  await assert.rejects(a.finishReset(c, 'whatever 123'), (e) => e.status === 410);
+  t += 61_000; c = a.startReset().code; t += 15 * 60_000 + 1;
+  await assert.rejects(a.finishReset(c, 'whatever 123'), /expired/);
+  // at most 5 codes an hour
+  for (let i = 0; i < 2; i++) { t += 61_000; a.startReset(); }
+  t += 61_000; assert.throws(() => a.startReset(), /Too many codes/);
+  // changing the email: needs a session and the password
+  await assert.rejects(a.setEmail('nope', 'new password 1', 'b@example.com'), (e) => e.status === 401);
+  await assert.rejects(a.setEmail(s2, 'wrong pass 1', 'b@example.com'), /Wrong password/);
+  assert.equal(await a.setEmail(s2, 'new password 1', 'bob@example.com'), 'bo*@example.com');
+  fs.rmSync(dir, { recursive: true });
+});
+
+import { Mail } from '../server/mail.mjs';
+test('mail: Resend call with the code in the subject; no key = written to the log, not sent', async () => {
+  const calls = [];
+  const m = new Mail({ key: 're_x', from: 'OKX on G2 <no-reply@example.com>', log: () => {}, fetchFn: async (url, o) => { calls.push({ url, o }); return { ok: true, json: async () => ({}) }; } });
+  await m.code('me@example.com', '123456', 'pt');
+  assert.equal(calls[0].url, 'https://api.resend.com/emails');
+  assert.equal(calls[0].o.headers.Authorization, 'Bearer re_x');
+  const body = JSON.parse(calls[0].o.body);
+  assert.deepEqual(body.to, ['me@example.com']); assert.match(body.subject, /^123456 é seu código/); assert.match(body.text, /15 minutos/);
+  const logged = [];
+  const dev = new Mail({ key: '', from: '', log: (s) => logged.push(s), fetchFn: async () => { throw new Error('must not send'); } });
+  await dev.code('me@example.com', '654321', 'en');
+  assert.match(logged[0], /not configured[\s\S]*654321/);
+  const bad = new Mail({ key: 'k', from: 'f', log: () => {}, fetchFn: async () => ({ ok: false, status: 403, json: async () => ({ message: 'domain' }) }) });
+  await assert.rejects(bad.code('a@b.co', '1', 'en'), /Couldn't send/);
 });
