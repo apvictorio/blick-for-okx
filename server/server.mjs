@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Okx, OkxError } from './okx.mjs';
+import { Okx } from './okx.mjs';
 import { Market } from './market.mjs';
 import { Catalog, CATEGORIES } from './catalog.mjs';
 import { buildCoinIndex } from './intent.mjs';
@@ -22,6 +22,7 @@ import { Accounts, AuthError, bearer } from './auth.mjs';
 import { Mail } from './mail.mjs';
 import { Vault } from './vault.mjs';
 import { createSpace } from './space.mjs';
+import { checkKey, keyField } from './okxkey.mjs';
 
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env: development defaults */ }
 
@@ -93,29 +94,6 @@ async function restartSpace(uid, reason) {
   await spaceOf(uid);
   rewatch();
 }
-
-// ---------- connecting an OKX key: demo only, never one that can withdraw
-async function checkKey(creds) {
-  const o = new Okx(creds);
-  await o.syncClock();
-  let c;
-  try { [c] = await o.get('/api/v5/account/config'); }
-  catch (e) {
-    if (!(e instanceof OkxError)) throw new Error("Couldn't reach OKX. Try again");
-    if (e.code === '50101') throw new Error('This is a live-trading key. Create a demo trading key on OKX (Demo trading > profile > Demo Trading API)');
-    if (['50100', '50104', '50105', '50111', '50113', '50114'].includes(e.code)) throw new Error('OKX refused this key. Check the API key, the secret key and the passphrase');
-    throw new Error(`OKX refused this key: ${e.okxMsg}`);
-  }
-  const perm = String(c.perm ?? '');
-  if (perm.includes('withdraw')) throw new Error('This key can withdraw money. Create one with Read and Trade only');
-  if (!perm.includes('trade')) throw new Error('This key can only read. Turn on Trade so the app can place orders');
-  return { okxUid: c.uid, perm };
-}
-const keyField = (v, name) => {
-  const s = String(v ?? '').trim();
-  if (!s || s.length > 64 || /\s/.test(s)) throw new Error(`Paste the ${name}`);
-  return s;
-};
 
 // ---------- the live link: a ticket (one use, one minute) so the token never sits in a URL
 const tickets = new Map(); // ticket -> { uid, exp }

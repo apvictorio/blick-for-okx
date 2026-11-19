@@ -48,6 +48,12 @@
     .auth-note { font-size: 12px; margin-top: -2px; }
     .auth-card input.auth-code { font-size: 24px; letter-spacing: .4em; font-variant-numeric: tabular-nums; }
     .acct-form { margin-top: 10px; }
+    .sample { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--lime); border-radius: var(--r2); background: rgba(188,255,47,.08); }
+    .sample-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .sample-txt strong { color: var(--lime); font-size: 16px; }
+    .sample-txt span { color: var(--ink2); font-size: 14px; }
+    .sample .btn { flex: none; }
+    @media (max-width: 560px) { .sample { flex-direction: column; align-items: stretch; margin-top: 52px; } } /* under the floating gear */
     .acct-okx { margin: 14px 0 6px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
     .acct-status { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-weight: 600; }
     .acct-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut2); flex: none; }
@@ -310,6 +316,14 @@
     </aside>
 
     <main>
+      <!-- sample portfolio (no OKX key): said loud, on every tab, with the way out -->
+      <div id="sample-banner" class="sample" role="status" hidden>
+        <div class="sample-txt">
+          <strong>This is a sample portfolio</strong>
+          <span>Connect your OKX demo account to see your own and to buy, sell and trade. Until then you can look at prices, charts and alerts.</span>
+        </div>
+        <button class="btn buy" id="sample-connect" type="button">Connect OKX</button>
+      </div>
       <!-- Portfolio -->
       <section data-view="portfolio">
         <div class="ph"><h1>Portfolio</h1><span id="mode" class="pill">…</span></div>

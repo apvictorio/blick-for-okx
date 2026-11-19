@@ -44,6 +44,10 @@ const pt: Dict = {
   "The two passwords don't match": 'As duas senhas não são iguais', 'Wrong password. {n} tries left': 'Senha errada. Restam {n} tentativas',
   'Wrong password': 'Senha errada', 'Too many tries': 'Muitas tentativas', 'Something went wrong': 'Algo deu errado',
   // ---- accounts (src/auth.ts, server/auth.mjs, server/server.mjs)
+  'This is a sample portfolio': 'Esta é uma carteira de exemplo',
+  'Connect your OKX demo account to see your own and to buy, sell and trade. Until then you can look at prices, charts and alerts.': 'Conecte sua conta demo da OKX para ver a sua e para comprar, vender e trocar. Até lá, dá para ver preços, gráficos e alertas.',
+  'Sample portfolio\nConnect your OKX account on the phone to trade': 'Carteira de exemplo\nConecte sua conta OKX no celular para operar',
+  'Connect your OKX account to trade. What you see is a sample (Settings > Account)': 'Conecte sua conta OKX para operar. O que você vê é um exemplo (Configurações > Conta)',
   'Sign in on the phone': 'Entre pelo celular', 'Your OKX on G2 account.': 'Sua conta do OKX on G2.', Email: 'E-mail',
   'Create an account': 'Criar conta', 'Wrong email or password. {n} tries left': 'E-mail ou senha errados. Restam {n} tentativas',
   'Wrong email or password': 'E-mail ou senha errados', 'Create your account': 'Crie sua conta',
@@ -342,6 +346,10 @@ const es: Dict = {
   "The two passwords don't match": 'Las dos contraseñas no coinciden', 'Wrong password. {n} tries left': 'Contraseña incorrecta. Quedan {n} intentos',
   'Wrong password': 'Contraseña incorrecta', 'Too many tries': 'Demasiados intentos', 'Something went wrong': 'Algo salió mal',
   // ---- accounts (src/auth.ts, server/auth.mjs, server/server.mjs)
+  'This is a sample portfolio': 'Esta es una cartera de ejemplo',
+  'Connect your OKX demo account to see your own and to buy, sell and trade. Until then you can look at prices, charts and alerts.': 'Conecta tu cuenta demo de OKX para ver la tuya y para comprar, vender e intercambiar. Hasta entonces puedes ver precios, gráficos y alertas.',
+  'Sample portfolio\nConnect your OKX account on the phone to trade': 'Cartera de ejemplo\nConecta tu cuenta OKX en el teléfono para operar',
+  'Connect your OKX account to trade. What you see is a sample (Settings > Account)': 'Conecta tu cuenta OKX para operar. Lo que ves es un ejemplo (Ajustes > Cuenta)',
   'Sign in on the phone': 'Entra desde el teléfono', 'Your OKX on G2 account.': 'Tu cuenta de OKX on G2.', Email: 'Correo',
   'Create an account': 'Crear cuenta', 'Wrong email or password. {n} tries left': 'Correo o contraseña incorrectos. Quedan {n} intentos',
   'Wrong email or password': 'Correo o contraseña incorrectos', 'Create your account': 'Crea tu cuenta',

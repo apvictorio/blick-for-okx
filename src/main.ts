@@ -599,6 +599,7 @@ function autoItem(i: any): Promise<void> {
 }
 
 function autoAmount(c: string): Promise<void> {
+  if (isSample()) return noteThen(SAMPLE_NOTE, () => autoMenu(), 'oops', 4000);
   const cash = portfolio?.rows.find((r) => r.ccy === 'USDT')?.qty ?? 0;
   const steps = [10, 25, 50, 100, 250, 500, 1000].filter((v) => v <= cash);
   if (!steps.length) return noteThen('No USDT to buy with\nadd USDT to your OKX account first', () => autoMenu(), 'oops');
@@ -674,6 +675,7 @@ async function helpScreen(): Promise<void> {
 
 let tradeFrom = '', tradeBack: () => unknown = () => mainMenu();
 function tradeTo(from: string, back: () => unknown = screen === 'ACTIONS' ? () => actions() : tradeBack): Promise<void> {
+  if (isSample()) return noteThen(SAMPLE_NOTE, back, 'oops', 4000);
   tradeFrom = from; tradeBack = back;
   return chooseCoin(`TRADE ${from} FOR`, (to) => tradeAmount(from, to), back, { exclude: [from], first: ['USDT'], memo: `tradeto:${from}` });
 }
@@ -697,8 +699,13 @@ const BUY_STEPS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
 const PCT_STEPS = [10, 25, 50, 75, 100];
 let amount: Amount | null = null;
 
-function openAmount(side: 'buy' | 'sell') {
+/** Sample portfolio (no OKX key): looking works, buying, selling and trading don't. Says so instead of a flow that can't end. */
+const SAMPLE_NOTE = 'Sample portfolio\nConnect your OKX account on the phone to trade';
+const isSample = () => portfolio?.mode === 'rehearsal';
+
+function openAmount(side: 'buy' | 'sell'): Promise<void> | void {
   if (!coin) return;
+  if (isSample()) { const back: () => unknown = screen === 'ACTIONS' ? () => actions() : () => drawCoin(); return noteThen(SAMPLE_NOTE, back, 'oops', 4000); }
   const ccy = coin.ccy;
   const p = last(ccy) ?? 0;
   const cash = portfolio?.rows.find((r) => r.ccy === 'USDT')?.qty ?? 0;
@@ -1253,6 +1260,7 @@ async function start() {
   await loadPortfolio();
   void api<MarketCoin[]>('/api/watchlist').then((m) => { market = m; watch = m.map((x) => x.coin); bus.emit('watchlist', watch); }).catch(() => {});
   if (!portfolio) return showNote("Can't reach the server", 'Check that the backend is running', 0, undefined, 'oops');
+  if (isSample()) return noteThen(SAMPLE_NOTE, () => home(), undefined, 5000); // said once on opening, then Home
   await home();
 }
 

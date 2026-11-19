@@ -102,6 +102,10 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     return out;
   }
   const orders = new Orders({ market, account, place: placeOrder });
+  // Without an OKX key the portfolio is a sample to look at: prices, charts, alerts and the watchlist work, nothing
+  // that buys, sells or trades does (the app says why and where to connect).
+  const SAMPLE_ONLY = 'Connect your OKX account to trade. What you see is a sample (Settings > Account)';
+  const needsOkx = () => { if (account.mode === 'rehearsal') throw Object.assign(new Error(SAMPLE_ONLY), { status: 403 }); };
   const swap = new Swap({ okx, account, market, place: placeOrder, maxUsd: MAX_ORDER_USD, convert: process.env.OKX_CONVERT === '1', log });
   async function swapPreview(spec) {
     const { summary, run } = await swap.preview(spec);
@@ -213,13 +217,15 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     const coin = intent.coin;
     switch (intent.action) {
       case 'buy': case 'sell': {
+        needsOkx();
         if (coin) await mustBeTraded(coin);
         // "compra 0,1 bitcoin": buying is in dollars on OKX, so the amount of coin becomes dollars at the ask
         const i = intent.action === 'buy' && intent.qty ? { ...intent, usd: Math.round(intent.qty * (await market.ticker(`${coin}-USDT`)).ask * 100) / 100, qty: undefined } : intent;
         return { kind: 'preview', intent: i, ...(await orders.preview(i)) };
       }
-      case 'swap': return { intent, ...(await swapPreview(intent)) };
+      case 'swap': needsOkx(); return { intent, ...(await swapPreview(intent)) };
       case 'autobuy': {
+        needsOkx();
         await mustBeTraded(coin);
         const last = await lastOf(coin);
         const price = fixScale(intent.price, last);
@@ -285,11 +291,11 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     // "what can I say": examples in the language spoken to the glasses (English when speech is translated)
     'GET /api/help': async () => helpLines(GRAMMAR_LANGS.includes(voiceLang()) ? voiceLang() : 'en', uiLang()),
     'GET /api/swap/estimate': async (_, q) => swap.estimate({ from: q.get('from'), to: q.get('to'), qty: +q.get('qty') || undefined, fraction: +q.get('fraction') || undefined }),
-    'POST /api/swap/preview': async (b) => swapPreview(b),
+    'POST /api/swap/preview': async (b) => { needsOkx(); return swapPreview(b); },
     'POST /api/settings': async (b) => saveSettings(b),
     'GET /api/portfolio': () => account.portfolio(),
     'POST /api/command': (b) => command(String(b.text ?? ''), { coin: b.coin }),
-    'POST /api/order/confirm': (b) => orders.confirm(String(b.id)),
+    'POST /api/order/confirm': async (b) => { needsOkx(); return orders.confirm(String(b.id)); },
     'POST /api/order/cancel': (b) => ({ cancelled: orders.cancel(String(b.id)) }),
     'GET /api/alerts': async () => alerts.list(),
     'GET /api/market': () => watchlistRows(), // kept for older app builds
@@ -352,6 +358,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     'GET /api/triggers': async () => ({ native: triggers.native, items: await triggers.list() }),
     // auto-buys: a preview first (shown on the lens and the phone), created only on the tap, like an order
     'POST /api/triggers/preview': async (b) => {
+      needsOkx();
       const spec = await triggers.validate(b, b.replace ? String(b.replace) : null);
       const last = await lastOf(spec.coin);
       const summary = { side: 'buy', coin: spec.coin, usd: spec.usd, qty: spec.usd / spec.price, price: spec.price, fee: 0, byUsd: true, trigger: spec.price, direction: spec.price < last ? 'below' : 'above' };

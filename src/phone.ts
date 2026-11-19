@@ -144,6 +144,7 @@ function renderPortfolio() {
     return tr;
   }));
   $('#mode').textContent = portfolio.mode === 'demo' ? 'OKX demo account' : 'Rehearsal · sample portfolio';
+  $('#sample-banner').hidden = portfolio.mode !== 'rehearsal';
   $('#mode').className = `pill ${portfolio.mode}`;
 }
 
@@ -1064,6 +1065,7 @@ function liftFields() {
 
 export function initPhone() {
   $('#sign-out').onclick = () => void signOut();
+  $('#sample-connect').onclick = () => { setTab('settings'); requestAnimationFrame(() => $('#acct').scrollIntoView({ block: 'start' })); };
   void mountAccount($('#acct'));
   liftFields();
   initTrade();
