@@ -5,7 +5,10 @@
 //            one is re-quoted once and refused if the price got worse than 1%.
 //   legs     two market orders through USDT: sell A, buy B with what came in. Two taker fees; if the second leg fails the
 //            money stays in USDT and the error says so.
-// Convert is tried first; a pair or an account without it falls back to legs. Rehearsal mode simulates legs locally.
+// Convert is OFF by default (OKX_CONVERT=1 turns it on): on OKX demo trading (checked 19/11) it quotes but every
+// /convert/trade answers 1107 "Invalid OK-CLIENT-ID", some pairs say 58009 or 50001 on the quote, and its demo quote was
+// ~1.5% under the market. This app only talks to demo, so a Convert preview would end in an error on the tap. When on,
+// it is tried first and a pair without it falls back to legs. Rehearsal mode simulates legs locally.
 import crypto from 'node:crypto';
 
 export const SLIPPAGE_MAX = 0.01;
@@ -19,8 +22,8 @@ const LEG_CASH = 'USDT';
 
 export class Swap {
   /** okx: client; account: holdings()/rehearse()/mode; market: ticker()/rules(); place(body): sends one spot order. */
-  constructor({ okx, account, market, place, maxUsd = 1000, log = () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-    Object.assign(this, { okx, account, market, place, maxUsd, log, now, sleep });
+  constructor({ okx, account, market, place, maxUsd = 1000, convert = false, log = () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+    Object.assign(this, { okx, account, market, place, maxUsd, convert, log, now, sleep });
     this.lastQuote = new Map(); // pair -> time of the last Convert quote (rate limit)
     this.quoting = new Map();   // pair -> the quote in progress (quotes for a pair go one at a time)
   }
@@ -66,7 +69,7 @@ export class Swap {
    */
   async preview(spec) {
     const p = await this.plan(spec);
-    if (this.native) {
+    if (this.native && this.convert) {
       const c = await this.convertQuote(p).catch((e) => { this.log('convert unavailable, using two orders:', e.message); return null; });
       if (c) return { summary: { kind: 'swap', ...p, get: c.get, rate: c.get / p.qty, route: 'convert' }, run: () => this.convertTrade(p, c) };
     }

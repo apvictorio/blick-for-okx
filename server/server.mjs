@@ -111,7 +111,7 @@ async function placeOrder(body) {
   return out;
 }
 const orders = new Orders({ market, account, place: placeOrder });
-const swap = new Swap({ okx, account, market, place: placeOrder, maxUsd: MAX_ORDER_USD, log });
+const swap = new Swap({ okx, account, market, place: placeOrder, maxUsd: MAX_ORDER_USD, convert: process.env.OKX_CONVERT === '1', log });
 /** A trade previewed for the confirm screen (lens and phone): happens only on the tap, like an order. */
 async function swapPreview(spec) {
   const { summary, run } = await swap.preview(spec);

@@ -112,7 +112,11 @@ export class Triggers {
   }
 
   item(o) {
-    const quote = o.tgtCcy === 'quote_ccy';
+    // OKX leaves tgtCcy empty when listing trigger orders. For a market order (ordPx -1) its default applies:
+    // buy = quote (dollars), sell = base (coins). Checked on demo 19/11: sz 20 listed with tgtCcy '' filled US$ 10.00
+    // for sz 10. Reading '' as coins showed our $20 auto-buy as "20 BTC".
+    const market = String(o.ordPx ?? o.orderPx ?? '-1') === '-1';
+    const quote = o.tgtCcy ? o.tgtCcy === 'quote_ccy' : market && o.side === 'buy';
     return {
       id: o.algoId, coin: o.instId.split('-')[0], side: o.side, price: +o.triggerPx,
       usd: quote ? +o.sz : null, qty: quote ? null : +o.sz,

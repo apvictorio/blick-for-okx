@@ -252,3 +252,13 @@ test('auto-buy in rehearsal: the local engine, direction from the current price'
   assert.equal(item.status, 'waiting');
   assert.equal(alerts.list()[0].direction, 'below');
 });
+
+test('trigger list: OKX leaves tgtCcy empty, a market buy is dollars and a market sell is coins', () => {
+  const t = new Triggers({ okx: null, account: { mode: 'demo' }, market: null, alerts: null });
+  const base = { algoId: '1', instId: 'BTC-USDT', triggerPx: '50000', ordPx: '-1', tgtCcy: '', state: 'live', cTime: '1', triggerTime: '0' };
+  const buy = t.item({ ...base, side: 'buy', sz: '20' });
+  assert.equal(buy.usd, 20); assert.equal(buy.qty, null);
+  const sell = t.item({ ...base, side: 'sell', sz: '0.5' });
+  assert.equal(sell.qty, 0.5); assert.equal(sell.usd, null);
+  assert.equal(t.item({ ...base, side: 'buy', sz: '0.5', tgtCcy: 'base_ccy' }).qty, 0.5);
+});
