@@ -495,7 +495,23 @@ async function fillPicker(o: PickOpts, raw: string) {
   $('#picker-list').replaceChildren(...(out.length ? out : [h('p', { class: 'mut', style: 'padding:8px' }, 'No coin matches.')]));
 }
 
+const touch = () => matchMedia('(pointer: coarse)').matches;
+
+/** Space above the on-screen keyboard: the visual viewport when the WebView reports it, else a typical keyboard. */
+function roomAboveKeyboard() {
+  const vv = window.visualViewport;
+  const reported = vv && vv.height < window.innerHeight * 0.85 ? vv.height : 0;
+  return Math.round(reported ? reported - 8 : window.innerHeight * 0.6); // l0ck's phone: keyboard from ~67% down
+}
+
 function initPicker() {
+  const wrap = $('#picker'), q = $('#picker-q') as HTMLInputElement;
+  const lift = () => { if (!touch()) return; wrap.style.setProperty('--kb-room', `${roomAboveKeyboard()}px`); wrap.classList.add('kb'); };
+  // up when the search gets the keyboard; down only when the picker closes (moving it under a finger mid-tap
+  // would land the tap on another coin)
+  q.addEventListener('focus', lift);
+  window.visualViewport?.addEventListener('resize', () => { if (wrap.classList.contains('kb')) lift(); });
+  new MutationObserver(() => { if (wrap.hidden) wrap.classList.remove('kb'); }).observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
   $('#picker-close').addEventListener('click', () => pickDone?.(null));
   $('#picker').addEventListener('pointerdown', (e) => { if (e.target === $('#picker')) pickDone?.(null); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pickDone) pickDone(null); });
@@ -958,7 +974,24 @@ function key(k: string) {
 
 // ---------- init
 
+/** Fields in forms: the keyboard would cover them (the page doesn't shrink), so the page gets room and the field
+ * scrolls to the upper part of the screen. */
+function liftFields() {
+  document.addEventListener('focusin', (e) => {
+    const el = e.target as HTMLElement;
+    if (!touch() || !el.matches('main input, main textarea')) return;
+    document.body.classList.add('typing');
+    setTimeout(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }), 250);
+  });
+  document.addEventListener('focusout', (e) => {
+    if ((e.target as HTMLElement).matches('main input, main textarea')) setTimeout(() => {
+      if (!(document.activeElement as HTMLElement | null)?.matches('main input, main textarea')) document.body.classList.remove('typing');
+    }, 300);
+  });
+}
+
 export function initPhone() {
+  liftFields();
   initTrade();
   initSettings();
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab as Tab)));

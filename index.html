@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>OKX on G2</title>
   <style>
     /* OKX look (dark): black, white, OKX greys, lime for up, pink for down (OKX "modern PnL"), pill buttons.
@@ -224,6 +224,12 @@
     .picker-wrap[hidden] { display: none; }
     .picker { width: min(520px, 100%); max-height: min(78vh, 640px); background: var(--surface); border: 1px solid var(--line); border-radius: 22px 22px 0 0; padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; }
     .inp.search input { padding-right: 14px; }
+    /* typing on a phone: the Even app does not shrink the page for the keyboard, so the sheet moves to the top of the
+       screen and keeps to the space above the keyboard (measured when the WebView tells, ~60% of the screen if not) */
+    .picker-wrap.kb { align-items: flex-start; }
+    .picker-wrap.kb .picker { border-radius: 0 0 22px 22px; max-height: var(--kb-room, 60vh); height: var(--kb-room, 60vh); padding-top: calc(14px + env(safe-area-inset-top)); }
+    body.typing main { padding-bottom: 60vh; } /* room to scroll a field above the keyboard */
+    main input { scroll-margin-top: 96px; } /* the label stays in view above the field */
     .picker-list { overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; }
     .picker-list .sec { font-size: 12px; color: var(--mut); padding: 10px 8px 4px; font-weight: 600; }
     .picker-list button { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
