@@ -4,6 +4,7 @@
 // one session (a bearer token, src/config.ts) serves both.
 import { call, getToken, setToken } from './config';
 import { tr } from './i18n';
+import { MARK_SVG } from './mark';
 
 type Reply = { ok: boolean; error?: string; retryInMs?: number; triesLeft?: number; token?: string; email?: string; mode?: string; connected?: boolean };
 const MIN = 8;
@@ -99,7 +100,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
       const msg = h('p', { class: 'auth-msg', role: 'alert', 'aria-live': 'polite' });
       const go = h('button', { type: 'submit', class: 'btn buy auth-go' }, button) as HTMLButtonElement;
       const form = h('form', { class: 'auth-card', novalidate: '' },
-        h('div', { class: 'brand' }, h('span', { class: 'logo' }, 'G2'), ' OKX on G2'),
+        Object.assign(h('div', { class: 'brand' }), { innerHTML: `${MARK_SVG} OKX on G2` }),
         h('h1', { id: 'auth-title' }, title),
         ...(sub ? [h('p', { class: 'mut' }, sub)] : []),
         ...fields, msg, go,
