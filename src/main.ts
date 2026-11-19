@@ -398,7 +398,7 @@ async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void, 
   animate(mascot);
 }
 
-// ---------- the little bull: animates only while something happens; results play a few frames and stop
+// ---------- the little alien: animates only while something happens; results play a few frames and stop
 
 let anim: { state: MascotState; i: number; timer: ReturnType<typeof setInterval> } | null = null;
 
@@ -462,7 +462,7 @@ async function handleResult(r: any, heard?: string) {
       if (reading) await openReading(reading); else if (coin) await drawCoin(true); else await showNote('Open a coin first', 'say: show bitcoin weekly', 3000);
     } else if (r.kind === 'back') { const b = note?.back; note = null; await b?.(); gesture('double'); }
     else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500, undefined, 'oops');
-    // 'ask' = didn't get it, or needs one more thing (how much?): the bull with a question mark
+    // 'ask' = didn't get it, or needs one more thing (how much?): the alien with a question mark
     else await showNote(heard ? `"${heard}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500, undefined, r.kind === 'ask' ? 'oops' : undefined);
   }
 }

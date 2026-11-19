@@ -309,7 +309,7 @@ export const L_NOTE = (lines: number): Layout => {
 };
 
 /**
- * Waiting and results of voice / orders: the little bull on the left (animated image), what is happening on the right.
+ * Waiting and results of voice / orders: the little alien on the left (animated image), what is happening on the right.
  * One layout for every state, so going listening -> working -> done only changes text and the image, never rebuilds.
  */
 export const L_BUSY: Layout = { name: 'busy', boxes: [

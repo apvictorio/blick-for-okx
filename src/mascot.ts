@@ -1,30 +1,28 @@
-// The little bull: an original pixel-art character that shows on the lens what the app is doing while you wait
-// (listening, working out what you said, sending to OKX, done, didn't get it). Frames are plain data so the test can
-// check them without a canvas; it only animates while something is happening, so it costs no Bluetooth at rest.
+// The little alien: an original 8-bit pixel character (arcade-shooter look, not any game's sprite) that shows on the
+// lens what the app is doing while you wait (listening, working out what you said, sending to OKX, done, didn't get it).
+// Frames are plain data so they can be checked without a canvas; it only animates while something is happening,
+// so it costs no Bluetooth at rest.
 
 export type MascotState = 'listening' | 'thinking' | 'sending' | 'done' | 'oops';
 
-/** Head + horns, 17 x 12 cells. '#' body, 's' snout (grey), 'n' nostril (hole). Eyes and legs vary per frame. */
-const HEAD = [
-  '#...............#',
-  '##.............##',
-  '.###.........###.',
-  '...###########...',
-  '..#############..',
-  '..#############..', // eyes, top row
-  '..#############..', // eyes, bottom row
-  '..#############..',
-  '..###sssssss###..',
-  '..###snsssns###..',
-  '..###sssssss###..',
-  '...###########...',
+/** Dome + body, 15 x 8 cells. '#' body, 'a' antenna tip (blinks). Eyes and the tentacle fringe vary per frame. */
+const BODY = [
+  '.......a.......',
+  '.......#.......',
+  '...#########...',
+  '..###########..',
+  '.#############.', // eyes, top row
+  '.#############.', // eyes, bottom row
+  '###############',
+  '.#############.',
 ];
-export const W = 17;
-export const H = 15; // head (12) + jump room (1) + legs (2)
+/** Tentacle fringe, 2 rows; the two poses swap like an arcade sprite marching. */
+const FRINGE_A = ['.#.#.#...#.#.#.', '#...#.....#...#'];
+const FRINGE_B = ['..#.#.#.#.#.#..', '.#...#...#...#.'];
+export const W = 15;
+export const H = 11; // body (8) + fringe (2) + jump room (1)
 
-const EYES = [5, 11];
-const FEET = [4, 5, 11, 12];
-const STEP = [3, 4, 12, 13];
+const EYES = [4, 9]; // left column of each 2-wide eye
 
 export type Eyes = 'open' | 'blink' | 'happy' | 'down';
 export type Prop =
@@ -35,66 +33,65 @@ export type Prop =
   | { kind: 'spark'; n: number }   // done
   | { kind: 'ask' };               // didn't get it
 
-export type Frame = { look: -1 | 0 | 1; eyes: Eyes; legs: number[]; jump: boolean; prop: Prop };
+export type Frame = { look: -1 | 0 | 1; eyes: Eyes; pose: 0 | 1; jump: boolean; tip: boolean; prop: Prop };
 
-const base: Frame = { look: 0, eyes: 'open', legs: FEET, jump: false, prop: null };
+const base: Frame = { look: 0, eyes: 'open', pose: 0, jump: false, tip: true, prop: null };
 
 /** Frames per state, played in a loop at FRAME_MS. */
 export function frames(s: MascotState): Frame[] {
   switch (s) {
     case 'listening':
-      return [1, 2, 3, 2].map((n) => ({ ...base, prop: { kind: 'waves', n } }));
+      // antenna tip pulses, tentacles march, sound waves come in
+      return [1, 2, 3, 2].map((n, i) => ({ ...base, pose: (i % 2) as 0 | 1, tip: i % 2 === 0, prop: { kind: 'waves', n } }));
     case 'thinking':
-      // looks up to one side, then the other, dots fill in, a blink now and then
       return [
         { ...base, look: 1, prop: { kind: 'dots', n: 1 } },
         { ...base, look: 1, prop: { kind: 'dots', n: 2 } },
-        { ...base, look: 1, prop: { kind: 'dots', n: 3 } },
+        { ...base, look: 1, tip: false, prop: { kind: 'dots', n: 3 } },
         { ...base, look: -1, prop: { kind: 'dots', n: 3 } },
-        { ...base, look: -1, eyes: 'blink', prop: { kind: 'dots', n: 0 } },
+        { ...base, look: -1, eyes: 'blink', tip: false, prop: { kind: 'dots', n: 0 } },
         { ...base, look: 0, prop: { kind: 'dots', n: 0 } },
       ];
     case 'sending':
-      // trots with the coin, which moves out to the right
-      return [0, 1, 2, 3].map((x, i) => ({ ...base, look: 1, legs: i % 2 ? STEP : FEET, jump: i % 2 === 1, prop: { kind: 'coin', x } }));
+      return [0, 1, 2, 3].map((x, i) => ({ ...base, look: 1, pose: (i % 2) as 0 | 1, jump: i % 2 === 1, prop: { kind: 'coin', x } }));
     case 'done':
       return [
-        { ...base, eyes: 'happy', jump: true, legs: STEP, prop: { kind: 'spark', n: 1 } },
+        { ...base, eyes: 'happy', jump: true, pose: 1, prop: { kind: 'spark', n: 1 } },
         { ...base, eyes: 'happy', prop: { kind: 'spark', n: 2 } },
       ];
     case 'oops':
       return [
-        { ...base, eyes: 'down', prop: { kind: 'ask' } },
-        { ...base, eyes: 'down', look: -1, prop: { kind: 'ask' } },
+        { ...base, eyes: 'down', tip: false, prop: { kind: 'ask' } },
+        { ...base, eyes: 'down', tip: false, look: -1, prop: { kind: 'ask' } },
       ];
   }
 }
 
-/** Lit cells of the bull: [col, row, tone]. Tone 2 = body, 1 = snout (grey), 0 = hole (eye, nostril). */
+/** Lit cells: [col, row, tone]. Tone 2 = body, 1 = dim (antenna tip off), 0 = hole (eye). */
 export function cells(f: Frame): [number, number, number][] {
   const out: [number, number, number][] = [];
-  const dy = f.jump ? 0 : 1; // standing, the head sits one cell lower; on a step it rises and the legs stretch
+  const dy = f.jump ? 0 : 1; // standing, the alien sits one cell lower; on a hop it rises
   const holes = new Set<string>();
   for (const e of EYES) {
     const x = e + f.look;
-    if (f.eyes === 'open') { holes.add(`${x},5`); holes.add(`${x},6`); }
-    else if (f.eyes === 'blink' || f.eyes === 'down') holes.add(`${x},6`);
-    else { holes.add(`${x},5`); holes.add(`${x - 1},6`); holes.add(`${x + 1},6`); } // happy: ^ ^
+    if (f.eyes === 'open') for (const y of [4, 5]) { holes.add(`${x},${y}`); holes.add(`${x + 1},${y}`); }
+    else if (f.eyes === 'blink' || f.eyes === 'down') { holes.add(`${x},5`); holes.add(`${x + 1},5`); }
+    else { holes.add(`${x},4`); holes.add(`${x + 1},4`); holes.add(`${x - 1},5`); holes.add(`${x + 2},5`); } // happy: ^ ^
   }
-  HEAD.forEach((line, y) => {
+  const rows = [...BODY, ...(f.pose ? FRINGE_B : FRINGE_A)];
+  rows.forEach((line, y) => {
     [...line].forEach((c, x) => {
       if (c === '.') return;
-      const tone = c === 'n' || holes.has(`${x},${y}`) ? 0 : c === 's' ? 1 : 2;
+      const tone = holes.has(`${x},${y}`) ? 0 : c === 'a' && !f.tip ? 1 : 2;
       out.push([x, y + dy, tone]);
     });
   });
-  for (const x of f.legs) for (const y of f.jump ? [12, 13, 14] : [13, 14]) out.push([x, y, 2]);
   return out;
 }
 
 export const FRAME_MS = 280;      // ~3.5 frames/s: flat images go out in ~100 ms (bench), leaves room for everything else
-export const SCALE = 5;
-export const SIZE = { w: 192, h: 80 }; // bull (85 x 75) + room for the prop on the right
+export const SCALE = 6;
+export const SIZE = { w: 192, h: 80 }; // alien (90 x 66) + room for the prop on the right
 
 const TONES = ['#000', '#7a7a7a', '#e8e8e8'];
 
@@ -106,11 +103,12 @@ export function drawMascot(s: MascotState, i: number): HTMLCanvasElement {
   c.width = SIZE.w; c.height = SIZE.h;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, SIZE.w, SIZE.h);
-  const E = SCALE, x0 = 8, y0 = 3;
+  const E = SCALE, x0 = 4, y0 = 6;
   for (const [x, y, t] of cells(f)) { ctx.fillStyle = TONES[t]; ctx.fillRect(x0 + x * E, y0 + y * E, E, E); }
   // the prop, drawn in the same chunky cells
-  const px = x0 + W * E + 10; // left edge of the prop area (~103)
-  const cell = (cx: number, cy: number, tone = 2) => { ctx.fillStyle = TONES[tone]; ctx.fillRect(px + cx * E, y0 + cy * E, E, E); };
+  const px = x0 + W * E + 8; // left edge of the prop area (~102)
+  const P = 5; // props in 5 px cells, a touch finer than the alien
+  const cell = (cx: number, cy: number, tone = 2) => { ctx.fillStyle = TONES[tone]; ctx.fillRect(px + cx * P, y0 + cy * P, P, P); };
   const p = f.prop;
   if (p?.kind === 'waves') {
     ctx.strokeStyle = TONES[2]; ctx.lineWidth = 4;
