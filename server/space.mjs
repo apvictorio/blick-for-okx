@@ -11,6 +11,7 @@ import { Triggers } from './triggers.mjs';
 import { Swap } from './swap.mjs';
 import { parseIntent, askLine, helpLines, answerOnly } from './intent.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
+import { news, newsFor, sentiment } from './news.mjs';
 import { CURRENCIES } from './fx.mjs';
 import * as stt from './stt.mjs';
 
@@ -368,10 +369,19 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       }) };
     },
     'POST /api/triggers/cancel': (b) => triggers.cancel(String(b.id), String(b.coin ?? '')),
-    'GET /api/news': async () => {
-      const coins = await refreshWatch();
-      return relevant(await fetchAnnouncements(shared.publicOkx, 3), coins).slice(0, 5);
+    // ?scope=mine (default: what you hold + your watchlist) | all. OKX news with a key; public announcements without.
+    'GET /api/news': async (_, q) => {
+      const held = await refreshWatch();
+      const mine = [...new Set([...held, ...watchlist])];
+      if (!okx.hasKey) {
+        const ann = await fetchAnnouncements(shared.publicOkx, 3);
+        return (q.get('scope') === 'all' ? ann.slice(0, 20).map((a) => ({ ...a, coins: [] })) : relevant(ann, mine).slice(0, 10))
+          .map((a) => ({ id: a.url ?? a.title, time: Number(a.pTime) || 0, title: a.title, summary: '', url: a.url ?? '', importance: 'normal',
+            coins: (a.coins ?? []).map((c) => ({ ccy: c, sentiment: 'neutral' })), source: 'okx-announcements' }));
+      }
+      return q.get('scope') === 'all' ? news(okx, { limit: 25 }) : newsFor(okx, mine);
     },
+    'GET /api/sentiment': async (_, q) => (okx.hasKey ? sentiment(okx, q.get('coin')) : null),
   };
 
   /** Raw PCM 16 kHz s16le mono from the glasses (or phone) microphone -> text -> the same command path as typing. */

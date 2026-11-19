@@ -19,7 +19,15 @@ export function relevant(announcements, coins) {
     .filter((a) => a.coins.some((c) => !new RegExp(`on the ${c}|${c} network`, 'i').test(a.title) || a.coins.length > 1));
 }
 
+// public endpoint with a tight rate limit: one fetch every 5 minutes serves every account
+let annCache = { at: 0, pages: 0, rows: null };
 export async function fetchAnnouncements(okx, pages = 2) {
+  if (annCache.rows && annCache.pages >= pages && Date.now() - annCache.at < 300_000) return annCache.rows;
+  const rows = await fetchPages(okx, pages);
+  annCache = { at: Date.now(), pages, rows };
+  return rows;
+}
+async function fetchPages(okx, pages) {
   const out = [];
   for (let page = 1; page <= pages; page++) {
     const [d] = await okx.public('/api/v5/support/announcements', { page });

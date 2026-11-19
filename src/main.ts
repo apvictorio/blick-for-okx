@@ -407,7 +407,7 @@ async function mainMenu(): Promise<void> {
     { name: 'Watchlist', glyph: 'star', badge: watch.length, desc: `${watch.length} coins you follow`, run: () => openMarket() },
     { name: 'Auto-buy', glyph: 'bolt', badge: counts.auto, desc: `${counts.auto} waiting  ·  a buy that waits for a price, on OKX`, run: () => autoMenu() },
     { name: 'Alerts', glyph: 'bell', badge: counts.alerts, desc: `${counts.alerts} on  ·  when a coin crosses a price or moves fast`, run: () => alertsMenu() },
-    { name: 'OKX news', glyph: 'news', desc: 'The latest OKX announcements', run: async () => { await menuItem(2); infoBack = () => mainMenu(); } },
+    { name: 'OKX news', glyph: 'news', desc: 'OKX news on your coins, with OKX sentiment', run: async () => { await menuItem(2); infoBack = () => mainMenu(); } },
     { name: 'Settings', glyph: 'gear', desc: 'Language, currency and voice', run: () => settingsMenu() },
     { name: 'What can I say?', glyph: 'chat', desc: 'What you can ask by voice', run: () => helpScreen() },
   ], () => home(), 'main');
@@ -1028,9 +1028,14 @@ async function menuItem(id: number) {
   const at = screen;
   if (id === 1) { await loadPortfolio(); history.clear(); if (screen !== at) return; return screen === 'COIN' ? drawCoin() : home(); }
   if (id === 2) {
-    const news = await api<{ title: string }[]>('/api/news').catch(() => []);
+    const news = await api<{ title: string; coins?: { ccy: string; sentiment: string }[] }[]>('/api/news').catch(() => []);
     if (screen !== at) return;
-    return info('OKX news on your coins', news.slice(0, 3).map((n) => `· ${n.title.length > 64 ? n.title.slice(0, 63) + '...' : n.title}`));
+    // "BTC ▲ title": the coin it is about and OKX's sentiment on it (▲ bullish, ▼ bearish), then the title
+    const tag = (n: (typeof news)[number]) => (n.coins ?? []).slice(0, 2).map((c) => `${c.ccy}${c.sentiment === 'bullish' ? ' ▲' : c.sentiment === 'bearish' ? ' ▼' : ''}`).join(' ');
+    return info('OKX news on your coins', news.slice(0, 4).map((n) => {
+      const line = `${tag(n)}  ${n.title}`.trim();
+      return `· ${line.length > 70 ? line.slice(0, 69) + '...' : line}`;
+    }));
   }
   if (id === 3) {
     const alerts = await api<any[]>('/api/alerts').catch(() => []);

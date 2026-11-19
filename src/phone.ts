@@ -17,7 +17,7 @@ type Rule = {
   price?: number; repeat?: boolean; pct?: number; window?: '15m' | '1h' | '24h'; usd?: number;
   firedAt?: number; status?: 'waiting' | 'running' | 'done' | 'failed'; result?: { usd: number; qty: number; avgPx: number }; error?: string;
 };
-type Tab = 'portfolio' | 'chart' | 'trade' | 'markets' | 'auto' | 'alerts' | 'settings';
+type Tab = 'portfolio' | 'chart' | 'trade' | 'markets' | 'auto' | 'alerts' | 'news' | 'settings';
 
 const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -86,7 +86,8 @@ function setTab(t: Tab) {
   if (padState) bus.actions?.closeAmount();
   tab = t;
   // Alerts and Auto-buy are one tab in the bar with two segments inside
-  const nav = t === 'auto' ? 'alerts' : t;
+  // two tabs live under one bar button each: Alerts | Auto-buy, and Markets | Chart
+  const nav = t === 'auto' ? 'alerts' : t === 'chart' ? 'markets' : t;
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === (b.closest('.tabs2') ? t : nav))));
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== t));
   if (t === 'chart') void loadChart();
@@ -96,6 +97,7 @@ function setTab(t: Tab) {
   if (t === 'markets') void renderMarkets();
   if (t === 'trade') void renderTrade();
   if (t === 'settings') renderSettings();
+  if (t === 'news') void renderNews();
   window.scrollTo({ top: 0 });
 }
 
@@ -294,8 +296,10 @@ async function applyReading() {
   $('#reading-lines').replaceChildren(...r.lines.map((l) => h('li', {}, l)));
 }
 
+const NO_CHART = new Set(['USDT', 'USDC', 'BRL', 'EUR', 'USD', 'TRY', 'AUD', 'AED', 'PLN', 'GBP', 'JPY', 'CNY']);
 function renderCoinPicker() {
-  const coins = [...new Set([...(portfolio?.rows.map((r) => r.ccy) ?? []), ...watchSet])].filter((c) => c !== 'USDT');
+  // cash has no chart: stablecoins and fiat balances (the OKX demo account starts with BRL)
+  const coins = [...new Set([...(portfolio?.rows.map((r) => r.ccy) ?? []), ...watchSet])].filter((c) => !NO_CHART.has(c));
   $('#coin-picker').replaceChildren(...coins.map((c) => {
     const b = h('button', { class: 'seg', 'aria-pressed': String(c === chartCoin) }, c);
     b.addEventListener('click', () => { chartCoin = c; bus.actions?.focusCoin(c); void loadChart(); });
@@ -1063,8 +1067,42 @@ function liftFields() {
   });
 }
 
+// ---------- news: OKX's news and sentiment on your coins (or all), as OKX writes them
+
+type NewsItem = { id: string; time: number; title: string; summary: string; url: string; importance: 'high' | 'normal'; coins: { ccy: string; sentiment: string }[]; source: string };
+let newsScope: 'mine' | 'all' = 'mine';
+let newsSeq = 0;
+function ago(ms: number): string {
+  const m = Math.max(1, Math.round((Date.now() - ms) / 60_000));
+  if (m < 60) return '{n} min ago'.replace('{n}', String(m));
+  const h = Math.round(m / 60);
+  return h < 48 ? '{n} h ago'.replace('{n}', String(h)) : '{n} days ago'.replace('{n}', String(Math.round(h / 24)));
+}
+async function renderNews() {
+  const seq = ++newsSeq;
+  const list = $('#news-list');
+  document.querySelectorAll<HTMLElement>('#news-scope [data-scope]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.scope === newsScope)));
+  if (!list.children.length || list.dataset.scope !== newsScope) list.replaceChildren(h('li', { class: 'mut' }, 'Loading news...'));
+  const items = await api<NewsItem[]>(`/api/news?scope=${newsScope}`).catch((e) => e as Error);
+  if (seq !== newsSeq) return; // a newer render (scope changed) owns the list
+  list.dataset.scope = newsScope;
+  if (items instanceof Error) { list.replaceChildren(h('li', { class: 'mut' }, `Couldn't load the news: ${items.message}`)); return; }
+  $('#news-source').textContent = items[0]?.source === 'okx-announcements' ? 'OKX announcements' : 'OKX news';
+  if (!items.length) { list.replaceChildren(h('li', { class: 'mut' }, newsScope === 'mine' ? 'No recent news on your coins. See All.' : 'No news right now.')); return; }
+  list.replaceChildren(...items.slice(0, 30).map((n) => {
+    const meta = h('div', { class: 'meta' }, ago(n.time));
+    if (n.importance === 'high') meta.append(h('span', { class: 'hot' }, 'Important'));
+    for (const c of n.coins.slice(0, 4)) meta.append(h('span', { class: `tag ${c.sentiment}`, title: c.sentiment }, `${c.ccy}${c.sentiment === 'bullish' ? ' ▲' : c.sentiment === 'bearish' ? ' ▼' : ''}`));
+    const li = h('li', {}, meta, h('h3', {}, n.title));
+    if (n.summary && n.summary !== n.title) li.append(h('p', {}, n.summary));
+    if (n.url) li.append(h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source'));
+    return li;
+  }));
+}
+
 export function initPhone() {
   $('#sign-out').onclick = () => void signOut();
+  document.querySelectorAll<HTMLElement>('#news-scope [data-scope]').forEach((b) => (b.onclick = () => { newsScope = b.dataset.scope as 'mine' | 'all'; void renderNews(); }));
   $('#sample-connect').onclick = () => { setTab('settings'); requestAnimationFrame(() => $('#acct').scrollIntoView({ block: 'start' })); };
   void mountAccount($('#acct'));
   liftFields();

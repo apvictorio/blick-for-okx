@@ -48,6 +48,17 @@
     .auth-note { font-size: 12px; margin-top: -2px; }
     .auth-card input.auth-code { font-size: 24px; letter-spacing: .4em; font-variant-numeric: tabular-nums; }
     .acct-form { margin-top: 10px; }
+    .news { display: flex; flex-direction: column; gap: 10px; }
+    .news li { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface); }
+    .news .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); margin-bottom: 6px; }
+    .news .tag { padding: 2px 8px; border-radius: 99px; background: var(--raise); color: var(--ink2); font-weight: 600; }
+    .news .tag.bullish { color: var(--up); background: var(--up-a); }
+    .news .tag.bearish { color: var(--down); background: var(--down-a); }
+    .news .hot { color: var(--warn); font-weight: 600; }
+    .news h3 { margin: 0; font-size: 15px; line-height: 1.35; }
+    .news p { margin: 6px 0 0; color: var(--ink2); font-size: 14px; }
+    .news a { display: inline-block; margin-top: 8px; color: var(--ink2); font-size: 13px; text-underline-offset: 3px; }
+    .news-foot { margin-top: 14px; }
     .sample { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 14px 16px; border: 1px solid var(--lime); border-radius: var(--r2); background: rgba(188,255,47,.08); }
     .sample-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .sample-txt strong { color: var(--lime); font-size: 16px; }
@@ -306,10 +317,10 @@
       <div class="brand"><svg class="mark" viewBox="0 0 7 3" aria-hidden="true" shape-rendering="crispEdges" fill="currentColor"><path fill-rule="evenodd" d="M0 0h3v3H0zM1 1v1h1V1zM3 1h1v1H3zM4 0h1v1H4zM6 0h1v1H6zM5 1h1v1H5zM4 2h1v1H4zM6 2h1v1H6z"/></svg> OKX on G2</div>
       <nav class="nav">
         <button data-tab="portfolio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M16 13h2M3 10h18"/></svg>Portfolio</button>
-        <button data-tab="chart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/></svg>Chart</button>
-        <button data-tab="trade" class="nav-trade"><span class="trade-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg></span>Trade</button>
         <button data-tab="markets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Markets</button>
+        <button data-tab="trade" class="nav-trade"><span class="trade-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg></span>Trade</button>
         <button data-tab="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg>Alerts</button>
+        <button data-tab="news"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5"/></svg>News</button>
       </nav>
       <button class="gear" data-tab="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></button>
       <div class="foot mut">Demo trading only.<br />Nothing here is advice.</div>
@@ -346,6 +357,7 @@
 
       <!-- Chart -->
       <section data-view="chart" hidden>
+        <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="markets">Markets</button><button class="seg" data-tab="chart">Chart</button></div>
         <div class="ph chart-ph"><h1 id="chart-coin">Chart</h1><div class="seg-group" id="coin-picker" role="tablist" aria-label="Coin"></div></div>
         <div class="grid">
           <div class="card">
@@ -373,6 +385,7 @@
       <!-- Alerts -->
       <section data-view="markets" hidden>
         <div class="ph"><h1>Markets</h1><span class="pill">Watchlist shows on your glasses</span></div>
+        <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="markets">Markets</button><button class="seg" data-tab="chart">Chart</button></div>
         <div class="grid">
           <div class="card">
             <p class="label">Your watchlist</p>
@@ -389,6 +402,14 @@
             <p class="mut small" style="margin:12px 0 0">Market cap and categories: <a href="https://www.coingecko.com" target="_blank" rel="noopener" style="color:inherit">CoinGecko</a>. Prices: OKX.</p>
           </div>
         </div>
+      </section>
+
+      <!-- News: OKX's own news and sentiment on your coins (or everything); OKX's text and labels, never advice -->
+      <section data-view="news" hidden>
+        <div class="ph"><h1>News</h1><span class="pill" id="news-source">OKX news</span></div>
+        <div class="seg-group tabs2" role="tablist" id="news-scope"><button class="seg" data-scope="mine" aria-current="true">My coins</button><button class="seg" data-scope="all">All</button></div>
+        <ul class="plain news" id="news-list" aria-live="polite"></ul>
+        <p class="mut small news-foot">News, coin tags and sentiment come from OKX as they are. Nothing here is advice.</p>
       </section>
 
       <!-- Auto-buy: a market buy the server places when the price crosses your level, once -->

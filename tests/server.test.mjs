@@ -370,3 +370,12 @@ test('mail: Resend call with the code in the subject; no key = written to the lo
   const bad = new Mail({ key: 'k', from: 'f', log: () => {}, fetchFn: async () => ({ ok: false, status: 403, json: async () => ({ message: 'domain' }) }) });
   await assert.rejects(bad.code('a@b.co', '1', 'en'), /Couldn't send/);
 });
+
+import { normalize as normNews } from '../server/news.mjs';
+test('news: OKX items normalized (coins with sentiment, unknown sentiment = neutral, only http links, importance)', () => {
+  const n = normNews({ id: 9, cTime: '1795090569000', title: ' BTC news ', summary: 's', sourceUrl: 'javascript:alert(1)', importance: 'high',
+    ccySentiments: [{ ccy: 'btc', sentiment: 'bullish' }, { ccy: 'ETH', sentiment: 'weird' }], ccyList: ['BTC', 'SOL'] });
+  assert.deepEqual(n.coins, [{ ccy: 'BTC', sentiment: 'bullish' }, { ccy: 'ETH', sentiment: 'neutral' }, { ccy: 'SOL', sentiment: 'neutral' }]);
+  assert.equal(n.url, ''); assert.equal(n.title, 'BTC news'); assert.equal(n.importance, 'high'); assert.equal(n.time, 1795090569000);
+  assert.equal(normNews({ title: 't', sourceUrl: 'https://x.y/z' }).url, 'https://x.y/z');
+});
