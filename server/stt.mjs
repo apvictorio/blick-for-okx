@@ -18,6 +18,9 @@ export const LANGUAGE = process.env.STT_LANG ?? 'portuguese';
 const CODES = { portuguese: 'pt', english: 'en', spanish: 'es', french: 'fr', german: 'de', italian: 'it' };
 export const LANG_CODE = CODES[LANGUAGE.toLowerCase()] ?? (LANGUAGE.length === 2 ? LANGUAGE.toLowerCase() : '');
 const USE_PROMPT = process.env.STT_PROMPT !== '0';
+/** Less sound than this (30 ms frames above ~-34 dBFS) is a tap without speech: Whisper would invent words ("E aí", "TENHOS").
+ * Measured on the G2 (18/11): taps without speech 0 ms, commands 2,000-6,400 ms; a short "Tchau" (synthesized) 390 ms. */
+export const MIN_SPEECH_MS = Number(process.env.STT_MIN_SPEECH_MS ?? 150);
 
 let loading = null;
 
@@ -73,6 +76,7 @@ export async function transcribe(pcm, { lang = LANG_CODE, prompt = USE_PROMPT ? 
   const samples = new Float32Array(Math.floor(buf.length / 2));
   for (let i = 0; i < samples.length; i++) samples[i] = buf.readInt16LE(i * 2) / 32768;
   const lv = level(samples);
+  if (lv.loudMs < MIN_SPEECH_MS) return { text: '', level: lv };
   const { processor, model, tok } = await load();
   const init = initTokens(tok, lang, prompt);
   const { input_features } = await processor(samples);

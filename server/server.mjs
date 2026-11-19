@@ -17,6 +17,7 @@ import { fmtUsd } from './orders.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
 import { analyze, ADVICE } from './analysis.mjs';
 import * as stt from './stt.mjs';
+import { icon } from './icons.mjs';
 
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env: rehearsal mode */ }
 
@@ -130,8 +131,29 @@ function fixScale(price, last) {
 
 const lastOf = async (coin) => (await market.ticker(`${coin}-USDT`)).last;
 
+// A question asked back ("how much?", "which coin?", "at what price?") waits for its answer: what comes next, if it is
+// not a command of its own ("150 dólares", "solana", "no caso, US$150 em bitcoin"), is read together with the question's
+// phrase. A full new command replaces the question. Everything still goes through the grammar and the tap to confirm.
+const FOLLOW_UP_MS = 60_000;
+const QUESTIONS = new Set(['coin', 'amount', 'price', 'autobuy_pct']);
+let waiting = null; // { text, reason, at }
+
+async function understand(text, ctx) {
+  const opts = { coins: await coinsForSpeech(), coin: ctx.coin ? String(ctx.coin).toUpperCase() : undefined };
+  let intent = parseIntent(text, opts), used = text;
+  const answer = intent.action === 'unknown' && intent.reason !== 'empty' || intent.action === 'price' && intent.bare;
+  if (waiting && Date.now() - waiting.at < FOLLOW_UP_MS && answer) {
+    const joined = `${waiting.text} ${text}`;
+    const both = parseIntent(joined, opts);
+    if (both.action !== 'unknown' || both.reason !== waiting.reason) { intent = both; used = joined; }
+  }
+  waiting = intent.action === 'unknown' && QUESTIONS.has(intent.reason) ? { text: used, reason: intent.reason, at: Date.now() } : null;
+  if (used !== text) log('follow-up', JSON.stringify(used));
+  return intent;
+}
+
 async function command(text, ctx = {}) {
-  const intent = parseIntent(text, { coins: await coinsForSpeech(), coin: ctx.coin ? String(ctx.coin).toUpperCase() : undefined });
+  const intent = await understand(text, ctx);
   log('command', JSON.stringify(text), '->', JSON.stringify(intent));
   const coin = intent.coin;
   switch (intent.action) {
@@ -195,7 +217,7 @@ async function command(text, ctx = {}) {
     // navigation and chart reading: the app moves; the server only checks the coin exists
     case 'show': case 'analysis': if (coin) await mustBeTraded(coin); return { kind: intent.action, ...intent };
     case 'timeframe': case 'back': case 'view': return { kind: intent.action, ...intent };
-    default: return { kind: 'ask', lines: [askLine(intent, UI_LANG)] };
+    default: return { kind: 'ask', lines: [askLine(intent, UI_LANG)], waiting: Boolean(waiting) };
   }
 }
 
@@ -336,8 +358,16 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write(`event: hello\ndata: ${JSON.stringify({ mode: account.mode })}\n\n`);
     clients.add(res);
-    const keep = setInterval(() => res.write(': keep\n\n'), 15_000);
+    // a real event (not an SSE comment) so the app can tell a live link from a dead one: proxies and phone networks can
+    // keep a connection looking open after the server is gone, and the browser never notices
+    const keep = setInterval(() => res.write('event: ping\ndata: {}\n\n'), 5_000);
     req.on('close', () => { clearInterval(keep); clients.delete(res); });
+    return;
+  }
+  if (req.method === 'GET' && path.startsWith('/api/icon/')) {
+    const png = await icon(decodeURIComponent(path.slice('/api/icon/'.length)));
+    if (!png) { res.writeHead(404, { 'Cache-Control': 'max-age=86400' }).end(); return; }
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=604800' }).end(png);
     return;
   }
   if (req.method === 'POST' && path === '/api/voice') {

@@ -14,7 +14,7 @@
 //   unalert   { coin?, all }                              delete alerts
 //   watch     { coin, on }                                watchlist add / remove
 //   view      { view: home|watchlist|market|alerts }
-//   show      { coin, tf? }   analysis { coin?, tf? }   timeframe { tf }   price { coin }   portfolio   back   help
+//   show      { coin, tf? }   analysis { coin?, tf? }   timeframe { tf }   price { coin, bare? }   portfolio   back   help
 //   unknown   { reason, ask? }                            reason: empty|coin|amount|price|greet|autosell|not understood
 //
 // ctx: { langs: ['pt','en','es'], coins: index from buildCoinIndex, coin: the coin on screen (used when none is said) }
@@ -122,9 +122,13 @@ export function parseIntent(phrase, ctx = {}) {
 
   // auto-buy: "compra 100 de bitcoin se cair pra 60 mil" (an amount, a condition, a price)
   if (buy && !sell && (has('condition') || plain.length >= 2)) {
+    // the condition clause holds the price, in any order: "compra 100 SE CAIR PRA 60 MIL" or "QUANDO BATER 62 MIL, compra 150":
+    // it runs from the condition word to a buy word that comes after it (or to the end)
     const cut = f.condition[0]?.start ?? Math.min(...[...f.down, ...f.up, ...f.reach].map((m) => m.start).filter((s) => s > (plain[0]?.start ?? -1)), Infinity);
-    const amount = plain.find((s) => s.end <= cut);
-    const price = plain.find((s) => s.start >= cut);
+    const stop = f.buy.find((m) => m.start > cut)?.start ?? Infinity;
+    const inClause = (s) => s.start >= cut && s.start < stop;
+    const price = plain.find(inClause);
+    const amount = plain.find((s) => !inClause(s));
     if (!coin) return ask('coin');
     if (pct && !price) return ask('autobuy_pct');
     if (!amount) return ask('amount', { coin });
@@ -188,7 +192,8 @@ export function parseIntent(phrase, ctx = {}) {
   if (has('market')) return out({ action: 'view', view: 'market' });
   if (has('home')) return out({ action: 'view', view: 'home' });
   if (has('back') && !said && !spans.length) return out({ action: 'back' });
-  if (said || (has('price') && coin)) return out({ action: 'price', coin });
+  // bare: only a coin was said ("solana"), which can also be the answer to "which coin?"
+  if (said || (has('price') && coin)) return out({ action: 'price', coin, ...(has('price') ? {} : { bare: true }) });
   if (has('price')) return ask('coin');
   if (greet.length) return ask('greet');
   return ask('not understood');

@@ -181,3 +181,20 @@ test('bench mis-hearings (Whisper small without prompt) still land', () => {
     'Adiciona o shine link aos favoritos.': { action: 'watch', coin: 'LINK', on: true },
   });
 });
+
+test('what l0ck said on the glasses (18/11, second round): any word order, past tense, "exclua", "no caso"', () => {
+  check({
+    'Eu quero que quando Bitcoin bateu 62 mil dólares faça uma compra de 150 dólares.': { action: 'autobuy', coin: 'BTC', usd: 150, price: 62000 },
+    'Cria uma compra automática de 150 dólares em Bitcoin quando o Bitcoin bateu 62 mil dólares.': { action: 'autobuy', coin: 'BTC', usd: 150, price: 62000 },
+    'Cria um alerta para quando Bitcoin bateu 70 mil.': { action: 'alert', coin: 'BTC', price: 70000, direction: null },
+    'Cria um alerta para quando Bitcoin subir 10%.': { action: 'move', coin: 'BTC', pct: 0.1, direction: 'up', window: '24h' },
+    'Exclua todos os alertas que eu tenho criado.': { action: 'unalert', all: true },
+    'Quero que você remova todos os alertas que tem criado.': { action: 'unalert', all: true },
+    'when bitcoin hits 60k buy 100 dollars': { action: 'autobuy', coin: 'BTC', usd: 100, price: 60000 },
+    'me avisa caso o bitcoin caia pra 60 mil': { action: 'alert', coin: 'BTC', price: 60000, direction: 'below' },
+  });
+  // an answer is not a command: "no caso" is not a condition, a coin alone is marked bare (it may answer "which coin?")
+  assert.equal(parseIntent('No caso, US$150 em Bitcoin.').action, 'price');
+  assert.equal(parseIntent('solana').bare, true);
+  assert.equal(parseIntent('quanto tá o solana').bare, undefined);
+});

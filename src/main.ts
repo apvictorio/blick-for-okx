@@ -472,6 +472,8 @@ async function handleResult(r: any, heard?: string) {
     } else if (r.kind === 'back') { const b = note?.back; note = null; await b?.(); gesture('double'); }
     else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500, undefined, 'oops');
     // 'ask' = didn't get it, or needs one more thing (how much?): the alien with a question mark
+    // a question waits for the answer (the server reads it together with this phrase): longer on screen, "hold to answer"
+    else if (r.kind === 'ask' && r.waiting) await showNote(heard ? `"${heard}"\n${r.lines[0]}` : r.lines[0], 'hold to answer', 12000, undefined, 'oops');
     else await showNote(heard ? `"${heard}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500, undefined, r.kind === 'ask' ? 'oops' : undefined);
   }
 }
@@ -647,34 +649,79 @@ function onEvent(ev: EvenHubEvent) {
 
 // ---------- server events
 
+/**
+ * Live updates from the server. Anything changed from any surface (voice on the glasses, the phone, another device)
+ * reaches every open app. A browser EventSource gives up for good when the server answers with an error (backend
+ * restarting behind the Vite proxy, a network drop on the phone), so this reconnects itself, and after a reconnect
+ * or when the phone screen comes back it fetches everything again (events sent meanwhile were missed).
+ */
 function listen() {
-  const es = new EventSource('/api/events');
-  let lastDraw = 0;
-  es.addEventListener('tick', (e) => {
-    const t = JSON.parse((e as MessageEvent).data);
-    live.set(t.instId, t);
-    bus.emit('tick', t);
-    if (Date.now() - lastDraw < 1000) return;
-    if (screen === 'HOME') { lastDraw = Date.now(); void home(false); }
-    else if (screen === 'COIN' && t.instId === `${coin?.ccy}-USDT`) { lastDraw = Date.now(); void drawCoin(false); }
-  });
-  es.addEventListener('alert', (e) => {
-    const a = JSON.parse((e as MessageEvent).data);
-    log('ALERT ' + a.text);
-    bus.emit('alert', a);
-    if (screen === 'CONFIRM') return; // never cover an order being confirmed
-    const l = live.get(`${a.coin}-USDT`);
-    const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
-    const text = a.kind === 'buy'
-      ? (a.ok ? `● Auto-buy ${a.coin} done\nbought ${dollars(a.usd)} at ${price(a.avgPx)}` : `● Auto-buy ${a.coin} not done\n${a.error}`)
-      : a.kind === 'price'
-        ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${price(a.level)}\nnow ${price(a.px)}${day}`
-        : `● ${a.coin} ${move(a.change)} in ${a.minutes >= 60 ? `${a.minutes / 60} h` : `${a.minutes} min`}\nnow ${price(a.px)}${day}`;
-    void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
-  });
-  es.addEventListener('alerts', () => bus.emit('rules', null));
-  es.addEventListener('watchlist', (e) => { watch = JSON.parse((e as MessageEvent).data); bus.emit('watchlist', watch); });
-  es.onerror = () => log('server connection lost, retrying...');
+  let lastDraw = 0, retry = 1000, connectedOnce = false, heard = Date.now(), es: EventSource;
+  const connect = () => {
+    es = new EventSource('/api/events');
+    heard = Date.now();
+    // the server pings every 5 s: 12 s of silence = a dead link the browser didn't notice (seen behind the Vite proxy
+    // after a backend restart: the page stayed "connected" and missed every update)
+    for (const type of ['ping', 'tick', 'alerts', 'watchlist', 'order', 'alert']) es.addEventListener(type, () => { heard = Date.now(); });
+    es.addEventListener('hello', () => {
+      retry = 1000;
+      if (connectedOnce) { log('server connection back'); void resync(); }
+      connectedOnce = true;
+    });
+    es.addEventListener('tick', (e) => {
+      const t = JSON.parse((e as MessageEvent).data);
+      live.set(t.instId, t);
+      bus.emit('tick', t);
+      if (Date.now() - lastDraw < 1000) return;
+      if (screen === 'HOME') { lastDraw = Date.now(); void home(false); }
+      else if (screen === 'COIN' && t.instId === `${coin?.ccy}-USDT`) { lastDraw = Date.now(); void drawCoin(false); }
+    });
+    es.addEventListener('alert', (e) => {
+      const a = JSON.parse((e as MessageEvent).data);
+      log('ALERT ' + a.text);
+      bus.emit('alert', a);
+      if (screen === 'CONFIRM') return; // never cover an order being confirmed
+      const l = live.get(`${a.coin}-USDT`);
+      const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
+      const text = a.kind === 'buy'
+        ? (a.ok ? `● Auto-buy ${a.coin} done\nbought ${dollars(a.usd)} at ${price(a.avgPx)}` : `● Auto-buy ${a.coin} not done\n${a.error}`)
+        : a.kind === 'price'
+          ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${price(a.level)}\nnow ${price(a.px)}${day}`
+          : `● ${a.coin} ${move(a.change)} in ${a.minutes >= 60 ? `${a.minutes / 60} h` : `${a.minutes} min`}\nnow ${price(a.px)}${day}`;
+      void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
+    });
+    es.addEventListener('alerts', () => bus.emit('rules', null));
+    es.addEventListener('watchlist', (e) => { watch = JSON.parse((e as MessageEvent).data); bus.emit('watchlist', watch); });
+    // an order filled anywhere (this app, the other surface, an auto-buy): balances changed
+    es.addEventListener('order', (e) => {
+      const o = JSON.parse((e as MessageEvent).data ?? '{}');
+      void loadPortfolio().then(() => { if (screen === 'HOME') void home(false); });
+      bus.emit('order', { coin: o.coin });
+    });
+    es.onerror = () => {
+      if (es.readyState !== EventSource.CLOSED) return; // the browser is retrying by itself
+      es.close();
+      log(`server connection lost, retrying in ${retry / 1000} s`);
+      setTimeout(connect, retry);
+      retry = Math.min(retry * 2, 15_000);
+    };
+  };
+  connect();
+  setInterval(() => {
+    if (Date.now() - heard < 12_000) return;
+    log('server silent for 12 s, reconnecting');
+    es.close(); connect();
+  }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void resync(); });
+}
+
+/** Everything the server holds, fetched again (after a reconnect, or the phone screen coming back). */
+async function resync() {
+  await loadPortfolio();
+  bus.emit('rules', null);
+  const m = await api<MarketCoin[]>('/api/watchlist').catch(() => null);
+  if (m) { market = m; watch = m.map((x) => x.coin); bus.emit('watchlist', watch); }
+  if (screen === 'HOME') void home(false);
 }
 
 async function connectBridge(): Promise<EvenAppBridge | null> {

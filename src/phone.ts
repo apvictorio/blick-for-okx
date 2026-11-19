@@ -24,6 +24,16 @@ const h = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | str
   el.append(...kids);
   return el;
 };
+
+/** The coin's icon (OKX's own, served by our backend); the ticker in a circle when OKX has none. */
+function coinIcon(ccy: string, size = 32): HTMLElement {
+  const box = h('span', { class: 'cav', style: `width:${size}px;height:${size}px` }, ccy.slice(0, 3));
+  const img = new Image(size, size);
+  img.alt = ''; img.decoding = 'async'; // not lazy: a lazy image outside the page never loads
+  img.onload = () => box.replaceChildren(img);
+  img.src = `/api/icon/${encodeURIComponent(ccy)}`;
+  return box;
+}
 const money = (n: number, d = 2) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 // tiny prices (PEPE ~0.0000037) keep 3 significant digits
 const px = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
@@ -100,7 +110,7 @@ function renderPortfolio() {
   const tbody = $('#holdings');
   tbody.replaceChildren(...portfolio.rows.map((r) => {
     const tr = h('tr', { tabindex: '0', 'data-coin': r.ccy },
-      h('td', {}, h('div', { class: 'coin' }, h('span', { class: 'cav' }, r.ccy.slice(0, 3)), h('div', {}, h('b', {}, r.ccy), h('small', { class: 'mut num' }, `${qty(r.qty)}`)))),
+      h('td', {}, h('div', { class: 'coin' }, coinIcon(r.ccy), h('div', {}, h('b', {}, r.ccy), h('small', { class: 'mut num' }, `${qty(r.qty)}`)))),
       h('td', { class: 'num r' }, money(valueOf(r))),
       h('td', { class: `num r ${r.ccy === 'USDT' ? 'mut' : tone(chgOf(r))}` }, r.ccy === 'USDT' ? '—' : pct(chgOf(r))),
       h('td', { class: `num r hide-sm ${r.ccy === 'USDT' ? 'mut' : tone(r.upl)}` }, r.ccy === 'USDT' ? '—' : `${r.upl >= 0 ? '+' : '−'}${money(Math.abs(r.upl))}`),
@@ -269,7 +279,10 @@ function renderCoinPicker() {
 function renderChartHeader() {
   const l = live.get(`${chartCoin}-USDT`);
   const last = l?.last ?? lastCandle?.close;
-  $('#chart-coin').textContent = `${chartCoin} / USDT`;
+  if ($('#chart-coin').dataset.coin !== chartCoin) {
+    $('#chart-coin').dataset.coin = chartCoin;
+    $('#chart-coin').replaceChildren(coinIcon(chartCoin, 26), ` ${chartCoin} / USDT`);
+  }
   $('#chart-price').textContent = last ? px(last) : '…';
   const chip = $('#chart-chg');
   if (l) { const c = l.last / l.open24h - 1; chip.textContent = `${pct(c)} 24h`; chip.className = `chip ${tone(c)}`; }
@@ -313,7 +326,7 @@ function coinLi(c: CoinRow) {
   const fav = watchSet.has(c.coin);
   const star = h('button', { class: `star${fav ? ' on' : ''}`, 'aria-label': fav ? `Remove ${c.coin} from watchlist` : `Add ${c.coin} to watchlist` }, fav ? '★' : '☆');
   star.addEventListener('click', (e) => { e.stopPropagation(); void toggleFav(c.coin); });
-  const li = h('li', {}, star, h('span', {}, h('b', {}, c.coin), c.rank ? h('small', { class: 'mut' }, `#${c.rank}${c.mcap ? ` · ${cap(c.mcap)}` : ''}`) : ''), h('span', { class: 'num r' }, px(c.last)), h('span', { class: `num r ${tone(c.chg24h)}` }, pct(c.chg24h)));
+  const li = h('li', {}, star, h('span', { class: 'coin' }, coinIcon(c.coin, 28), h('span', {}, h('b', {}, c.coin), c.rank ? h('small', { class: 'mut' }, `#${c.rank}${c.mcap ? ` · ${cap(c.mcap)}` : ''}`) : '')), h('span', { class: 'num r' }, px(c.last)), h('span', { class: `num r ${tone(c.chg24h)}` }, pct(c.chg24h)));
   li.addEventListener('click', () => { chartCoin = c.coin; bus.actions?.focusCoin(c.coin); setTab('chart'); });
   return li;
 }
@@ -337,6 +350,12 @@ function renderSections() {
     b.addEventListener('click', () => { coinSection = c.id; coinsShown = 40; void renderMarkets(); });
     return b;
   }));
+  const fade = () => bar.classList.toggle('at-end', bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 4);
+  bar.onscroll = fade;
+  // the chosen chip slides into view (smooth, only the row moves)
+  const on = bar.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if (on) bar.scrollTo({ left: Math.max(0, on.offsetLeft - bar.offsetLeft - 24), behavior: 'smooth' });
+  requestAnimationFrame(fade);
 }
 
 async function renderMarkets() {
@@ -772,5 +791,7 @@ export function initPhone() {
     const li = h('li', {}, `${new Date().toTimeString().slice(0, 8)}  ${s}`);
     $('#log').prepend(li);
   });
-  setTab('portfolio');
+  // ?tab=markets opens a tab directly (handy for checks and links)
+  const first = new URLSearchParams(location.search).get('tab') as Tab | null;
+  setTab(first && document.querySelector(`[data-tab="${first}"]`) ? first : 'portfolio');
 }
