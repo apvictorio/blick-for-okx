@@ -21,6 +21,7 @@ import {
   TextContainerUpgrade,
   type EvenAppBridge,
 } from '@evenrealities/even_hub_sdk';
+import { tr } from './i18n';
 
 const CALL_TIMEOUT_MS = 8000;
 
@@ -78,7 +79,8 @@ export class Screens {
 
   /** Same layout: only changed texts are sent (~50-95 ms each, no flicker). New layout: page rebuilt (~100 ms) and images resent. */
   async show(l: Layout, raw: Record<string, string>) {
-    const texts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, lensSafe(v)]));
+    // every text goes out in the interface language (i18n.ts), then through the G2 font filter
+    const texts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, lensSafe(tr(v))]));
     if (this.current === l.name) {
       for (const b of l.boxes) await this.text(b, texts[b.name] ?? '');
       return;
@@ -109,10 +111,10 @@ export class Screens {
       xPosition: l.list.x, yPosition: l.list.y, width: l.list.w, height: l.list.h,
       containerID: l.list.id, containerName: l.list.name, zOrderIndex: l.list.id,
       isEventCapture: 1, borderWidth: 0, paddingLength: 4,
-      itemContainer: new ListItemContainerProperty({ itemCount: l.list.items.length, itemWidth: l.list.w - 8, isItemSelectBorderEn: 1, itemName: l.list.items.map(lensSafe) } as any),
+      itemContainer: new ListItemContainerProperty({ itemCount: l.list.items.length, itemWidth: l.list.w - 8, isItemSelectBorderEn: 1, itemName: l.list.items.map((x) => lensSafe(tr(x))) } as any),
     } as any)] : [];
     const menuObject = l.menu?.length
-      ? new MenuContainerProperty({ menuItems: l.menu.map((m) => new MenuItemProperty({ itemID: m.id, itemName: m.label } as any)) })
+      ? new MenuContainerProperty({ menuItems: l.menu.map((m) => new MenuItemProperty({ itemID: m.id, itemName: lensSafe(tr(m.label)) } as any)) })
       : undefined;
     const page: any = {
       containerTotalNum: textObject.length + imageObject.length + listObject.length,

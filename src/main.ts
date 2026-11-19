@@ -15,6 +15,7 @@
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, PICK_ROWS, type MenuItem } from './screens';
 import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
+import { setLang, savedLang, watchPage } from './i18n';
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
@@ -770,6 +771,10 @@ async function connectBridge(): Promise<EvenAppBridge | null> {
 }
 
 async function start() {
+  // interface language: the last one used here at once, then whatever the server says (Settings)
+  watchPage();
+  setLang(savedLang());
+  bus.on('settings', (s) => setLang(s.lang));
   bridge = await connectBridge();
   screens = new Screens(bridge, $('lens'));
   screens.onError = (m) => log('glasses: ' + m);
