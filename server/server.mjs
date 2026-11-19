@@ -152,6 +152,29 @@ const sharedRoutes = {
   'GET /api/catalog': async () => ({ sections: [{ id: 'top', name: 'Top 100' }, ...CATEGORIES, { id: 'all', name: 'All' }], source: 'CoinGecko' }),
 };
 
+// ---------- the app itself (dist/, from `npm run build`), on the same address as the API: one public origin, one
+// tunnel or proxy in front, nothing else of the machine reachable. Only files inside dist/; anything else gets the app.
+const DIST = path.resolve(process.env.DIST_DIR || new URL('../dist', import.meta.url).pathname);
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png',
+  '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon', '.webp': 'image/webp', '.txt': 'text/plain' };
+function serveApp(urlPath, res) {
+  let rel = '';
+  try { rel = decodeURIComponent(urlPath); } catch { rel = '/'; }
+  let file = path.resolve(DIST, '.' + path.posix.normalize('/' + rel));
+  if (file !== DIST && !file.startsWith(DIST + path.sep)) file = DIST;
+  let st = null;
+  try { st = fs.statSync(file); } catch { /* not a file: the app */ }
+  if (!st || st.isDirectory()) { file = path.join(DIST, 'index.html'); try { st = fs.statSync(file); } catch { st = null; } }
+  if (!st) { res.writeHead(404, { 'Content-Type': 'text/plain' }).end('App not built: npm run build'); return; }
+  const hashed = file.startsWith(path.join(DIST, 'assets') + path.sep); // vite names them by content
+  res.writeHead(200, {
+    'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',
+    'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  fs.createReadStream(file).pipe(res);
+}
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-OKX-G2',
@@ -243,7 +266,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- everything else: an account
-  if (!path.startsWith('/api/')) { res.writeHead(404, CORS).end(); return; }
+  if (!path.startsWith('/api/')) { if (req.method === 'GET' || req.method === 'HEAD') serveApp(path, res); else res.writeHead(404, CORS).end(); return; }
   const uid = accounts.session(token);
   if (!uid) return json(401, { error: 'Sign in', signIn: true });
   try {
