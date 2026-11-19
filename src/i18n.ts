@@ -100,7 +100,7 @@ const pt: Dict = {
   'Say it · hold to talk, or type': 'Fale · segure para falar, ou digite', 'buy 50 dollars of bitcoin': 'compra 50 dólares de bitcoin',
   Ring: 'Anel', Tap: 'Toque', 'Double tap': 'Toque duplo', 'Scroll up': 'Rolar para cima', 'Scroll down': 'Rolar para baixo',
   'Menu · tap, then hold': 'Menu · toque e segure', Activity: 'Atividade',
-  '{s} {m} of {c}': '{s} {m} de {c}', 'Buy {q} {c}': 'Comprar {q} {c}', 'Sell {q} {c}': 'Vender {q} {c}',
+  'Buy {m} of {c}': 'Comprar {m} de {c}', 'Sell {m} of {c}': 'Vender {m} de {c}', 'Buy {q} {c}': 'Comprar {q} {c}', 'Sell {q} {c}': 'Vender {q} {c}',
   '~{q} {c} · you have {m}': '~{q} {c} · você tem {m}', '~{q} {c} · ~{m} · you hold {h}': '~{q} {c} · ~{m} · você tem {h}',
   // ---- lens
   'OKX on G2\nConnecting to OKX...': 'OKX no G2\nConectando à OKX...',
@@ -171,7 +171,7 @@ const pt: Dict = {
   'Resistance {a}-{b} · tested {n}×': 'Resistência {a}-{b} · testada {n}×', 'Support {a}-{b} · tested {n}×': 'Suporte {a}-{b} · testado {n}×',
   // ---- coin picker, new forms
   '{a} at {p} · fee ~{f}': '{a} a {p} · taxa ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: comprou {m} de {c} a {p}',
-  ' · made in the OKX app': ' · criada no app da OKX', ' · last {w}': ' · última {w}', '{s} · {w}': '{s} · {w}',
+  ' · made in the OKX app': ' · criada no app da OKX', ' · last {w}': ' · última {w}',
   'Buy or sell? Say it again in one go': 'Comprar ou vender? Fale de novo, de uma vez',
   'Show values in': 'Mostrar valores em', 'Prices and balances. What you type and confirm stays in US dollars (OKX trades in USDT).': 'Preços e saldos. O que você digita e confirma continua em dólar (a OKX negocia em USDT).',
   'Commands in English, Portuguese and Spanish are understood too; this one is heard best.': 'Comandos em inglês, português e espanhol também são entendidos; este é o que ele ouve melhor.',
@@ -190,6 +190,49 @@ const pt: Dict = {
   'This replaces the order you are editing.': 'Isso substitui a ordem que você está editando.',
   'Buy {m} of {c} when it falls to {p}': 'Comprar {m} de {c} quando cair para {p}', 'Buy {m} of {c} when it rises to {p}': 'Comprar {m} de {c} quando subir para {p}',
   'Buy {m} of {c} when it reaches {p}': 'Comprar {m} de {c} quando chegar a {p}', 'Waiting · {c} now {p}, {n} to go': 'Aguardando · {c} agora {p}, faltam {n}',
+  // lens menu (19/11)
+  "MENU": "MENU",
+  "{n} coins": "{n} moedas",
+  "↔  Trade one coin for another": "↔  Trocar uma moeda por outra",
+  "{n} on": "{n} ligados",
+  "{n} waiting": "{n} aguardando",
+  "What can I say?": "O que posso falar?",
+  "TRADE": "TROCAR",
+  "which coin you give": "qual moeda você dá",
+  "which coin": "qual moeda",
+  "NEW ALERT": "NOVO ALERTA",
+  "ALERTS": "ALERTAS",
+  "Alert once, then turn off": "Avisar uma vez e desligar",
+  "Alert every time it crosses": "Avisar toda vez que cruzar",
+  "Alert off": "Alerta desligado",
+  "Alert on": "Alerta ligado",
+  "Alert deleted": "Alerta apagado",
+  "Price crosses a level": "Preço cruza um nível",
+  "up, down or either way": "sobe, cai ou os dois",
+  "now {p}": "agora {p}",
+  "alert at": "avisar em",
+  "when it": "quando",
+  "by": "quanto",
+  "within": "em até",
+  "AUTO-BUY": "COMPRA AUTOMÁTICA",
+  "AUTO-BUY {c}": "COMPRA AUTOMÁTICA {c}",
+  "how much": "quanto",
+  "buy at": "comprar em",
+  "Cancel this auto-buy": "Cancelar esta compra automática",
+  "Checking...": "Conferindo...",
+  "SETTINGS": "CONFIGURAÇÕES",
+  "Language": "Idioma",
+  "Voice": "Voz",
+  "LANGUAGE": "IDIOMA",
+  "SHOW VALUES IN": "MOSTRAR VALORES EM",
+  "VOICE": "VOZ",
+  "Saved": "Salvo",
+  "Hold to talk, then say:": "Segure para falar e diga:",
+  "No price for {c} now": "Sem preço para {c} agora",
+  "P&L {x}": "L/P {x}",
+  "PORTFOLIO": "CARTEIRA",
+  "Chinese": "Chinês",
+  "Russian": "Russo",
 };
 
 const es: Dict = {
@@ -276,7 +319,7 @@ const es: Dict = {
   'Say it · hold to talk, or type': 'Dilo · mantén para hablar, o escribe', 'buy 50 dollars of bitcoin': 'compra 50 dólares de bitcoin',
   Ring: 'Anillo', Tap: 'Toque', 'Double tap': 'Doble toque', 'Scroll up': 'Desplazar arriba', 'Scroll down': 'Desplazar abajo',
   'Menu · tap, then hold': 'Menú · toca y mantén', Activity: 'Actividad',
-  '{s} {m} of {c}': '{s} {m} de {c}', 'Buy {q} {c}': 'Comprar {q} {c}', 'Sell {q} {c}': 'Vender {q} {c}',
+  'Buy {m} of {c}': 'Comprar {m} de {c}', 'Sell {m} of {c}': 'Vender {m} de {c}', 'Buy {q} {c}': 'Comprar {q} {c}', 'Sell {q} {c}': 'Vender {q} {c}',
   '~{q} {c} · you have {m}': '~{q} {c} · tienes {m}', '~{q} {c} · ~{m} · you hold {h}': '~{q} {c} · ~{m} · tienes {h}',
   'OKX on G2\nConnecting to OKX...': 'OKX en G2\nConectando con OKX...',
   'PORTFOLIO  /  WATCHLIST': 'CARTERA  /  FAVORITOS', 'PORTFOLIO  ·  {v}': 'CARTERA  ·  {v}', 'ALL COINS  ·  by market cap': 'TODAS LAS MONEDAS  ·  por capitalización',
@@ -342,6 +385,49 @@ const es: Dict = {
   'Higher highs and higher lows': 'Máximos y mínimos más altos', 'Lower highs and lower lows': 'Máximos y mínimos más bajos',
   'Price is inside a zone {a}-{b} · tested {n}×': 'Precio dentro de la zona {a}-{b} · probada {n}×',
   'Resistance {a}-{b} · tested {n}×': 'Resistencia {a}-{b} · probada {n}×', 'Support {a}-{b} · tested {n}×': 'Soporte {a}-{b} · probado {n}×',
+  // lens menu (19/11)
+  "MENU": "MENÚ",
+  "{n} coins": "{n} monedas",
+  "↔  Trade one coin for another": "↔  Cambiar una moneda por otra",
+  "{n} on": "{n} activas",
+  "{n} waiting": "{n} en espera",
+  "What can I say?": "¿Qué puedo decir?",
+  "TRADE": "CAMBIAR",
+  "which coin you give": "qué moneda das",
+  "which coin": "qué moneda",
+  "NEW ALERT": "NUEVA ALERTA",
+  "ALERTS": "ALERTAS",
+  "Alert once, then turn off": "Avisar una vez y apagar",
+  "Alert every time it crosses": "Avisar cada vez que cruce",
+  "Alert off": "Alerta apagada",
+  "Alert on": "Alerta activa",
+  "Alert deleted": "Alerta eliminada",
+  "Price crosses a level": "El precio cruza un nivel",
+  "up, down or either way": "sube, baja o ambos",
+  "now {p}": "ahora {p}",
+  "alert at": "avisar en",
+  "when it": "cuando",
+  "by": "cuánto",
+  "within": "en",
+  "AUTO-BUY": "COMPRA AUTOMÁTICA",
+  "AUTO-BUY {c}": "COMPRA AUTOMÁTICA {c}",
+  "how much": "cuánto",
+  "buy at": "comprar en",
+  "Cancel this auto-buy": "Cancelar esta compra automática",
+  "Checking...": "Comprobando...",
+  "SETTINGS": "AJUSTES",
+  "Language": "Idioma",
+  "Voice": "Voz",
+  "LANGUAGE": "IDIOMA",
+  "SHOW VALUES IN": "MOSTRAR VALORES EN",
+  "VOICE": "VOZ",
+  "Saved": "Guardado",
+  "Hold to talk, then say:": "Mantén para hablar y di:",
+  "No price for {c} now": "Sin precio para {c} ahora",
+  "P&L {x}": "G/P {x}",
+  "PORTFOLIO": "CARTERA",
+  "Chinese": "Chino",
+  "Russian": "Ruso",
 };
 
 const DICTS: Record<Exclude<Lang, 'en'>, Dict> = { pt, es, zh, fr, it, de, tr: tr_, ru, vi, id };
@@ -352,16 +438,27 @@ let templates: { re: RegExp; names: string[]; out: string }[] = [];
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Frames around a text on the lens lists: the marker stays, what is inside is translated. Least specific of all. */
+const FRAMES: Dict = { '{x}  ·  {y}': '{x}  ·  {y}', '{x}     {y}': '{x}     {y}', '{x} · {y}': '{x} · {y}' };
+/** A marker in front of a list row ("●  ", "★  ", "+  "...): kept, and the text after it translated on its own. */
+const MARKER = /^([●○★☆+·▲▼↔]\s{1,2})(?=\S)/;
+/** Separators between the parts of a row or title: a template without the separator never spans one. */
+const SEPARATORS = ['  ·  ', '     ', ' · '];
+
+const FRAMES_OUT: Record<string, true> = Object.fromEntries(Object.values(FRAMES).map((v) => [v, true]));
+
 function compile(d: Dict) {
   exact = new Map();
   const list: { re: RegExp; names: string[]; out: string; weight: number }[] = [];
-  for (const [k, v] of Object.entries(d)) {
+  for (const [k, v] of Object.entries({ ...FRAMES, ...d })) {
     if (!/\{\w+\}/.test(k)) { exact.set(k, v); continue; }
     const names: string[] = [];
-    const re = new RegExp('^' + esc(k).replace(/\\\{(\w+)\\\}/g, (_, n) => { names.push(n); return '([\\s\\S]+?)'; }) + '$');
-    list.push({ re, names, out: v, weight: k.replace(/\{\w+\}/g, '').length });
+    // {n} is always a number (so "{n} on" can't swallow a sentence); other parts are any text
+    const re = new RegExp('^' + esc(k).replace(/\\\{(\w+)\\\}/g, (_, n) => { names.push(n); return n === 'n' ? '([−\\-+]?[\\d.,]+%?)' : '([\\s\\S]+?)'; }) + '$');
+    list.push({ re, names, out: v, weight: k.replace(/\{\w+\}/g, '').length, key: k } as any);
   }
-  templates = list.sort((a, b) => b.weight - a.weight); // the most specific wins
+  // the most specific wins; the frames (only markers and spaces) come last
+  templates = list.sort((a, b) => (b.weight - a.weight) || 0).sort((a, b) => Number(a.out in FRAMES_OUT) - Number(b.out in FRAMES_OUT));
 }
 
 export function getLang(): Lang { return lang; }
@@ -418,9 +515,17 @@ export function tr(s: string, depth = 0): string {
   if (e !== undefined) return e;
   const core = s.trim();
   if (core !== s) { const c = exact.get(core); if (c !== undefined) return s.replace(core, c); }
-  for (const t of templates) {
+  const mk = MARKER.exec(s);
+  if (mk) return mk[1] + tr(s.slice(mk[1].length), depth);
+  const seps = SEPARATORS.filter((x) => s.includes(x));
+  for (const t of templates as (typeof templates[number] & { key: string })[]) {
+    if (seps.some((x) => !t.key.includes(x))) continue; // e.g. "{c} falls to {p}" must not swallow "X  ·  BTC falls to..."
     const m = t.re.exec(s);
-    if (m) return t.out.replace(/\{(\w+)\}/g, (_, n) => { const v = m[1 + t.names.indexOf(n)] ?? ''; return localMoney(depth < 3 ? tr(v, depth + 1) : v); });
+    if (m) return t.out.replace(/\{(\w+)\}/g, (_, n) => {
+      const v = m[1 + t.names.indexOf(n)] ?? '';
+      const c = v.trim(); // translate the part without its edge spaces, then put them back
+      return localMoney(depth < 3 && c ? v.replace(c, tr(c, depth + 1)) : v);
+    });
   }
   if (s.includes('\n')) return s.split('\n').map((l) => tr(l, depth + 1)).join('\n');
   return s;

@@ -336,6 +336,8 @@ const routes = {
   'GET /api/status': async () => ({ mode: account.mode, alerts: alerts.list().length }),
   'GET /api/settings': async () => settings,
   'GET /api/fx': async () => fxNow,
+  // "what can I say": examples in the language spoken to the glasses (English when speech is translated)
+  'GET /api/help': async () => helpLines(GRAMMAR_LANGS.includes(voiceLang()) ? voiceLang() : 'en', uiLang()),
   'GET /api/currencies': async () => CURRENCIES,
   'GET /api/swap/estimate': async (_, q) => swap.estimate({ from: q.get('from'), to: q.get('to'), qty: +q.get('qty') || undefined, fraction: +q.get('fraction') || undefined }),
   'POST /api/swap/preview': async (b) => swapPreview(b),

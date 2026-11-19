@@ -24,10 +24,10 @@ import { api, bus, type Amount, type Portfolio, type Row, type Summary } from '.
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type Screen = 'HOME' | 'MAIN' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
-type Item = { label: string; run: () => void | Promise<void> };
+type Item = { label: string; run: () => unknown };
 type MarketCoin = { coin: string; last: number; chg24h: number };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -125,12 +125,16 @@ let pickTitle = '';
 let pickFirst = 0; // first visible row
 let pickKey = '';
 const lastSel = new Map<string, number>();
-async function showPick(key: Screen, title: string, list: Item[]) {
+/** back: where a double tap goes (else the fixed map in gesture()); memo: remembers the row per list; start: first row. */
+type PickOpts = { back?: () => unknown; memo?: string; start?: number };
+let pickBack: (() => unknown) | null = null;
+async function showPick(key: Screen, title: string, list: Item[], o: PickOpts = {}) {
   screen = key;
   items = list;
+  pickBack = o.back ?? null;
   // coming back to a list (double tap from a coin) lands on the item you opened, not on the top
-  pickKey = key === 'ALL' ? `ALL:${allCat.id}:${allOffset}` : key; // not the title: it carries live values
-  sel = key === 'ACTIONS' ? 0 : Math.min(lastSel.get(pickKey) ?? 0, list.length - 1);
+  pickKey = o.memo ?? (key === 'ALL' ? `ALL:${allCat.id}:${allOffset}` : key); // not the title: it carries live values
+  sel = key === 'ACTIONS' ? 0 : Math.min(lastSel.get(pickKey) ?? o.start ?? 0, list.length - 1);
   pickFirst = Math.max(0, sel - PICK_ROWS + 1);
   pickTitle = title;
   await drawPick();
@@ -158,7 +162,7 @@ async function drawPick() {
 
 function assets(): Promise<void> {
   const rows = [...(portfolio?.rows ?? [])].filter((r) => r.qty > 0).sort((a, b) => valueOf(b) - valueOf(a));
-  return showPick('ASSETS', `PORTFOLIO  ·  ${money(totals().total)}`, [
+  return showPick('ASSETS', `PORTFOLIO  ·  ${money(totals().total)}${pnlTitle()}`, [
     ...rows.map((r) => ({
       label: `${r.ccy}     ${money(valueOf(r))}${r.ccy === 'USDT' ? '' : `     ${move(chg(r.ccy, r.chg24h))}`}`,
       run: (): Promise<void> => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
@@ -291,22 +295,288 @@ function actions() {
   ]);
 }
 
-// ---------- 4c Trade: a coin you hold for another one (OKX Convert, or two orders via USDT), then the same confirm
+// ---------- 0 Menu: everything the phone has, by section. Home -> tap -> here; a double tap always goes back one level.
 
-let tradeFrom = '';
-function tradeTo(from: string) {
-  tradeFrom = from;
-  const pool = ['USDT', ...(portfolio?.rows ?? []).map((r) => r.ccy), ...watch];
-  const targets = [...new Set(pool)].filter((c) => c !== from);
-  return showPick('TRADETO', `TRADE ${from} FOR`, targets.map((c) => ({ label: `${from}  →  ${c}`, run: () => tradeAmount(from, c) })));
+let counts = { alerts: 0, auto: 0, at: 0 };
+/** Alerts on and auto-buys waiting, for the menu (cached; refreshed when the menu opens, at most every 10 s). */
+async function refreshCounts() {
+  if (Date.now() - counts.at < 10_000) return;
+  const [al, tr] = await Promise.all([api<any[]>('/api/alerts').catch(() => null), api<{ items: any[] }>('/api/triggers').catch(() => null)]);
+  if (al) counts.alerts = al.filter((r) => r.kind !== 'buy' && r.active).length;
+  if (tr) counts.auto = tr.items.filter((t) => t.status === 'waiting').length;
+  counts.at = Date.now();
 }
 
-function tradeAmount(from: string, to: string) {
+async function mainMenu(): Promise<void> {
+  await Promise.race([refreshCounts(), new Promise((r) => setTimeout(r, 700))]); // a slow OKX never holds the menu
+  return showPick('MAIN', 'MENU', [
+    { label: `Portfolio  ·  ${money(totals().total)}`, run: () => assets() },
+    { label: `★  Watchlist  ·  ${watch.length} coins`, run: () => openMarket() },
+    { label: '+  All coins on OKX', run: () => openCats() },
+    { label: '↔  Trade one coin for another', run: () => chooseCoin('TRADE  ·  which coin you give', (c) => tradeTo(c, () => mainMenu()), () => mainMenu(), { heldOnly: true, memo: 'tradefrom' }) },
+    { label: `Alerts  ·  ${counts.alerts} on`, run: () => alertsMenu() },
+    { label: `Auto-buy  ·  ${counts.auto} waiting`, run: () => autoMenu() },
+    { label: 'OKX news', run: async () => { await menuItem(2); infoBack = () => mainMenu(); } },
+    { label: 'Settings', run: () => settingsMenu() },
+    { label: 'What can I say?', run: () => helpScreen() },
+  ], { back: () => home(), memo: 'main' });
+}
+
+/** Unrealized P&L of the whole portfolio, for the portfolio title (what the phone shows under the total). */
+function pnlTitle() {
+  const rows = portfolio?.rows ?? [];
+  const upl = rows.reduce((t, r) => t + (r.upl ?? 0), 0);
+  return upl ? `  ·  P&L ${upl >= 0 ? '+' : '−'}${money(Math.abs(upl))}` : '';
+}
+
+/** A note, then back to a given screen (a tap or its timer). */
+async function noteThen(text: string, back: () => unknown, mascot?: MascotState, ms = 3000): Promise<void> {
+  await showNote(text, '', ms, undefined, mascot);
+  if (note) note.back = () => void back();
+}
+
+// ---------- choosing a coin on the lens: what you hold, your watchlist, then every coin on OKX by section
+
+type ChooseOpts = { heldOnly?: boolean; exclude?: string[]; first?: string[]; memo?: string };
+function chooseCoin(title: string, done: (c: string) => unknown, back: () => unknown, o: ChooseOpts = {}): Promise<void> {
+  const held = (portfolio?.rows ?? []).filter((r) => r.qty > 0).sort((a, b) => valueOf(b) - valueOf(a)).map((r) => r.ccy);
+  const pool = [...new Set([...(o.first ?? []), ...held, ...(o.heldOnly ? [] : watch)])].filter((c) => !o.exclude?.includes(c));
+  const again = () => chooseCoin(title, done, back, o);
+  return showPick('PICK', title, [
+    ...pool.map((c) => {
+      const p = last(c);
+      return { label: `${rowOf(c) ? '●' : '○'}  ${c}${p && c !== 'USDT' ? `     ${price(p)}` : ''}`, run: () => done(c) };
+    }),
+    ...(o.heldOnly ? [] : [{ label: '+  All coins on OKX', run: () => chooseFromCats(title, done, again, o) }]),
+  ], { back, memo: o.memo ?? `choose:${title}` });
+}
+
+async function chooseFromCats(title: string, done: (c: string) => unknown, back: () => unknown, o: ChooseOpts): Promise<void> {
+  const at = screen;
+  const r = await api<{ sections: { id: string; name: string }[] }>('/api/catalog').catch(() => ({ sections: [{ id: 'all', name: 'All' }] }));
+  if (screen !== at) return;
+  const again = () => chooseFromCats(title, done, back, o);
+  return showPick('PICK', title, r.sections.map((c) => ({
+    label: c.id === 'top' ? 'Top 100' : c.id === 'all' ? 'Every coin on OKX' : c.name,
+    run: () => chooseFromCat(title, c, 0, done, again, o),
+  })), { back, memo: `cats:${title}` });
+}
+
+async function chooseFromCat(title: string, cat: { id: string; name: string }, offset: number, done: (c: string) => unknown, back: () => unknown, o: ChooseOpts): Promise<void> {
+  const at = screen;
+  const r = await api<{ total: number; rows: MarketCoin[] }>(`/api/coins?cat=${cat.id}&offset=${offset}&limit=${PAGE}`).catch(() => ({ total: 0, rows: [] as MarketCoin[] }));
+  if (screen !== at) return;
+  for (const m of r.rows) if (!live.has(`${m.coin}-USDT`)) live.set(`${m.coin}-USDT`, { instId: `${m.coin}-USDT`, last: m.last, open24h: m.last / (1 + m.chg24h) } as any);
+  const rows = r.rows.filter((m) => !o.exclude?.includes(m.coin));
+  const more = offset + PAGE < r.total;
+  return showPick('PICK', `${cat.name.toUpperCase()}  ·  ${title}`, [
+    ...rows.map((m) => ({ label: `${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: () => done(m.coin) })),
+    ...(more ? [{ label: '▶  Next page', run: () => chooseFromCat(title, cat, offset + PAGE, done, back, o) }] : []),
+  ], { back: offset ? () => chooseFromCat(title, cat, 0, done, back, o) : back, memo: `cat:${title}:${cat.id}:${offset}` });
+}
+
+/** The price now, also for coins not followed live (one call). */
+async function priceOf(c: string): Promise<number | null> {
+  const p = last(c);
+  if (p) return p;
+  const r = await api<{ rows: MarketCoin[] }>(`/api/coins?q=${encodeURIComponent(c)}&limit=5`).catch(() => ({ rows: [] as MarketCoin[] }));
+  return r.rows.find((m) => m.coin === c)?.last ?? null;
+}
+
+/** Levels around a price, as a list: "▲ +5%  ·  US$ 66,000". Rounded to 4 significant digits (the way people say them). */
+function levels(p: number, steps: number[], pick: (v: number) => unknown): Item[] {
+  return steps.map((k) => {
+    const v = Number((p * (1 + k / 100)).toPrecision(4));
+    return { label: `${k > 0 ? '▲' : '▼'}  ${k > 0 ? '+' : '−'}${fmt(Math.abs(k), 0, 1)}%  ·  ${priceUsd(v)}`, run: () => pick(v) };
+  });
+}
+
+// ---------- alerts on the lens: the list, each one's switches, and a new one in a few taps
+
+const ruleText = (r: any) => r.kind === 'price'
+  ? `${r.coin} ${r.direction === 'above' ? 'rises above' : 'falls below'} ${priceUsd(r.price)}`
+  : `${r.coin} ${r.direction === 'up' ? 'rises' : r.direction === 'down' ? 'falls' : 'moves'} ${fmt(r.pct * 100, 0, 2)}% in ${r.window}`;
+
+async function alertsMenu(): Promise<void> {
+  const at = screen;
+  const rules = (await api<any[]>('/api/alerts').catch(() => [])).filter((r) => r.kind !== 'buy');
+  if (screen !== at && screen !== 'NOTE') return;
+  counts.alerts = rules.filter((r) => r.active).length;
+  return showPick('PICK', `ALERTS  ·  ${counts.alerts} on`, [
+    { label: '+  New alert', run: () => chooseCoin('NEW ALERT  ·  which coin', (c) => alertKind(c), () => alertsMenu(), { memo: 'alertcoin' }) },
+    ...rules.map((r) => ({ label: `${r.active ? '●' : '○'}  ${ruleText(r)}`, run: () => alertItem(r) })),
+  ], { back: () => mainMenu(), memo: 'alerts' });
+}
+
+function alertItem(r: any): Promise<void> {
+  const set = async (fields: object, msg: string) => {
+    try { await api('/api/alerts/update', { id: r.id, ...fields }); await noteThen(msg, () => alertsMenu(), 'done', 2000); }
+    catch (e: any) { await noteThen(`Can't do that\n${e.message}`, () => alertsMenu(), 'oops'); }
+  };
+  return showPick('PICK', ruleText(r), [
+    { label: r.active ? 'Turn off' : 'Turn on', run: () => set({ active: !r.active }, r.active ? 'Alert off' : 'Alert on') },
+    ...(r.kind === 'price' ? [{ label: r.repeat ? 'Alert once, then turn off' : 'Alert every time it crosses', run: () => set({ repeat: !r.repeat }, 'Alert saved') }] : []),
+    { label: 'Delete', run: async () => {
+      try { await api('/api/alerts/remove', { id: r.id }); await noteThen('Alert deleted', () => alertsMenu(), 'done', 2000); }
+      catch (e: any) { await noteThen(`Can't do that\n${e.message}`, () => alertsMenu(), 'oops'); }
+    } },
+  ], { back: () => alertsMenu(), memo: `alert:${r.id}` });
+}
+
+function alertKind(c: string): Promise<void> {
+  return showPick('PICK', `NEW ALERT  ·  ${c}`, [
+    { label: 'Price crosses a level', run: () => alertLevel(c) },
+    { label: 'Moves %  ·  up, down or either way', run: () => alertMoveDir(c) },
+  ], { back: () => alertsMenu(), memo: 'alertkind' });
+}
+
+async function alertLevel(c: string): Promise<void> {
+  const p = await priceOf(c);
+  if (!p) return noteThen(`No price for ${c} now`, () => alertsMenu(), 'oops');
+  return showPick('PICK', `${c}  ·  now ${priceUsd(p)}  ·  alert at`, levels(p, [20, 10, 5, 3, 2, 1, -1, -2, -3, -5, -10, -20], (v) => alertRepeat(c, v, p)),
+    { back: () => alertKind(c), memo: `alertlevel:${c}`, start: 5 });
+}
+
+function alertRepeat(c: string, level: number, p: number): Promise<void> {
+  const make = (repeat: boolean) => createAlert({ kind: 'price', coin: c, direction: level >= p ? 'above' : 'below', price: level, repeat });
+  return showPick('PICK', `${c}  ·  ${priceUsd(level)}`, [
+    { label: 'Once, then it turns off', run: () => make(false) },
+    { label: 'Every time it crosses', run: () => make(true) },
+  ], { back: () => alertLevel(c), memo: 'alertrepeat' });
+}
+
+function alertMoveDir(c: string): Promise<void> {
+  return showPick('PICK', `${c}  ·  when it`, [
+    { label: 'Rises', run: () => alertMovePct(c, 'up') }, { label: 'Falls', run: () => alertMovePct(c, 'down') },
+    { label: 'Either way', run: () => alertMovePct(c, 'any') },
+  ], { back: () => alertKind(c), memo: 'movedir' });
+}
+
+function alertMovePct(c: string, dir: string): Promise<void> {
+  return showPick('PICK', `${c}  ·  by`, [1, 2, 3, 5, 10, 20].map((k) => ({ label: `${fmt(k, 0)}%`, run: () => alertMoveWindow(c, dir, k / 100) })),
+    { back: () => alertMoveDir(c), memo: 'movepct', start: 1 });
+}
+
+function alertMoveWindow(c: string, dir: string, pct: number): Promise<void> {
+  return showPick('PICK', `${c}  ·  ${fmt(pct * 100, 0)}%  ·  within`, [['15m', '15 min'], ['1h', '1 hour'], ['24h', '24 hours']].map(([w, l]) => ({
+    label: l, run: () => createAlert({ kind: 'move', coin: c, direction: dir, pct, window: w }),
+  })), { back: () => alertMovePct(c, dir), memo: 'movewin', start: 1 });
+}
+
+async function createAlert(spec: any): Promise<void> {
+  try {
+    await api('/api/alerts/add', spec);
+    counts.at = 0;
+    await noteThen(`Alert set\n${ruleText(spec)}`, () => alertsMenu(), 'done');
+  } catch (e: any) { await noteThen(`Can't do that\n${e.message}`, () => alertsMenu(), 'oops'); }
+}
+
+// ---------- auto-buy on the lens: waiting ones (cancel), the last results, and a new one (confirmed like an order)
+
+/** An auto-buy in one lens row (the full sentence doesn't fit 544 px): "BTC  ·  US$ 150  ·  ▼ US$ 62.000". No words, nothing to translate. */
+const autoText = (i: any) => {
+  const now = last(i.coin);
+  return `${i.coin}  ·  ${dollars(i.usd ?? 0)}  ·  ${now && i.price > now ? '▲' : '▼'} ${priceUsd(i.price)}`;
+};
+
+async function autoMenu(): Promise<void> {
+  const at = screen;
+  const r = await api<{ items: any[] }>('/api/triggers').catch(() => ({ items: [] as any[] }));
+  if (screen !== at && screen !== 'NOTE') return;
+  const waiting = r.items.filter((i) => i.status === 'waiting');
+  const past = r.items.filter((i) => i.status === 'done' || i.status === 'failed').sort((a, b) => (b.firedAt ?? 0) - (a.firedAt ?? 0)).slice(0, 5);
+  counts.auto = waiting.length;
+  return showPick('PICK', `AUTO-BUY  ·  ${waiting.length} waiting`, [
+    { label: '+  New auto-buy', run: () => chooseCoin('AUTO-BUY  ·  which coin', (c) => autoAmount(c), () => autoMenu(), { memo: 'autocoin' }) },
+    ...waiting.map((i) => ({ label: `●  ${autoText(i)}`, run: () => autoItem(i) })),
+    ...past.map((i) => ({
+      label: i.status === 'done' && i.fill ? `·  Bought ${qty(i.fill.qty)} ${i.coin} at ${priceUsd(i.fill.avgPx)}` : `·  Not bought: ${i.error ?? i.coin}`,
+      run: () => autoMenu(),
+    })),
+  ], { back: () => mainMenu(), memo: 'auto' });
+}
+
+function autoItem(i: any): Promise<void> {
+  return showPick('PICK', autoText(i), [
+    { label: 'Cancel this auto-buy', run: async () => {
+      try { await api('/api/triggers/cancel', { id: i.id, coin: i.coin }); counts.at = 0; await noteThen('Auto-buy canceled', () => autoMenu(), 'done', 2000); }
+      catch (e: any) { await noteThen(`Can't do that\n${e.message}`, () => autoMenu(), 'oops'); }
+    } },
+  ], { back: () => autoMenu(), memo: `autoitem:${i.id}` });
+}
+
+function autoAmount(c: string): Promise<void> {
+  const cash = portfolio?.rows.find((r) => r.ccy === 'USDT')?.qty ?? 0;
+  const steps = [10, 25, 50, 100, 250, 500, 1000].filter((v) => v <= cash);
+  if (!steps.length) return noteThen('No USDT to buy with\nadd USDT to your OKX account first', () => autoMenu(), 'oops');
+  return showPick('PICK', `AUTO-BUY ${c}  ·  how much`, steps.map((v) => ({ label: moneyUsd(v), run: () => autoLevel(c, v) })),
+    { back: () => autoMenu(), memo: 'autoamount', start: Math.min(2, steps.length - 1) });
+}
+
+async function autoLevel(c: string, usd: number): Promise<void> {
+  const p = await priceOf(c);
+  if (!p) return noteThen(`No price for ${c} now`, () => autoMenu(), 'oops');
+  // usually "buy the dip": the levels below come first
+  return showPick('PICK', `${c}  ·  now ${priceUsd(p)}  ·  buy at`, levels(p, [-1, -2, -3, -5, -10, -15, -20, 1, 2, 5, 10], async (v) => {
+    await showNote('Checking...', '', 0, undefined, 'thinking');
+    afterPreview = () => autoMenu();
+    try { await handleResult(await api<any>('/api/triggers/preview', { coin: c, usd, price: v })); } // the confirm screen, like an order
+    catch (e: any) { note = null; await noteThen(`Can't do that\n${e.message}`, () => autoMenu(), 'oops'); }
+  }), { back: () => autoAmount(c), memo: `autolevel:${c}` });
+}
+
+// ---------- settings on the lens: language, display currency, voice language (the same as on the phone)
+
+/** Language names the lens font can draw (Chinese and Russian written in English). */
+const LENS_LANG: Record<string, string> = { en: 'English', pt: 'Português', es: 'Español', zh: 'Chinese', fr: 'Français', it: 'Italiano', de: 'Deutsch', tr: 'Türkçe', ru: 'Russian', vi: 'Tieng Viet', id: 'Bahasa Indonesia' };
+
+async function settingsMenu(): Promise<void> {
+  const at = screen;
+  const s = await api<{ lang: string; voice: string; currency: string }>('/api/settings').catch(() => null);
+  if (!s || (screen !== at && screen !== 'NOTE')) return;
+  return showPick('PICK', 'SETTINGS', [
+    { label: `Language  ·  ${LENS_LANG[s.lang] ?? s.lang}`, run: () => settingList('Language', 'lang', s.lang, Object.entries(LENS_LANG)) },
+    { label: `Show values in  ·  ${s.currency}`, run: async () => {
+      const cur = await api<string[]>('/api/currencies').catch(() => ['USD']);
+      return settingList('Show values in', 'currency', s.currency, cur.map((c) => [c, c]));
+    } },
+    { label: `Voice  ·  ${s.voice === 'app' ? 'Same as the app' : LENS_LANG[s.voice] ?? s.voice}`, run: () => settingList('Voice', 'voice', s.voice, [['app', 'Same as the app'], ...Object.entries(LENS_LANG)]) },
+  ], { back: () => mainMenu(), memo: 'settings' });
+}
+
+function settingList(title: string, key: string, current: string, options: string[][]): Promise<void> {
+  return showPick('PICK', title.toUpperCase(), options.map(([v, l]) => ({
+    label: `${v === current ? '●' : '○'}  ${l}`,
+    run: async () => {
+      try { await api('/api/settings', { [key]: v }); await noteThen('Saved', () => settingsMenu(), 'done', 1500); }
+      catch (e: any) { await noteThen(`Can't do that\n${e.message}`, () => settingsMenu(), 'oops'); }
+    },
+  })), { back: () => settingsMenu(), memo: `set:${key}`, start: Math.max(0, options.findIndex(([v]) => v === current)) });
+}
+
+/** "What can I say": examples in the language you speak to the glasses. */
+async function helpScreen(): Promise<void> {
+  const r = await api<{ title: string; lines: string[] }>('/api/help').catch(() => null);
+  if (!r) return;
+  await info(r.title, ['Hold to talk, then say:', ...r.lines.slice(0, 5)]);
+  infoBack = () => mainMenu();
+}
+
+// ---------- 4c Trade: a coin you hold for another one (OKX Convert, or two orders via USDT), then the same confirm
+
+let tradeFrom = '', tradeBack: () => unknown = () => mainMenu();
+function tradeTo(from: string, back: () => unknown = screen === 'ACTIONS' ? () => actions() : tradeBack): Promise<void> {
+  tradeFrom = from; tradeBack = back;
+  return chooseCoin(`TRADE ${from} FOR`, (to) => tradeAmount(from, to), back, { exclude: [from], first: ['USDT'], memo: `tradeto:${from}` });
+}
+
+function tradeAmount(from: string, to: string): Promise<void> {
   const have = rowOf(from)?.qty ?? 0;
-  return showPick('TRADEAMT', `${from} → ${to}  ·  how much`, [0.25, 0.5, 0.75, 1].map((f) => ({
+  return showPick('TRADEAMT', `${from} → ${to}  ·  how much`, [0.1, 0.25, 0.5, 0.75, 1].map((f) => ({
     label: `${f === 1 ? 'All' : `${f * 100}%`}  ·  ${qty(have * f)} ${from}`,
     run: async () => {
       await showNote('Getting a quote from OKX...', '', 0, undefined, 'thinking');
+      afterPreview = tradeBack;
       try { await handleResult(await api<any>('/api/swap/preview', { from, to, fraction: f })); }
       catch (e: any) { note = null; await showNote(`Can't trade\n${e.message}`, '', 4500, undefined, 'oops'); }
     },
@@ -604,6 +874,10 @@ async function stopListening() {
   await handleResult(res.result, res.text);
 }
 
+/** Where the result of a confirm screen goes back to: the screen the flow started from (a lens menu, a coin...). */
+let afterPreview: (() => unknown) | null = null;
+const backAfter = () => { const b = afterPreview; afterPreview = null; if (note && b) note.back = () => void b(); };
+
 async function confirm() {
   if (!pending) return;
   const { id, summary: s } = pending.preview;
@@ -612,8 +886,8 @@ async function confirm() {
   await showNote('Sending to OKX...', '', 0, undefined, 'sending');
   try {
     const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number; autobuy?: boolean; price?: number }>('/api/order/confirm', { id });
-    if ((r as any).swapped) { const t = r as any; note = null; await loadPortfolio(); return void showNote(`Traded ${qty(t.gave)} ${t.from}\nfor ${qty(t.got)} ${t.to}`, '', 4000, undefined, 'done'); }
-    if (r.autobuy) { note = null; bus.emit('rules', null); return void showNote(`Auto-buy set\n${moneyUsd(r.usd ?? 0)} of ${s.coin} at ${priceUsd(r.price ?? 0)}`, 'see it in the Auto-buy tab', 3500, undefined, 'done'); }
+    if ((r as any).swapped) { const t = r as any; note = null; await loadPortfolio(); await showNote(`Traded ${qty(t.gave)} ${t.from}\nfor ${qty(t.got)} ${t.to}`, '', 4000, undefined, 'done'); return backAfter(); }
+    if (r.autobuy) { note = null; counts.at = 0; bus.emit('rules', null); await showNote(`Auto-buy set\n${moneyUsd(r.usd ?? 0)} of ${s.coin} at ${priceUsd(r.price ?? 0)}`, '', 3500, undefined, 'done'); return backAfter(); }
     log('filled: ' + (r.filled ?? 'sent'));
     await loadPortfolio();
     if (coin) coin.from = rowOf(coin.ccy) ? 'ASSETS' : coin.from; // a coin you just bought now lives in your assets
@@ -622,8 +896,9 @@ async function confirm() {
       : `Order sent\n${s.side === 'buy' ? 'Buy' : 'Sell'} ${s.coin}, waiting for the fill`;
     note = null;
     await showNote(done, '', 3500, undefined, 'done');
+    backAfter();
     bus.emit('order', { coin: s.coin });
-  } catch (e: any) { note = null; await showNote(`Not sent\n${e.message}`, '', 4500, undefined, 'oops'); }
+  } catch (e: any) { note = null; await showNote(`Not sent\n${e.message}`, '', 4500, undefined, 'oops'); backAfter(); }
 }
 
 async function cancel(why = 'Cancelled. Nothing was sent.') {
@@ -631,6 +906,7 @@ async function cancel(why = 'Cancelled. Nothing was sent.') {
   pending = null; clearInterval(confirmTimer);
   bus.emit('preview', null);
   await showNote(why, '', 2500);
+  backAfter();
 }
 
 async function menuItem(id: number) {
@@ -659,15 +935,16 @@ async function menuItem(id: number) {
 function gesture(g: Gesture, listIndex?: number) {
   switch (screen) {
     case 'HOME':
-      if (g === 'tap') void assets();
+      if (g === 'tap') void mainMenu();
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
-    case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
+    case 'MAIN': case 'PICK': case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
       if (g === 'up' || g === 'down') {
         const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
         if (next !== sel) { sel = next; void drawPick(); }
       } else if (g === 'tap') { lastSel.set(pickKey, sel); void items[sel]?.run(); }
-      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? assets()
+      else if (g === 'double' && pickBack) void pickBack();
+      else if (g === 'double') void (screen === 'MAIN' ? home() : screen === 'ASSETS' ? mainMenu() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? mainMenu()
         : screen === 'TRADEAMT' ? tradeTo(tradeFrom) : screen === 'TRADETO' ? actions() : drawCoin());
       return;
     case 'COIN': {
