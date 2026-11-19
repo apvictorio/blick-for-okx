@@ -26,7 +26,8 @@ import { trLens as tr } from './i18n';
 const CALL_TIMEOUT_MS = 8000;
 
 /** pad: inner padding without a border, so text doesn't move when a border comes and goes (list rows). */
-export type Box = { id: number; name: string; x: number; y: number; w: number; h: number; brightness?: number; border?: boolean; pad?: number };
+/** asIs: shown as written, never translated (news titles from OKX). borderColor: 0-4, a dim frame for cards not selected. */
+export type Box = { id: number; name: string; x: number; y: number; w: number; h: number; brightness?: number; border?: boolean; borderColor?: number; pad?: number; asIs?: boolean };
 export type Img = { id: number; name: string; x: number; y: number; w: number; h: number };
 export type List = { id: number; name: string; x: number; y: number; w: number; h: number; items: string[] };
 export type MenuItem = { id: number; label: string };
@@ -84,7 +85,8 @@ export class Screens {
   /** Same layout: only changed texts are sent (~50-95 ms each, no flicker). New layout: page rebuilt (~100 ms) and images resent. */
   async show(l: Layout, raw: Record<string, string>) {
     // every text goes out in the interface language (i18n.ts), then through the G2 font filter
-    const texts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, lensSafe(tr(v))]));
+    const asIs = new Set(l.boxes.filter((b) => b.asIs).map((b) => b.name));
+    const texts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, lensSafe(asIs.has(k) ? v : tr(v))]));
     if (this.current === l.name) {
       for (const b of l.boxes) await this.text(b, texts[b.name] ?? '');
       return;
@@ -106,7 +108,7 @@ export class Screens {
       containerID: b.id, containerName: b.name, zOrderIndex: b === GESTURES ? 0 : b.id,
       content: b === GESTURES ? '' : (texts[b.name] ?? ''), textColor: b.brightness ?? 4,
       isEventCapture: b === GESTURES ? 1 : 0,
-      ...(b.border ? { ...BORDER, ...(b.pad !== undefined ? { paddingLength: b.pad } : {}) } : b.pad ? { borderWidth: 0, paddingLength: b.pad } : {}),
+      ...(b.border ? { ...BORDER, ...(b.borderColor !== undefined ? { borderColor: b.borderColor } : {}), ...(b.pad !== undefined ? { paddingLength: b.pad } : {}) } : b.pad ? { borderWidth: 0, paddingLength: b.pad } : {}),
     } as any));
     const imageObject = (l.images ?? []).map((q) => new ImageContainerProperty({
       xPosition: q.x, yPosition: q.y, width: q.w, height: q.h, containerID: q.id, containerName: q.name, zOrderIndex: q.id,
@@ -197,6 +199,7 @@ export class Screens {
       el.dataset.id = String(b.id);
       el.className = 'box' + (b.border ? ' bordered' : b.pad ? ' padded' : '');
       if (b.pad !== undefined) el.style.padding = `${b.pad}px`;
+      if (b.border && b.borderColor !== undefined) el.style.borderColor = `color-mix(in srgb, var(--lens) ${[18, 35, 55, 78, 100][b.borderColor]}%, transparent)`;
       Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px`, opacity: String([0.18, 0.35, 0.55, 0.78, 1][b.brightness ?? 4]) });
       el.textContent = texts[b.name] ?? '';
       els.push(el);
@@ -345,4 +348,29 @@ export const L_LIST: Layout ={ name: 'list', boxes: [
   { id: 2, name: 'title', x: M, y: 12, w: 544, h: 40, brightness: 3 },
   { id: 3, name: 'body', x: M, y: 60, w: 544, h: 184 },
   { id: 4, name: 'foot', x: M, y: 252, w: 544, h: 32, brightness: 2 },
+] };
+
+/**
+ * OKX news: one outlined card per story, three on the lens. Every card has a frame (the stories never run into each
+ * other); the selected one is lit (bright frame, bright text), the others dim. 76 px cards hold two lines
+ * (border 2 + padding 4 each side: 64 px inside). The frame moves by rebuilding the page, like L_PICK.
+ */
+export const NEWS_ROWS = 3;
+export const L_NEWS = (first: number, selRow: number, rows: number): Layout => ({
+  name: `news:${first}:${selRow}:${rows}`,
+  boxes: [
+    { id: 2, name: 'title', x: M, y: 4, w: 544, h: 32, brightness: 2, asIs: true },
+    ...Array.from({ length: rows }, (_, i): Box => ({
+      id: 3 + i, name: `card${i}`, x: M, y: 40 + i * 82, w: 544, h: 76, border: true, pad: 4, asIs: true,
+      ...(i === selRow ? {} : { borderColor: 1, brightness: 2 }),
+    })),
+  ],
+});
+
+/** One story, whole: where it is from on a quiet line, the title and OKX's summary in a frame (pages), a hint. */
+export const ARTICLE_LINES = 6;
+export const L_ARTICLE: Layout = { name: 'article', boxes: [
+  { id: 2, name: 'head', x: M, y: 4, w: 544, h: 32, brightness: 2, asIs: true },
+  { id: 3, name: 'body', x: M, y: 40, w: 544, h: 204, border: true, asIs: true },
+  { id: 4, name: 'foot', x: M, y: 250, w: 544, h: 32, brightness: 2 },
 ] };

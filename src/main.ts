@@ -13,7 +13,7 @@
 // Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
 // Voice: HOLD to talk, release to send. The backend transcribes (Whisper) and the same grammar runs the command.
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, L_TILES, PICK_ROWS, type MenuItem } from './screens';
+import { Screens, L_AMOUNT, L_ARTICLE, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NEWS, L_NOTE, L_PICK, L_READ, L_TILES, ARTICLE_LINES, NEWS_ROWS, PICK_ROWS, type MenuItem } from './screens';
 import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
 import { setLang, savedLang, watchPage, cash, cashUsd, fxRate, setFx, fmt as fmtAny, fmtSig as fmtSigAny, lensLocale, trLens } from './i18n';
 import { drawTile, drawCoinCard, coinStrip, type Glyph, type Tile } from './tiles';
@@ -27,7 +27,7 @@ import { ensureSignedIn } from './auth';
 import { call, url } from './config';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ' | 'NEWS' | 'ARTICLE';
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => unknown };
@@ -407,7 +407,7 @@ async function mainMenu(): Promise<void> {
     { name: 'Watchlist', glyph: 'star', badge: watch.length, desc: `${watch.length} coins you follow`, run: () => openMarket() },
     { name: 'Auto-buy', glyph: 'bolt', badge: counts.auto, desc: `${counts.auto} waiting  ·  a buy that waits for a price, on OKX`, run: () => autoMenu() },
     { name: 'Alerts', glyph: 'bell', badge: counts.alerts, desc: `${counts.alerts} on  ·  when a coin crosses a price or moves fast`, run: () => alertsMenu() },
-    { name: 'OKX news', glyph: 'news', desc: 'OKX news on your coins, with OKX sentiment', run: async () => { await menuItem(2); infoBack = () => mainMenu(); } },
+    { name: 'OKX news', glyph: 'news', desc: 'OKX news on your coins, with OKX sentiment', run: () => openNews(() => mainMenu()) },
     { name: 'Settings', glyph: 'gear', desc: 'Language, currency and voice', run: () => settingsMenu() },
     { name: 'What can I say?', glyph: 'chat', desc: 'What you can ask by voice', run: () => helpScreen() },
   ], () => home(), 'main');
@@ -864,6 +864,106 @@ function animate(state: MascotState) {
 }
 
 let infoBack: () => void = () => home();
+// ---------- OKX news on the lens: one outlined card per story; the ring walks them, a tap opens the whole story
+
+type NewsItem = { id: string; time: number; title: string; summary: string; url: string; coins?: { ccy: string; sentiment: string }[] };
+let newsItems: NewsItem[] = [], newsSel = 0, newsFirst = 0;
+let newsBack: () => unknown = () => home();
+let article: { pages: string[]; page: number; head: string } | null = null;
+
+/** Characters per lens line, on the safe side: a line the firmware has to wrap again overflows the box (scrollbar). */
+const LENS_CHARS = 44;
+function wrapLines(text: string, width = LENS_CHARS): string[] {
+  const out: string[] = [];
+  let line = '';
+  for (let w of text.split(/\s+/).filter(Boolean)) {
+    while (w.length > width) { if (line) { out.push(line); line = ''; } out.push(w.slice(0, width)); w = w.slice(width); }
+    if (!line) line = w;
+    else if (line.length + 1 + w.length <= width) line += ' ' + w;
+    else { out.push(line); line = w; }
+  }
+  if (line) out.push(line);
+  return out;
+}
+/** At most n lines; the last one ends in "..." when the text goes on. */
+function clampLines(lines: string[], n: number): string[] {
+  if (lines.length <= n) return lines;
+  const kept = lines.slice(0, n);
+  kept[n - 1] = kept[n - 1].slice(0, LENS_CHARS - 3).trimEnd() + '...';
+  return kept;
+}
+/** "BTC ▲ ETH": the coins a story is about, with OKX's sentiment on each (▲ bullish, ▼ bearish). */
+const newsTag = (n: NewsItem) => (n.coins ?? []).slice(0, 2).map((c) => `${c.ccy}${c.sentiment === 'bullish' ? ' ▲' : c.sentiment === 'bearish' ? ' ▼' : ''}`).join('  ');
+const newsAge = (t: number) => {
+  const m = Math.max(0, Math.round((Date.now() - t) / 60_000));
+  return !t ? '' : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+};
+
+async function openNews(back: () => unknown): Promise<void> {
+  const at = screen;
+  const news = await api<NewsItem[]>('/api/news').catch(() => [] as NewsItem[]);
+  if (screen !== at) return; // you moved on while it loaded
+  newsBack = back;
+  if (!news.length) { infoBack = back as () => void; screen = 'INFO'; await screens.show(L_LIST, { title: 'OKX news on your coins', body: 'No news on your coins right now.', foot: '' }); return; }
+  // same stories as before (back from one): stay on the one you read
+  const keep = newsItems[newsSel]?.id;
+  newsItems = news.slice(0, 20);
+  newsSel = Math.max(0, newsItems.findIndex((n) => n.id === keep));
+  newsFirst = Math.max(0, newsSel - NEWS_ROWS + 1);
+  screen = 'NEWS';
+  await drawNews();
+}
+
+let drawingNews = false, newsDirty = false;
+async function drawNews() {
+  if (drawingNews) { newsDirty = true; return; } // fast scrolling: draw the latest position once the bridge is free
+  drawingNews = true;
+  try {
+    do {
+      newsDirty = false;
+      if (screen !== 'NEWS') break;
+      if (newsSel < newsFirst) newsFirst = newsSel;
+      if (newsSel >= newsFirst + NEWS_ROWS) newsFirst = newsSel - NEWS_ROWS + 1;
+      const rows = Math.min(NEWS_ROWS, newsItems.length - newsFirst);
+      const texts: Record<string, string> = { title: `${trLens('OKX news on your coins')}   ·   ${newsSel + 1}/${newsItems.length}` };
+      for (let i = 0; i < rows; i++) {
+        const n = newsItems[newsFirst + i], tag = newsTag(n);
+        texts[`card${i}`] = clampLines(wrapLines(`${tag ? tag + '  ·  ' : ''}${n.title}`), 2).join('\n');
+      }
+      await screens.show(L_NEWS(newsFirst, newsSel - newsFirst, rows), texts);
+    } while (newsDirty);
+  } finally { drawingNews = false; }
+}
+
+/** The whole story: title, then OKX's summary, in pages of the frame's height; where it is from on top. */
+async function openArticle() {
+  const n = newsItems[newsSel];
+  if (!n) return;
+  let host = '';
+  try { host = n.url ? new URL(n.url).hostname.replace(/^www\./, '') : ''; } catch { /* no source */ }
+  const lines = [...wrapLines(n.title), '', ...wrapLines(n.summary || trLens('OKX has no summary for this one. The source link is in News on the phone.'))];
+  const pages: string[] = [];
+  for (let i = 0; i < lines.length; i += ARTICLE_LINES) {
+    const page = lines.slice(i, i + ARTICLE_LINES);
+    while (page.length && !page[0]) page.shift(); // a page never starts with the blank line
+    if (page.length) pages.push(page.join('\n'));
+  }
+  const head = [newsTag(n), newsAge(n.time), host].filter(Boolean).join('  ·  ');
+  article = { pages, page: 0, head };
+  screen = 'ARTICLE';
+  await drawArticle();
+}
+
+async function drawArticle() {
+  if (!article || screen !== 'ARTICLE') return;
+  const many = article.pages.length > 1;
+  await screens.show(L_ARTICLE, {
+    head: `${article.head}${many ? `${article.head ? '   ·   ' : ''}${article.page + 1}/${article.pages.length}` : ''}`,
+    body: article.pages[article.page],
+    foot: many ? 'Ring: next page  ·  Double tap: back' : 'Double tap: back',
+  });
+}
+
 async function info(title: string, lines: string[]) {
   infoBack = screen === 'COIN' ? () => drawCoin() : screen === 'ASSETS' ? () => assets() : () => home();
   screen = 'INFO';
@@ -1028,16 +1128,7 @@ async function cancel(why = 'Cancelled. Nothing was sent.') {
 async function menuItem(id: number) {
   const at = screen;
   if (id === 1) { await loadPortfolio(); history.clear(); if (screen !== at) return; return screen === 'COIN' ? drawCoin() : home(); }
-  if (id === 2) {
-    const news = await api<{ title: string; coins?: { ccy: string; sentiment: string }[] }[]>('/api/news').catch(() => []);
-    if (screen !== at) return;
-    // "BTC ▲ title": the coin it is about and OKX's sentiment on it (▲ bullish, ▼ bearish), then the title
-    const tag = (n: (typeof news)[number]) => (n.coins ?? []).slice(0, 2).map((c) => `${c.ccy}${c.sentiment === 'bullish' ? ' ▲' : c.sentiment === 'bearish' ? ' ▼' : ''}`).join(' ');
-    return info('OKX news on your coins', news.slice(0, 4).map((n) => {
-      const line = `${tag(n)}  ${n.title}`.trim();
-      return `· ${line.length > 70 ? line.slice(0, 69) + '...' : line}`;
-    }));
-  }
+  if (id === 2) return openNews(screen === 'COIN' ? () => drawCoin() : screen === 'ASSETS' ? () => assets() : () => home());
   if (id === 3) {
     const alerts = await api<any[]>('/api/alerts').catch(() => []);
     // auto-buys are OKX trigger orders (also the ones made in the OKX app); alerts run on this app's server
@@ -1104,6 +1195,19 @@ function gesture(g: Gesture, listIndex?: number) {
     }
     case 'INFO':
       if (g === 'tap' || g === 'double') infoBack();
+      return;
+    case 'NEWS':
+      if (g === 'up' || g === 'down') {
+        const next = Math.max(0, Math.min(newsItems.length - 1, newsSel + (g === 'down' ? 1 : -1)));
+        if (next !== newsSel) { newsSel = next; void drawNews(); }
+      } else if (g === 'tap') void openArticle();
+      else if (g === 'double') void newsBack();
+      return;
+    case 'ARTICLE':
+      if ((g === 'up' || g === 'down') && article) {
+        const next = Math.max(0, Math.min(article.pages.length - 1, article.page + (g === 'down' ? 1 : -1)));
+        if (next !== article.page) { article.page = next; void drawArticle(); }
+      } else if (g === 'tap' || g === 'double') { article = null; screen = 'NEWS'; void drawNews(); }
       return;
   }
 }
