@@ -100,7 +100,7 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, cx: number, y: num
 export type Tile = { name: string; glyph: Glyph; /** a line under the name, e.g. the portfolio total */ sub?: string; /** a count in the corner */ badge?: number };
 
 /** One tile as an image: lit and framed when selected, dimmed otherwise. */
-export function drawTile(t: Tile | null, selected: boolean): HTMLCanvasElement {
+export function drawTile(t: Tile | null, selected = true): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = TILE; c.height = TILE;
   const ctx = c.getContext('2d')!;
@@ -109,7 +109,7 @@ export function drawTile(t: Tile | null, selected: boolean): HTMLCanvasElement {
   const ink = selected ? '#ffffff' : '#4e4e4e';
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.roundRect(2, 2, TILE - 4, TILE - 4, 16);
-  ctx.lineWidth = selected ? 3 : 1.5; ctx.strokeStyle = selected ? ink : '#2c2c2c'; ctx.stroke();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = '#5a5a5a'; ctx.stroke();
   ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = 3;
   glyph(ctx, t.glyph, TILE / 2, t.sub ? 44 : 50);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -155,40 +155,57 @@ function greyIcon(img: CanvasImageSource, size: number, level: number): HTMLCanv
   return c;
 }
 
-export type CoinCard = { ccy: string; value: string; change: string; share: number; icon?: CanvasImageSource | null };
+export type CoinCard = { ccy: string; value: string; change: string | null; qty: string; icon?: CanvasImageSource | null };
 
-/** A coin in the portfolio: logo + ticker, what it is worth, the 24h move, its slice of the portfolio as a bar. */
-export function drawCoinCard(k: CoinCard, selected: boolean): HTMLCanvasElement {
+/** One line: logo, ticker, then the 24h move ("▼2,7%"), shrunk together until it fits w. Returns nothing; draws at (x, cy). */
+export function coinHeader(ctx: CanvasRenderingContext2D, k: { ccy: string; change: string | null; icon?: CanvasImageSource | null }, x: number, cy: number, w: number, ink: string) {
+  const chg = k.change?.replace(/\s+/g, '') ?? '';
+  let s = 17, logo = 24;
+  const width = () => {
+    ctx.font = `700 ${s}px ${FONT}, sans-serif`; const a = ctx.measureText(k.ccy).width;
+    ctx.font = `600 ${s - 3}px ${FONT}, sans-serif`; const b = chg ? ctx.measureText(chg).width + 6 : 0;
+    return logo + 6 + a + b;
+  };
+  while (width() > w && s > 11) { s--; logo = Math.max(18, logo - 1); }
+  if (k.icon) ctx.drawImage(greyIcon(k.icon, logo, 1), x, cy - logo / 2);
+  else {
+    ctx.beginPath(); ctx.arc(x + logo / 2, cy, logo / 2 - 1, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = ink; ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = `700 ${Math.round(logo * 0.55)}px ${FONT}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(k.ccy.replace(/^\+/, '')[0] ?? '', x + logo / 2, cy + 1);
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ink;
+  ctx.font = `700 ${s}px ${FONT}, sans-serif`;
+  const tx = x + logo + 6;
+  ctx.fillText(k.ccy, tx, cy + 1);
+  if (chg) { const a = ctx.measureText(k.ccy).width; ctx.font = `600 ${s - 3}px ${FONT}, sans-serif`; ctx.fillText(chg, tx + a + 6, cy + 1); }
+}
+
+/** A coin in the portfolio: logo, ticker and 24h move on top; what it is worth, big; how much you hold under it. */
+export function drawCoinCard(k: CoinCard): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = TILE; c.height = TILE;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, TILE, TILE);
-  const ink = selected ? '#ffffff' : '#4e4e4e', soft = selected ? '#a8a8a8' : '#3a3a3a';
-  ctx.beginPath(); ctx.roundRect(2, 2, TILE - 4, TILE - 4, 16);
-  ctx.lineWidth = selected ? 3 : 1.5; ctx.strokeStyle = selected ? ink : '#2c2c2c'; ctx.stroke();
-  const L = 14, W = TILE - 2 * L;
-  // logo (or the first letter in a ring) and the ticker
-  if (k.icon) ctx.drawImage(greyIcon(k.icon, 28, selected ? 1 : 0.32), L, 14);
-  else {
-    ctx.beginPath(); ctx.arc(L + 14, 28, 13, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = ink; ctx.stroke();
-    ctx.fillStyle = ink; ctx.font = `700 14px ${FONT}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(k.ccy[0], L + 14, 29);
-  }
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ink;
-  ctx.font = `700 18px ${FONT}, sans-serif`;
-  ctx.fillText(k.ccy.length > 6 ? k.ccy.slice(0, 6) : k.ccy, L + 36, 29);
-  // the value, as big as fits
+  ctx.beginPath(); ctx.roundRect(2, 2, TILE - 4, TILE - 4, 16); ctx.lineWidth = 1.5; ctx.strokeStyle = '#5a5a5a'; ctx.stroke();
+  const L = 12, W = TILE - 2 * L;
+  coinHeader(ctx, k, L, 32, W, '#ffffff');
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   let s = 22;
   do { ctx.font = `700 ${s}px ${FONT}, sans-serif`; } while (ctx.measureText(k.value).width > W && --s > 13);
-  ctx.fillText(k.value, L, 68);
-  // 24h move on the left, share on the right
-  ctx.font = `500 15px ${FONT}, sans-serif`;
-  ctx.fillText(k.change, L, 95);
-  ctx.textAlign = 'right'; ctx.fillStyle = soft;
-  ctx.fillText(`${Math.round(k.share * 100)}%`, TILE - L, 95);
-  // the slice of the portfolio
-  ctx.fillStyle = selected ? '#3a3a3a' : '#1c1c1c';
-  ctx.beginPath(); ctx.roundRect(L, 112, W, 7, 3.5); ctx.fill();
-  ctx.fillStyle = ink;
-  ctx.beginPath(); ctx.roundRect(L, 112, Math.max(7, W * Math.min(1, k.share)), 7, 3.5); ctx.fill();
+  ctx.fillText(k.value, L, 76);
+  ctx.fillStyle = '#9a9a9a';
+  s = 15;
+  do { ctx.font = `500 ${s}px ${FONT}, sans-serif`; } while (ctx.measureText(k.qty).width > W && --s > 11);
+  ctx.fillText(k.qty, L, 106);
+  return c;
+}
+
+/** Home: the coins' header lines (logo, ticker, 24h) for two columns 136 apart, as one image. */
+export function coinStrip(coins: { ccy: string; change: string | null; icon?: CanvasImageSource | null }[], w = 272, h = 32): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+  coins.slice(0, 2).forEach((k, i) => coinHeader(ctx, k, i * 136 + 2, h / 2, 128, '#ffffff'));
   return c;
 }

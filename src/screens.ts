@@ -232,13 +232,16 @@ export const L_LOADING: Layout = { name: 'loading', boxes: [
 ] };
 
 /** Level 1, Home: what the portfolio is worth, how it moved, and how it is split between assets. Nothing else. */
+// The total big; under it up to four coins: logo, ticker and 24h as images (redrawn at most every 30 s), worth and
+// quantity as text (follows the price at text cost).
 export const L_HOME = (menu: MenuItem[]): Layout => ({ name: 'home', menu, boxes: [
   { id: 2, name: 'label', x: M, y: 8, w: 300, h: 32, brightness: 2 },
-  { id: 3, name: 'chg', x: 400, y: 8, w: 160, h: 32, brightness: 3 },
+  { id: 3, name: 'chg', x: 360, y: 8, w: 200, h: 32, brightness: 3 },
+  ...[0, 1, 2, 3].map((i): Box => ({ id: 4 + i, name: `col${i}`, x: M + i * 136, y: 182, w: 134, h: 72, brightness: 3 })),
 ], images: [
-  { id: 4, name: 'hero', x: M, y: 44, w: 288, h: 84 },
-  { id: 5, name: 'allocL', x: 0, y: 166, w: 288, h: 96 },
-  { id: 6, name: 'allocR', x: 288, y: 166, w: 288, h: 96 },
+  { id: 8, name: 'hero', x: M, y: 40, w: 288, h: 84 },
+  { id: 9, name: 'coinsL', x: M, y: 140, w: 272, h: 32 },
+  { id: 10, name: 'coinsR', x: M + 272, y: 140, w: 272, h: 32 },
 ] });
 
 /** Levels 2 and 4 (your assets, market, actions): a title that says where you are + the native list. */
@@ -329,11 +332,13 @@ export const L_BUSY: Layout = { name: 'busy', boxes: [
  * Menus as tiles (like the hub's gallery): a row of four 136 px cards (the lens takes 4 images, at most 144 tall),
  * the selected one lit; what it does in a line under the row. The ring moves one tile; past the 4th, the next page.
  */
+// The cards are static images; the selection is a text mark under the card, so the ring only changes text (~0.1 s)
+// and never resends an image (each one is ~0.3 s over Bluetooth).
 export const L_TILES: Layout = { name: 'tiles', boxes: [
   { id: 2, name: 'title', x: M, y: 4, w: 544, h: 34, brightness: 2 },
-  { id: 3, name: 'desc', x: M, y: 186, w: 544, h: 64, brightness: 3 },
-  { id: 4, name: 'foot', x: M, y: 250, w: 544, h: 34, brightness: 1 },
-], images: [0, 1, 2, 3].map((i) => ({ id: 5 + i, name: `tile${i}`, x: M + i * 136, y: 42, w: 136, h: 136 })) };
+  ...[0, 1, 2, 3].map((i): Box => ({ id: 3 + i, name: `mark${i}`, x: M + i * 136 + 10, y: 176, w: 120, h: 30 })),
+  { id: 7, name: 'desc', x: M, y: 208, w: 544, h: 76, brightness: 3 },
+], images: [0, 1, 2, 3].map((i) => ({ id: 8 + i, name: `tile${i}`, x: M + i * 136, y: 40, w: 136, h: 136 })) };
 
 export const L_LIST: Layout ={ name: 'list', boxes: [
   { id: 2, name: 'title', x: M, y: 12, w: 544, h: 40, brightness: 3 },

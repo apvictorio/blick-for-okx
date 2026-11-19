@@ -16,7 +16,7 @@ import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBr
 import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, L_TILES, PICK_ROWS, type MenuItem } from './screens';
 import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
 import { setLang, savedLang, watchPage, cash, cashUsd, fxRate, setFx, fmt as fmtAny, fmtSig as fmtSigAny, lensLocale, trLens } from './i18n';
-import { drawTile, drawCoinCard, type Glyph, type Tile } from './tiles';
+import { drawTile, drawCoinCard, coinStrip, type Glyph, type Tile } from './tiles';
 // numbers drawn on the lens: in a locale the G2 font can draw
 const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
 const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
@@ -103,20 +103,33 @@ function totals() {
 // ---------- 1 Home
 
 let heroAt = 0, heroText = '', allocAt = 0;
+/** Home: the total big, its 24h move, and the coins you hold the most (logo, ticker, 24h / worth / quantity). */
+let homeStripAt = 0;
 async function home(full = true) {
   screen = 'HOME';
   const t = totals();
-  await screens.show(L_HOME(MENU), {
+  const rows = [...(portfolio?.rows ?? [])].filter((r) => r.qty > 0).sort((a, b) => valueOf(b) - valueOf(a));
+  const shown = rows.length > 4 ? rows.slice(0, 3) : rows;
+  const rest = rows.length > 4 ? rows.slice(3) : [];
+  const texts: Record<string, string> = {
     label: portfolio?.mode === 'demo' ? 'Portfolio  ·  demo' : 'Portfolio',
     chg: `${move(t.chg)}  24h`,
-  });
+  };
+  for (let i = 0; i < 4; i++) {
+    const r = shown[i];
+    texts[`col${i}`] = r ? `${money(valueOf(r))}\n${qty(r.qty)} ${r.ccy}` : i === 3 && rest.length ? `${money(rest.reduce((a, x) => a + valueOf(x), 0))}\n${rest.length} more coins` : '';
+  }
+  await screens.show(L_HOME(MENU), texts);
   if (screen !== 'HOME') return; // the screen changed while the text went out (e.g. a confirm opened): no images here
   const text = money(t.total);
   if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 288, 84)); }
-  if (full || Date.now() - allocAt > 30_000) {
-    allocAt = Date.now();
-    const [l, r] = allocation((portfolio?.rows ?? []).map((x) => ({ label: x.ccy, value: valueOf(x) })));
-    screens.image('allocL', l); screens.image('allocR', r);
+  if (full || Date.now() - homeStripAt > 30_000) {
+    homeStripAt = Date.now();
+    if (full) await Promise.race([loadLogos(rows.slice(0, 4).map((r) => r.ccy)), new Promise((r) => setTimeout(r, 600))]);
+    if (screen !== 'HOME') return;
+    const head = shown.map((r) => ({ ccy: r.ccy, change: r.ccy === 'USDT' ? null : move(chg(r.ccy, r.chg24h)), icon: logos.get(r.ccy) }));
+    if (rest.length) head[3] = { ccy: `+${rest.length}`, change: null, icon: null };
+    screens.image('coinsL', coinStrip(head.slice(0, 2))); screens.image('coinsR', coinStrip(head.slice(2, 4)));
   }
 }
 
@@ -185,14 +198,15 @@ async function assets(fresh = true): Promise<void> {
       name: r.ccy, glyph: 'coins',
       desc: r.ccy === 'USDT'
         ? `${qty(r.qty)} USDT  ·  ready to buy with`
-        : `${qty(r.qty)} ${r.ccy}${p ? `  ·  ${price(p)}` : ''}${pnl}`, // the share is on the card
-      draw: (on) => drawCoinCard({ ccy: r.ccy, value: money(v), change: ch === null ? trLens('cash') : move(ch), share, icon: logos.get(r.ccy) }, on),
+        : `${p ? `${price(p)}  ·  ` : ''}${fmt(share * 100, 0, 0)}% of the portfolio${pnl}`,
+      draw: () => drawCoinCard({ ccy: r.ccy, value: money(v), change: ch === null ? null : move(ch), qty: `${qty(r.qty)} ${r.ccy}`, icon: logos.get(r.ccy) }),
       run: () => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
     };
   });
   if (!list.length) list.push({ name: 'Empty', glyph: 'wallet', desc: 'No coins yet  ·  buy one by voice or from Coins', run: () => openCats() });
   const title = `PORTFOLIO  ·  ${money(total)}${pnlTitle()}`;
-  if (!fresh && screen === 'ASSETS') { tiles = list; tilesTitle = title; tileSel = Math.min(tileSel, list.length - 1); return drawTiles(); }
+  // live: texts every tick, the cards (images) at most every 20 s
+  if (!fresh && screen === 'ASSETS') { tiles = list; tilesTitle = title; tileSel = Math.min(tileSel, list.length - 1); return drawTiles(Date.now() - tilesImagesAt > 20_000); }
   return showTiles(title, list, () => mainMenu(), 'assets', 'ASSETS');
 }
 
@@ -333,7 +347,7 @@ async function refreshCounts() {
 
 // ---------- tiles: the menu and "what can I say" as cards with an icon (like the hub's gallery), 4 per page
 
-type TileItem = Tile & { desc: string; run: () => unknown; /** a card drawn its own way (the portfolio's coins) */ draw?: (selected: boolean) => HTMLCanvasElement };
+type TileItem = Tile & { desc: string; run: () => unknown; /** a card drawn its own way (the portfolio's coins) */ draw?: () => HTMLCanvasElement };
 let tiles: TileItem[] = [], tileSel = 0, tilesTitle = '', tilesKey = '';
 let tilesBack: () => unknown = () => home();
 let tilesDrawing = false, tilesDirty = false;
@@ -342,11 +356,15 @@ async function showTiles(title: string, list: TileItem[], back: () => unknown, m
   screen = key;
   tiles = list; tilesTitle = title; tilesBack = back; tilesKey = memo;
   tileSel = Math.min(lastSel.get(memo) ?? 0, list.length - 1);
-  await drawTiles();
+  tilesPage = -1;
+  await drawTiles(true);
 }
 
-async function drawTiles(): Promise<void> {
-  if (tilesDrawing) { tilesDirty = true; return; } // fast ring: draw the latest position when the bridge is free
+const MARK = '━━━━━';
+let tilesImagesAt = 0;
+/** images: false = only the texts (moving the ring, live values between image refreshes). */
+async function drawTiles(images = true): Promise<void> {
+  if (tilesDrawing) { tilesDirty = true; tilesDirtyImages ||= images; return; } // fast ring: draw the latest position when the bridge is free
   tilesDrawing = true;
   try {
     await loadFont();
@@ -355,16 +373,21 @@ async function drawTiles(): Promise<void> {
       if (screen !== 'TILES' && screen !== 'ASSETS') break;
       const page = Math.floor(tileSel / 4), pages = Math.ceil(tiles.length / 4);
       const dots = pages > 1 ? `  ·  ${Array.from({ length: pages }, (_, i) => (i === page ? '●' : '○')).join(' ')}` : '';
-      const t = tiles[tileSel];
-      await screens.show(L_TILES, { title: tilesTitle + dots, desc: t.desc, foot: 'tap opens   ·   double tap goes back' });
-      for (let i = 0; i < 4; i++) {
-        const it = tiles[page * 4 + i];
-        const on = page * 4 + i === tileSel;
-        screens.image(`tile${i}`, it?.draw ? it.draw(on) : drawTile(it ? { glyph: it.glyph, badge: it.badge, name: trLens(it.name), sub: it.sub && trLens(it.sub) } : null, on));
+      const texts: Record<string, string> = { title: tilesTitle + dots, desc: tiles[tileSel].desc };
+      for (let i = 0; i < 4; i++) texts[`mark${i}`] = page * 4 + i === tileSel ? MARK : '';
+      await screens.show(L_TILES, texts);
+      // the same PNG is never resent (Screens dedups per box): moving inside a page costs no image at all
+      if (images || tilesDirtyImages || page !== tilesPage) {
+        tilesDirtyImages = false; tilesPage = page; tilesImagesAt = Date.now();
+        for (let i = 0; i < 4; i++) {
+          const it = tiles[page * 4 + i];
+          screens.image(`tile${i}`, it?.draw ? it.draw() : drawTile(it ? { glyph: it.glyph, badge: it.badge, name: trLens(it.name), sub: it.sub && trLens(it.sub) } : null));
+        }
       }
     } while (tilesDirty);
   } finally { tilesDrawing = false; }
 }
+let tilesPage = -1, tilesDirtyImages = false;
 
 async function mainMenu(): Promise<void> {
   await Promise.race([refreshCounts(), new Promise((r) => setTimeout(r, 700))]); // a slow OKX never holds the menu
@@ -1016,7 +1039,7 @@ function gesture(g: Gesture, listIndex?: number) {
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
     case 'TILES': case 'ASSETS':
-      if (g === 'up' || g === 'down') { const n = Math.max(0, Math.min(tiles.length - 1, tileSel + (g === 'down' ? 1 : -1))); if (n !== tileSel) { tileSel = n; void drawTiles(); } }
+      if (g === 'up' || g === 'down') { const n = Math.max(0, Math.min(tiles.length - 1, tileSel + (g === 'down' ? 1 : -1))); if (n !== tileSel) { tileSel = n; void drawTiles(false); } }
       else if (g === 'tap') { lastSel.set(tilesKey, tileSel); void tiles[tileSel]?.run(); }
       else if (g === 'double') void tilesBack();
       return;

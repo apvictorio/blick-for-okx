@@ -447,5 +447,7 @@ const dict: Record<string, string> = {
   "Ask what you hold or what a coin is worth": "Tanyakan apa yang Anda punya atau berapa nilai sebuah koin",
   "Ask to add or remove coins you follow": "Minta tambah atau hapus koin di daftar pantau",
   "cash": "kas",
+  "{n} of the portfolio": "{n} dari portofolio",
+  "{n} more coins": "{n} koin lagi",
 };
 export default dict;
