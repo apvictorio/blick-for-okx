@@ -23,6 +23,7 @@ const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
+import { ensureSignedIn } from './auth';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
 type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
@@ -1214,6 +1215,11 @@ async function start() {
   screens.onError = (m) => log('glasses: ' + m);
   await screens.show(L_BUSY, { card: 'OKX on G2\nConnecting to OKX...', foot: '' }); // never a black screen
   animate('thinking');
+  // the app's password first: the phone shows the page, the lens says so (it has no keyboard)
+  if (!(await ensureSignedIn((text) => void screens.show(L_BUSY, { card: text, foot: '' })))) {
+    return showNote("Can't reach the server", 'Check that the backend is running', 0, undefined, 'oops');
+  }
+  await screens.show(L_BUSY, { card: 'OKX on G2\nConnecting to OKX...', foot: '' });
   bridge?.onEvenHubEvent(onEvent);
   bus.actions = {
     command, confirm, cancel: () => cancel(), gesture: (g) => gesture(g), menuItem,

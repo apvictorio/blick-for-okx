@@ -58,6 +58,7 @@ export const bus = {
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OKX-G2': '1' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && (j as any).signIn) { location.reload(); throw new Error('Sign in'); } // session ended: back to the password page
   if (!r.ok) throw new Error((j as any).error ?? r.statusText);
   return j as T;
 }

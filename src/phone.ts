@@ -6,6 +6,7 @@ import {
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
 import { api, bus, type Portfolio, type Row } from './bus';
+import { signOut } from './auth';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Fill = { time: number; side: 'buy' | 'sell'; px: number; qty: number };
@@ -1061,6 +1062,7 @@ function liftFields() {
 }
 
 export function initPhone() {
+  $('#sign-out').onclick = () => void signOut();
   liftFields();
   initTrade();
   initSettings();

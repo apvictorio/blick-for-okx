@@ -262,3 +262,37 @@ test('trigger list: OKX leaves tgtCcy empty, a market buy is dollars and a marke
   assert.equal(sell.qty, 0.5); assert.equal(sell.usd, null);
   assert.equal(t.item({ ...base, side: 'buy', sz: '0.5', tgtCcy: 'base_ccy' }).qty, 0.5);
 });
+
+import { Auth, tokenOf, cookie, COOKIE } from '../server/auth.mjs';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+test('password: create once, sign in, wrong tries lock, sessions expire and end', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-auth-'));
+  let t = 1_000_000;
+  const a = new Auth({ dir, now: () => t });
+  assert.equal(a.hasPassword, false);
+  await assert.rejects(a.login('whatever1'), /Create a password first/);
+  await assert.rejects(a.setup('short'), /At least 8/);
+  const s1 = await a.setup('correct horse');
+  assert.ok(a.valid(s1));
+  await assert.rejects(a.setup('another one'), /already exists/);           // only the first open may create it
+  assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes('correct horse'));
+  assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes(s1)); // only the session's hash on disk
+  // survives a restart
+  const b = new Auth({ dir, now: () => t });
+  assert.ok(b.valid(s1));
+  for (let i = 1; i <= 4; i++) await assert.rejects(b.login('nope nope'), (e) => e.status === 401 && e.triesLeft === 5 - i);
+  await assert.rejects(b.login('nope nope'), (e) => e.status === 401 && e.retryInMs === 30_000);
+  await assert.rejects(b.login('correct horse'), (e) => e.status === 429);   // locked even with the right one
+  t += 30_001;
+  const s2 = await b.login('correct horse');
+  assert.ok(b.valid(s2) && s2 !== s1);
+  b.logout(s2);
+  assert.ok(!b.valid(s2) && b.valid(s1));
+  t += 31 * 86_400_000;
+  assert.ok(!b.valid(s1));                                                   // 30 days
+  assert.equal(tokenOf({ headers: { cookie: `a=1; ${COOKIE}=${s1}; b=2` } }), s1);
+  assert.match(cookie(s1), /HttpOnly; SameSite=Strict/);
+  fs.rmSync(dir, { recursive: true });
+});

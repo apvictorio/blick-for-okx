@@ -20,6 +20,7 @@ import { analyze, ADVICE } from './analysis.mjs';
 import * as stt from './stt.mjs';
 import { icon } from './icons.mjs';
 import { Fx, CURRENCIES } from './fx.mjs';
+import { Auth, AuthError, tokenOf, cookie } from './auth.mjs';
 
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env: rehearsal mode */ }
 
@@ -42,6 +43,7 @@ const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringi
 // prices go to the app at most once per second per coin (the lens can't use more; the socket gives ~6/s)
 const lastSent = new Map();
 const DATA_DIR = process.env.DATA_DIR || path.join(os.homedir(), '.local', 'share', 'okx-g2');
+const auth = new Auth({ dir: DATA_DIR });
 const ALERTS_FILE = path.join(DATA_DIR, 'alerts.json');
 const alerts = new Alerts({
   maxUsd: MAX_ORDER_USD,
@@ -444,7 +446,7 @@ const routes = {
 // Who may call: the API changes money, so a web page in some other tab must not be able to. Every write carries the
 // app's own header (a custom header makes the browser ask first, and this server never says yes to another origin),
 // a foreign Origin is refused, and the Host must be this machine or an IP (a DNS-rebinding page has a domain name).
-// Anyone who can reach the dev server (your Tailscale devices) still can: a login comes later.
+// On top of that, everything under /api/ needs a session (the app's password, server/auth.mjs).
 const APP_HEADER = 'x-okx-g2';
 function allowed(req) {
   const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
@@ -460,6 +462,27 @@ const server = http.createServer(async (req, res) => {
   let why = '';
   try { why = allowed(req); } catch { why = 'origin'; }
   if (why) { log('refused', req.method, path, why); res.writeHead(403, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Not allowed' })); return; }
+  // ---- the password gate: these three are open, everything else needs a session
+  const json = (status, out, headers = {}) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers }).end(JSON.stringify(out));
+  if (path.startsWith('/api/auth/')) {
+    try {
+      if (req.method === 'GET' && path === '/api/auth/state') return json(200, { hasPassword: auth.hasPassword, signedIn: auth.valid(tokenOf(req)) });
+      if (req.method === 'POST' && path === '/api/auth/logout') { auth.logout(tokenOf(req)); return json(200, { ok: true }, { 'Set-Cookie': cookie('') }); }
+      if (req.method === 'POST' && (path === '/api/auth/setup' || path === '/api/auth/login')) {
+        let raw = ''; for await (const c of req) { raw += c; if (raw.length > 2_000) throw new AuthError('Too long'); }
+        const { password } = raw ? JSON.parse(raw) : {};
+        const token = path.endsWith('setup') ? await auth.setup(password) : await auth.login(password);
+        log(path.endsWith('setup') ? 'password created' : 'signed in');
+        return json(200, { ok: true }, { 'Set-Cookie': cookie(token) });
+      }
+      return json(404, { error: 'Not found' });
+    } catch (e) {
+      if (!(e instanceof AuthError)) log('auth error', e.message);
+      if (e.status === 401 || e.status === 429) log('sign-in refused', e.message);
+      return json(e.status ?? 400, { error: e instanceof AuthError ? e.message : 'Bad request', retryInMs: e.retryInMs, triesLeft: e.triesLeft });
+    }
+  }
+  if (path.startsWith('/api/') && !auth.valid(tokenOf(req))) return json(401, { error: 'Sign in', signIn: true });
   if (req.method === 'GET' && path === '/api/events') {
     if (clients.size >= 20) { res.writeHead(503).end(); return; }
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });

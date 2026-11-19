@@ -27,6 +27,22 @@
     .mut { color: var(--mut); }
     .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--mut); }
     [hidden] { display: none !important; }
+    /* password page (src/auth.ts): over everything until there is a session */
+    body.locked .app { visibility: hidden; }
+    .auth { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-items: center; padding: 24px 16px; overflow-y: auto; }
+    .auth-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 10px; }
+    .auth-card .brand { padding: 0 0 20px; }
+    .auth-card h1 { margin: 0; font-size: 28px; line-height: 1.15; letter-spacing: -.02em; }
+    .auth-card > p.mut { margin: 0 0 14px; }
+    .auth-card label { font-size: 13px; color: var(--mut); margin-top: 6px; }
+    .auth-card input { width: 100%; height: 48px; border-radius: 12px; border: 1px solid var(--line2); background: var(--container); color: var(--ink); padding: 0 14px; font-size: 16px; }
+    .auth-card input:focus { outline: none; border-color: var(--lime); }
+    .auth-field { position: relative; }
+    .auth-field input { padding-right: 76px; }
+    .auth-show { position: absolute; right: 6px; top: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--raise); color: var(--ink2); font-size: 13px; cursor: pointer; }
+    .auth-msg { min-height: 20px; margin: 4px 0 0; color: var(--pink); font-size: 14px; }
+    .auth-go { height: 48px; width: 100%; margin-top: 4px; }
+    .auth-go:disabled { opacity: .5; cursor: default; }
 
     /* shell: sidebar on desktop, bottom tabs on phone */
     .app { display: flex; min-height: 100vh; }
@@ -443,6 +459,10 @@
               <label class="fld"><span class="lab">Language you speak to the glasses</span><select id="set-voice" class="field"></select>
                 <small class="mut small" id="set-voice-note"></small></label>
             </div>
+          </div>
+          <div class="card">
+            <p class="label">Account</p>
+            <button class="btn" id="sign-out" type="button">Sign out</button>
           </div>
           <h2 class="sub">Glasses</h2>
           <div class="lens-wrap" id="lens-wrap"><div id="lens" data-no-i18n></div></div>
