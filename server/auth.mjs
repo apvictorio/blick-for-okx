@@ -1,18 +1,17 @@
-// The app's own password. Nothing reaches /api/* without a session; a session starts with the password.
-// The first open has no password yet: the app asks to create one (only then is /api/auth/setup accepted).
+// Accounts: email + password, one per person. Each account has its own OKX key, alerts and settings (space.mjs).
 //
 // - Password: scrypt with a random salt (node:crypto, no dependency); only the hash is on disk.
-// - Session: 32 random bytes in an HttpOnly cookie (the page's scripts never see it); the server keeps only its
-//   SHA-256, on disk, so a restart doesn't log anyone out. 30 days.
-// - Wrong passwords: 5 free tries, then a wait that doubles (30 s, 60 s... up to 15 min). Counted for the whole
-//   server, not per address: there is one account, and an attacker can change address.
-// - Forgot password: a 6-digit code to the recovery email given when the password was made (see startReset).
-// Who the person is (OKX account, a new device) comes later; this is the gate.
+// - Session: 32 random bytes the app keeps and sends as "Authorization: Bearer ...". Not a cookie: the published app
+//   runs from the Even app's WebView and calls this server cross-origin, where cookies don't travel. The server keeps
+//   only the token's SHA-256, on disk, so a restart doesn't sign anyone out. 30 days.
+// - Wrong passwords: counted per email (known or not, so the answer never tells which emails have an account):
+//   5 free tries, then a wait that doubles (30 s, 60 s... up to 15 min).
+// - Forgot password: a 6-digit code to the account's email, 15 minutes, 5 tries; then a new password, and every
+//   session of that account ends. Asking for a code always answers the same, account or not.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const COOKIE = 'okxg2_session';
 export const SESSION_DAYS = 30;
 export const MIN_LEN = 8;
 const MAX_LEN = 128;
@@ -20,21 +19,38 @@ const FREE_TRIES = 5;
 const CODE_MINUTES = 15;
 const CODE_TRIES = 5;
 const RESEND_GAP_MS = 60_000;
+const SIGNUPS_PER_HOUR = 30;
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw.normalize('NFC'), salt, 64, SCRYPT, (e, k) => (e ? no(e) : ok(k))));
+// a hash nobody's password matches: unknown emails cost the same time as known ones
+const DUMMY = { salt: crypto.randomBytes(16).toString('base64'), hash: crypto.randomBytes(64).toString('base64') };
 
 export class AuthError extends Error {
   constructor(msg, status = 400, extra = {}) { super(msg); this.status = status; Object.assign(this, extra); }
 }
 
-export class Auth {
+export const normEmail = (email) => String(email ?? '').trim().toLowerCase();
+export function checkEmail(email) {
+  const e = normEmail(email);
+  if (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) throw new AuthError('Type a valid email');
+  return e;
+}
+export function mask(email) {
+  if (!email) return null;
+  const [user, domain] = email.split('@');
+  return `${user.slice(0, Math.min(2, user.length - 1))}${'*'.repeat(Math.max(1, user.length - 2))}@${domain}`;
+}
+
+export class Accounts {
   constructor({ dir, now = () => Date.now() }) {
-    this.file = path.join(dir, 'auth.json');
+    this.file = path.join(dir, 'accounts.json');
     this.now = now;
-    this.fails = 0;
-    this.lockedUntil = 0;
-    this.data = (() => { try { return JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { return { password: null, sessions: {} }; } })();
+    this.locks = new Map();     // email -> { fails, until }  (memory: a restart forgives, which is fine)
+    this.asked = new Map();     // email -> [times a code was asked]  (memory, for emails without an account too)
+    this.signups = [];          // times of the last signups (a flood of new accounts is refused)
+    this.data = (() => { try { return JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { return {}; } })();
+    this.data.users ??= {};
     this.data.sessions ??= {};
   }
 
@@ -45,146 +61,138 @@ export class Auth {
     fs.renameSync(tmp, this.file);
   }
 
-  get hasPassword() { return Boolean(this.data.password); }
+  ids() { return Object.keys(this.data.users); }
+  emailOf(uid) { return this.data.users[uid]?.email ?? null; }
+  uidOf(email) { const e = normEmail(email); return Object.keys(this.data.users).find((id) => this.data.users[id].email === e) ?? null; }
 
   #check(pw) {
     if (typeof pw !== 'string' || pw.length < MIN_LEN) throw new AuthError(`At least ${MIN_LEN} characters`);
     if (pw.length > MAX_LEN) throw new AuthError('Too long');
   }
 
-  #newSession() {
+  async #hashOf(pw) {
+    const salt = crypto.randomBytes(16);
+    return { salt: salt.toString('base64'), hash: (await scrypt(pw, salt)).toString('base64'), set: this.now() };
+  }
+
+  async #matches(pw, stored) {
+    if (typeof pw !== 'string' || pw.length > MAX_LEN) pw = '';
+    const got = await scrypt(pw, Buffer.from(stored.salt, 'base64'));
+    return crypto.timingSafeEqual(got, Buffer.from(stored.hash, 'base64'));
+  }
+
+  /** The password of `email` (or of nobody), counted against the wrong-tries limit of that email. */
+  async #verify(email, pw) {
+    const lock = this.locks.get(email) ?? { fails: 0, until: 0 };
+    const wait = lock.until - this.now();
+    if (wait > 0) throw new AuthError('Too many tries', 429, { retryInMs: wait });
+    const uid = this.uidOf(email);
+    const ok = await this.#matches(pw, uid ? this.data.users[uid].password : DUMMY);
+    if (ok && uid) { this.locks.delete(email); return uid; }
+    lock.fails++;
+    this.locks.set(email, lock);
+    if (lock.fails >= FREE_TRIES) {
+      const ms = Math.min(15 * 60_000, 30_000 * 2 ** (lock.fails - FREE_TRIES));
+      lock.until = this.now() + ms;
+      throw new AuthError('Wrong email or password', 401, { retryInMs: ms });
+    }
+    throw new AuthError('Wrong email or password', 401, { triesLeft: FREE_TRIES - lock.fails });
+  }
+
+  #newSession(uid) {
     const token = crypto.randomBytes(32).toString('base64url');
     const now = this.now();
-    // drop the expired ones while we are here
     for (const [k, s] of Object.entries(this.data.sessions)) if (s.exp < now) delete this.data.sessions[k];
-    this.data.sessions[sha(token)] = { exp: now + SESSION_DAYS * 86_400_000, created: now };
+    this.data.sessions[sha(token)] = { uid, exp: now + SESSION_DAYS * 86_400_000, created: now };
     this.#save();
     return token;
   }
 
-  /** The recovery email, partly hidden (the sign-in page shows where the code will go). */
-  get maskedEmail() {
-    const e = this.data.email;
-    if (!e) return null;
-    const [user, domain] = e.split('@');
-    return `${user.slice(0, Math.min(2, user.length - 1))}${'*'.repeat(Math.max(1, user.length - 2))}@${domain}`;
-  }
-
-  #checkEmail(email) {
-    const e = String(email ?? '').trim().toLowerCase();
-    if (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) throw new AuthError('Type a valid email');
-    return e;
-  }
-
-  async #setPassword(pw) {
-    const salt = crypto.randomBytes(16);
-    const hash = await scrypt(pw, salt);
-    return { salt: salt.toString('base64'), hash: hash.toString('base64'), set: this.now() };
-  }
-
-  /** The password, counted against the wrong-tries limit (sign-in and changing the email). */
-  async #verify(pw) {
-    const wait = this.lockedUntil - this.now();
-    if (wait > 0) throw new AuthError('Too many tries', 429, { retryInMs: wait });
-    if (typeof pw !== 'string' || pw.length > MAX_LEN) pw = '';
-    const { salt, hash } = this.data.password;
-    const got = await scrypt(pw, Buffer.from(salt, 'base64'));
-    if (!crypto.timingSafeEqual(got, Buffer.from(hash, 'base64'))) {
-      this.fails++;
-      if (this.fails >= FREE_TRIES) {
-        const ms = Math.min(15 * 60_000, 30_000 * 2 ** (this.fails - FREE_TRIES));
-        this.lockedUntil = this.now() + ms;
-        throw new AuthError('Wrong password', 401, { retryInMs: ms });
-      }
-      throw new AuthError('Wrong password', 401, { triesLeft: FREE_TRIES - this.fails });
-    }
-    this.fails = 0; this.lockedUntil = 0;
-  }
-
-  /** First open only: creates the password (and the recovery email) and returns a session token. */
-  async setup(pw, email) {
-    if (this.hasPassword) throw new AuthError('A password already exists', 409);
+  async signup(email, pw) {
+    const e = checkEmail(email);
     this.#check(pw);
-    const e = this.#checkEmail(email);
-    const password = await this.#setPassword(pw);
-    if (this.hasPassword) throw new AuthError('A password already exists', 409); // two first opens at once
-    Object.assign(this.data, { password, email: e });
-    return this.#newSession();
-  }
-
-  async login(pw) {
-    if (!this.hasPassword) throw new AuthError('Create a password first', 409);
-    await this.#verify(pw);
-    return this.#newSession();
-  }
-
-  /** Signed in, with the password again (a borrowed session must not be able to move the recovery elsewhere). */
-  async setEmail(token, pw, email) {
-    if (!this.valid(token)) throw new AuthError('Sign in', 401);
-    const e = this.#checkEmail(email);
-    await this.#verify(pw);
-    this.data.email = e;
-    this.#save();
-    return this.maskedEmail;
-  }
-
-  // ---- forgot password: a 6-digit code to the recovery email, 15 minutes, 5 tries; then a new password.
-  // Only the code's hash is kept. Sending: one per minute, five per hour (each one replaces the last).
-
-  /** Makes a new code. Returns { code, email } for the caller to send. */
-  startReset() {
-    if (!this.hasPassword) throw new AuthError('Create a password first', 409);
-    if (!this.data.email) throw new AuthError('No recovery email on this account', 409);
     const now = this.now();
-    const sent = (this.data.reset?.sent ?? []).filter((t) => t > now - 3_600_000);
-    const last = sent.at(-1) ?? 0;
-    if (now - last < RESEND_GAP_MS) throw new AuthError('Wait a minute before asking for another code', 429, { retryInMs: RESEND_GAP_MS - (now - last) });
-    if (sent.length >= 5) throw new AuthError('Too many codes. Try again later', 429, { retryInMs: sent[0] + 3_600_000 - now });
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
-    this.data.reset = { hash: sha(code), exp: now + CODE_MINUTES * 60_000, tries: 0, sent: [...sent, now] };
-    this.#save();
-    return { code, email: this.data.email };
+    this.signups = this.signups.filter((t) => t > now - 3_600_000);
+    if (this.signups.length >= SIGNUPS_PER_HOUR) throw new AuthError('Too many new accounts right now. Try again later', 429);
+    if (this.uidOf(e)) throw new AuthError('There is already an account with this email. Sign in instead', 409);
+    const password = await this.#hashOf(pw);
+    if (this.uidOf(e)) throw new AuthError('There is already an account with this email. Sign in instead', 409);
+    const uid = crypto.randomBytes(8).toString('hex');
+    this.data.users[uid] = { email: e, password, created: now };
+    this.signups.push(now);
+    return { uid, token: this.#newSession(uid) };
   }
 
-  /** The code from the email and a new password: every old session ends, a new one starts here. */
-  async finishReset(code, pw) {
-    const r = this.data.reset;
-    const now = this.now();
-    if (!r?.hash || r.exp < now) throw new AuthError('This code expired. Ask for a new one', 410);
-    this.#check(pw);
-    if (!crypto.timingSafeEqual(Buffer.from(sha(String(code ?? '').trim())), Buffer.from(r.hash))) {
-      r.tries++;
-      if (r.tries >= CODE_TRIES) { delete r.hash; this.#save(); throw new AuthError('Too many wrong codes. Ask for a new one', 410); }
-      this.#save();
-      throw new AuthError('Wrong code', 401, { triesLeft: CODE_TRIES - r.tries });
-    }
-    this.data.password = await this.#setPassword(pw);
-    this.data.reset = { sent: r.sent };   // the code is spent
-    this.data.sessions = {};              // whoever had a session before is out
-    this.fails = 0; this.lockedUntil = 0;
-    return this.#newSession();
+  async login(email, pw) {
+    const uid = await this.#verify(normEmail(email), pw);
+    return { uid, token: this.#newSession(uid) };
   }
 
-  valid(token) {
-    if (!token || !this.hasPassword) return false;
+  /** The account a token belongs to, or null. */
+  session(token) {
+    if (!token) return null;
     const s = this.data.sessions[sha(token)];
-    return Boolean(s && s.exp > this.now());
+    return s && s.exp > this.now() && this.data.users[s.uid] ? s.uid : null;
   }
 
   logout(token) {
     if (token && this.data.sessions[sha(token)]) { delete this.data.sessions[sha(token)]; this.#save(); }
   }
+
+  /** Signed in, with the password again (a borrowed session must not be able to take the account elsewhere). */
+  async setEmail(uid, pw, email) {
+    const e = checkEmail(email);
+    await this.#verify(this.emailOf(uid), pw);
+    const other = this.uidOf(e);
+    if (other && other !== uid) throw new AuthError('There is already an account with this email', 409);
+    this.data.users[uid].email = e;
+    this.#save();
+    return e;
+  }
+
+  /**
+   * A new code for `email`. Returns { code, email, uid } to send, or null when there is no such account (the caller
+   * answers the same either way). Limits per email: one a minute, five an hour; each code replaces the last.
+   */
+  startReset(email) {
+    const e = normEmail(email);
+    const now = this.now();
+    const asked = (this.asked.get(e) ?? []).filter((t) => t > now - 3_600_000);
+    const last = asked.at(-1) ?? 0;
+    if (now - last < RESEND_GAP_MS) throw new AuthError('Wait a minute before asking for another code', 429, { retryInMs: RESEND_GAP_MS - (now - last) });
+    if (asked.length >= 5) throw new AuthError('Too many codes. Try again later', 429, { retryInMs: asked[0] + 3_600_000 - now });
+    this.asked.set(e, [...asked, now]);
+    const uid = this.uidOf(e);
+    if (!uid) return null;
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    this.data.users[uid].reset = { hash: sha(code), exp: now + CODE_MINUTES * 60_000, tries: 0 };
+    this.#save();
+    return { code, email: e, uid };
+  }
+
+  /** The code from the email and a new password: every session of the account ends, a new one starts here. */
+  async finishReset(email, code, pw) {
+    const uid = this.uidOf(email);
+    const u = uid && this.data.users[uid];
+    const r = u?.reset;
+    if (!r?.hash || r.exp < this.now()) throw new AuthError('This code expired. Ask for a new one', 410);
+    this.#check(pw);
+    if (!crypto.timingSafeEqual(Buffer.from(sha(String(code ?? '').trim())), Buffer.from(r.hash))) {
+      r.tries++;
+      if (r.tries >= CODE_TRIES) { delete u.reset; this.#save(); throw new AuthError('Too many wrong codes. Ask for a new one', 410); }
+      this.#save();
+      throw new AuthError('Wrong code', 401, { triesLeft: CODE_TRIES - r.tries });
+    }
+    u.password = await this.#hashOf(pw);
+    delete u.reset;
+    for (const [k, s] of Object.entries(this.data.sessions)) if (s.uid === uid) delete this.data.sessions[k];
+    this.locks.delete(u.email);
+    return { uid, token: this.#newSession(uid) };
+  }
 }
 
-/** The session token from a request's Cookie header. */
-export function tokenOf(req) {
-  const m = String(req.headers.cookie ?? '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([A-Za-z0-9_-]+)`));
+/** The session token from "Authorization: Bearer ...". */
+export function bearer(req) {
+  const m = String(req.headers.authorization ?? '').match(/^Bearer ([A-Za-z0-9_-]{20,})$/);
   return m ? m[1] : '';
-}
-
-/** Set-Cookie for a session (or for clearing it). Not `Secure`: the dev server is plain http over Tailscale. */
-export function cookie(token) {
-  return token
-    ? `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_DAYS * 86_400}`
-    : `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
 }

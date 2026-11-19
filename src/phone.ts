@@ -7,6 +7,7 @@ import {
 } from 'lightweight-charts';
 import { api, bus, type Portfolio, type Row } from './bus';
 import { signOut, mountAccount } from './auth';
+import { url } from './config';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 type Fill = { time: number; side: 'buy' | 'sell'; px: number; qty: number };
@@ -33,7 +34,7 @@ function coinIcon(ccy: string, size = 32): HTMLElement {
   const img = new Image(size, size);
   img.alt = ''; img.decoding = 'async'; // not lazy: a lazy image outside the page never loads
   img.onload = () => box.replaceChildren(img);
-  img.src = `/api/icon/${encodeURIComponent(ccy)}`;
+  img.src = url(`/api/icon/${encodeURIComponent(ccy)}`);
   return box;
 }
 // numbers and dollars the way the interface language writes them (i18n.ts)

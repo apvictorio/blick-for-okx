@@ -263,73 +263,94 @@ test('trigger list: OKX leaves tgtCcy empty, a market buy is dollars and a marke
   assert.equal(t.item({ ...base, side: 'buy', sz: '0.5', tgtCcy: 'base_ccy' }).qty, 0.5);
 });
 
-import { Auth, tokenOf, cookie, COOKIE } from '../server/auth.mjs';
+import { Accounts, bearer } from '../server/auth.mjs';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-test('password: create once, sign in, wrong tries lock, sessions expire and end', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-auth-'));
+import { Vault } from '../server/vault.mjs';
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-auth-'));
+
+test('accounts: sign up by email, sign in, sessions per account, wrong tries lock per email without telling who exists', async () => {
+  const dir = tmp();
   let t = 1_000_000;
-  const a = new Auth({ dir, now: () => t });
-  assert.equal(a.hasPassword, false);
-  await assert.rejects(a.login('whatever1'), /Create a password first/);
-  await assert.rejects(a.setup('short', 'me@example.com'), /At least 8/);
-  await assert.rejects(a.setup('correct horse', 'not-an-email'), /valid email/);
-  const s1 = await a.setup('correct horse', 'me@example.com');
-  assert.ok(a.valid(s1));
-  await assert.rejects(a.setup('another one', 'x@example.com'), /already exists/);           // only the first open may create it
-  assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes('correct horse'));
-  assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes(s1)); // only the session's hash on disk
-  // survives a restart
-  const b = new Auth({ dir, now: () => t });
-  assert.ok(b.valid(s1));
-  for (let i = 1; i <= 4; i++) await assert.rejects(b.login('nope nope'), (e) => e.status === 401 && e.triesLeft === 5 - i);
-  await assert.rejects(b.login('nope nope'), (e) => e.status === 401 && e.retryInMs === 30_000);
-  await assert.rejects(b.login('correct horse'), (e) => e.status === 429);   // locked even with the right one
+  const a = new Accounts({ dir, now: () => t });
+  await assert.rejects(a.signup('not-an-email', 'correct horse'), /valid email/);
+  await assert.rejects(a.signup('me@example.com', 'short'), /At least 8/);
+  const me = await a.signup(' Me@Example.com ', 'correct horse');
+  const you = await a.signup('you@example.com', 'battery staple');
+  assert.notEqual(me.uid, you.uid);
+  await assert.rejects(a.signup('me@example.com', 'another one'), /already an account/);
+  assert.equal(a.session(me.token), me.uid);
+  assert.equal(a.session(you.token), you.uid);
+  const disk = fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8');
+  assert.ok(!disk.includes('correct horse') && !disk.includes(me.token));   // only hashes on disk
+  // a restart keeps sessions
+  const b = new Accounts({ dir, now: () => t });
+  assert.equal(b.session(me.token), me.uid);
+  // wrong password and unknown email answer the same
+  await assert.rejects(b.login('me@example.com', 'nope nope'), (e) => e.status === 401 && e.message === 'Wrong email or password' && e.triesLeft === 4);
+  await assert.rejects(b.login('ghost@example.com', 'nope nope'), (e) => e.status === 401 && e.message === 'Wrong email or password' && e.triesLeft === 4);
+  for (let i = 0; i < 3; i++) await assert.rejects(b.login('me@example.com', 'nope nope'), (e) => e.status === 401);
+  await assert.rejects(b.login('me@example.com', 'nope nope'), (e) => e.retryInMs === 30_000);
+  await assert.rejects(b.login('me@example.com', 'correct horse'), (e) => e.status === 429);  // locked even with the right one
+  assert.equal((await b.login('you@example.com', 'battery staple')).uid, you.uid);            // other emails unaffected
   t += 30_001;
-  const s2 = await b.login('correct horse');
-  assert.ok(b.valid(s2) && s2 !== s1);
-  b.logout(s2);
-  assert.ok(!b.valid(s2) && b.valid(s1));
+  const s2 = await b.login('ME@example.com', 'correct horse');
+  assert.equal(s2.uid, me.uid);
+  b.logout(s2.token);
+  assert.equal(b.session(s2.token), null);
   t += 31 * 86_400_000;
-  assert.ok(!b.valid(s1));                                                   // 30 days
-  assert.equal(tokenOf({ headers: { cookie: `a=1; ${COOKIE}=${s1}; b=2` } }), s1);
-  assert.match(cookie(s1), /HttpOnly; SameSite=Strict/);
+  assert.equal(b.session(me.token), null);                                                    // 30 days
+  assert.equal(bearer({ headers: { authorization: `Bearer ${me.token}` } }), me.token);
+  assert.equal(bearer({ headers: { authorization: 'Bearer short' } }), '');
   fs.rmSync(dir, { recursive: true });
 });
 
-test('forgot password: code by email, limits, new password ends every session; email change needs the password', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-auth-'));
+test('forgot password: code to the account email, same answer for unknown emails, new password ends that account\'s sessions', async () => {
+  const dir = tmp();
   let t = 5_000_000;
-  const a = new Auth({ dir, now: () => t });
-  const s1 = await a.setup('first password', 'Lucas.Test@Example.com');
-  assert.equal(a.maskedEmail, 'lu********@example.com');
-  const { code, email } = a.startReset();
-  assert.match(code, /^\d{6}$/); assert.equal(email, 'lucas.test@example.com');
-  assert.ok(!fs.readFileSync(path.join(dir, 'auth.json'), 'utf8').includes(`"${code}"`)); // only its hash
-  assert.throws(() => a.startReset(), (e) => e.status === 429);              // one per minute
-  const wrong = code === '000000' ? '111111' : '000000';
-  await assert.rejects(a.finishReset(wrong, 'new password 1'), (e) => e.status === 401 && e.triesLeft === 4);
-  await assert.rejects(a.finishReset(code, 'short'), /At least 8/);
-  const s2 = await a.finishReset(code, 'new password 1');
-  assert.ok(a.valid(s2) && !a.valid(s1));                                     // the old session is out
-  await assert.rejects(a.finishReset(code, 'again password'), (e) => e.status === 410); // spent
-  await assert.rejects(a.login('first password'), /Wrong password/);
-  assert.ok(a.valid(await a.login('new password 1')));
-  // 5 wrong codes kill the code; expiry after 15 min
-  t += 61_000; let c = a.startReset().code;
-  for (let i = 0; i < 4; i++) await assert.rejects(a.finishReset(c === '000000' ? '111111' : '000000', 'whatever 123'), (e) => e.status === 401);
-  await assert.rejects(a.finishReset(c === '000000' ? '111111' : '000000', 'whatever 123'), (e) => e.status === 410);
-  await assert.rejects(a.finishReset(c, 'whatever 123'), (e) => e.status === 410);
-  t += 61_000; c = a.startReset().code; t += 15 * 60_000 + 1;
-  await assert.rejects(a.finishReset(c, 'whatever 123'), /expired/);
-  // at most 5 codes an hour
-  for (let i = 0; i < 2; i++) { t += 61_000; a.startReset(); }
-  t += 61_000; assert.throws(() => a.startReset(), /Too many codes/);
-  // changing the email: needs a session and the password
-  await assert.rejects(a.setEmail('nope', 'new password 1', 'b@example.com'), (e) => e.status === 401);
-  await assert.rejects(a.setEmail(s2, 'wrong pass 1', 'b@example.com'), /Wrong password/);
-  assert.equal(await a.setEmail(s2, 'new password 1', 'bob@example.com'), 'bo*@example.com');
+  const a = new Accounts({ dir, now: () => t });
+  const me = await a.signup('lucas.test@example.com', 'first password');
+  const you = await a.signup('you@example.com', 'battery staple');
+  assert.equal(a.startReset('ghost@example.com'), null);                                     // no account: nothing to send
+  const r = a.startReset('Lucas.Test@example.com');
+  assert.match(r.code, /^\d{6}$/); assert.equal(r.uid, me.uid);
+  assert.ok(!fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8').includes(`"${r.code}"`));
+  assert.throws(() => a.startReset('lucas.test@example.com'), (e) => e.status === 429);    // one a minute
+  const wrong = r.code === '000000' ? '111111' : '000000';
+  await assert.rejects(a.finishReset('lucas.test@example.com', wrong, 'new password 1'), (e) => e.status === 401 && e.triesLeft === 4);
+  await assert.rejects(a.finishReset('ghost@example.com', r.code, 'new password 1'), (e) => e.status === 410);
+  const s2 = await a.finishReset('lucas.test@example.com', r.code, 'new password 1');
+  assert.equal(a.session(me.token), null);                                                    // old session out
+  assert.equal(a.session(s2.token), me.uid);
+  assert.equal(a.session(you.token), you.uid);                                                // other accounts untouched
+  await assert.rejects(a.finishReset('lucas.test@example.com', r.code, 'again password'), (e) => e.status === 410);
+  // five wrong codes kill it; expiry
+  t += 61_000; let c = a.startReset('lucas.test@example.com').code;
+  const bad = c === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 4; i++) await assert.rejects(a.finishReset('lucas.test@example.com', bad, 'whatever 123'), (e) => e.status === 401);
+  await assert.rejects(a.finishReset('lucas.test@example.com', bad, 'whatever 123'), (e) => e.status === 410);
+  t += 61_000; c = a.startReset('lucas.test@example.com').code; t += 15 * 60_000 + 1;
+  await assert.rejects(a.finishReset('lucas.test@example.com', c, 'whatever 123'), /expired/);
+  // changing the email: the password, and not one another account has
+  await assert.rejects(a.setEmail(me.uid, 'wrong pass 1', 'b@example.com'), /Wrong email or password/);
+  await assert.rejects(a.setEmail(me.uid, 'new password 1', 'you@example.com'), /already an account/);
+  assert.equal(await a.setEmail(me.uid, 'new password 1', 'Bob@example.com'), 'bob@example.com');
+  assert.equal((await a.login('bob@example.com', 'new password 1')).uid, me.uid);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('vault: OKX keys sealed per account, unreadable with another secret, never in plain text on disk', () => {
+  const dir = tmp();
+  const v = new Vault({ secret: 'one secret', dir });
+  const creds = { key: 'k-123', secret: 's-456', passphrase: 'p-789' };
+  v.write(path.join(dir, 'u1'), creds);
+  assert.deepEqual(v.read(path.join(dir, 'u1')), creds);
+  assert.ok(!fs.readFileSync(path.join(dir, 'u1', 'okx.json'), 'utf8').includes('s-456'));
+  assert.equal(new Vault({ secret: 'another', dir }).read(path.join(dir, 'u1')), null);
+  assert.equal(v.read(path.join(dir, 'nobody')), null);
+  v.remove(path.join(dir, 'u1'));
+  assert.equal(v.read(path.join(dir, 'u1')), null);
   fs.rmSync(dir, { recursive: true });
 });
 

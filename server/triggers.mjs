@@ -152,5 +152,6 @@ export class Triggers {
     for (const i of items) if (i.status === 'waiting') this.known.set(i.id, i);
   }
 
-  start() { if (this.native) { void this.poll(); setInterval(() => void this.poll(), POLL_MS).unref(); } }
+  start() { if (this.native) { void this.poll(); this.timer = setInterval(() => void this.poll(), POLL_MS); this.timer.unref(); } }
+  stop() { clearInterval(this.timer); }
 }

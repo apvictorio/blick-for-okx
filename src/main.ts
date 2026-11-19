@@ -24,6 +24,7 @@ import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } fr
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 import { ensureSignedIn } from './auth';
+import { call, url } from './config';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
 type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
@@ -182,7 +183,8 @@ function loadLogos(coins: string[]): Promise<unknown> {
     const img = new Image();
     img.onload = () => { logos.set(c, img); done(); };
     img.onerror = () => { logos.set(c, null); done(); };
-    img.src = `/api/icon/${c}`;
+    img.crossOrigin = 'anonymous'; // drawn on a canvas for the lens: a cross-origin image without CORS would taint it
+    img.src = url(`/api/icon/${c}`);
   })));
 }
 
@@ -972,7 +974,7 @@ async function stopListening() {
   const pcm = new Uint8Array(r.size);
   let off = 0; for (const p of r.parts) { pcm.set(p, off); off += p.length; }
   await showNote('Got it...', '', 0, undefined, 'thinking');
-  const res = await fetch(`/api/voice${coin ? `?coin=${coin.ccy}` : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-OKX-G2': '1' }, body: pcm })
+  const res = await call(`/api/voice${coin ? `?coin=${coin.ccy}` : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm })
     .then((x) => x.json()).catch((e) => ({ error: String(e) }));
   if (res.error) return showNote(`Couldn't understand\n${res.error}`, '', 3500, undefined, 'oops');
   log(`heard: "${res.text}"`);
@@ -1123,10 +1125,17 @@ let fxCodeNow = 'USD';
 function listen() {
   let lastDraw = 0, retry = 1000, connectedOnce = false, heard = Date.now(), es: EventSource | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  const connect = () => {
+  const connect = async () => {
     clearTimeout(retryTimer);
     es?.close(); // the old one, if any: never two
-    const mine = new EventSource('/api/events');
+    es = null;
+    // a one-use ticket for the link (an EventSource can't send the session header, and the token stays out of URLs)
+    const tk = await call('/api/events/ticket', { method: 'POST' }).then(async (r) => {
+      if (r.status === 401) { location.reload(); return null; } // signed out elsewhere: back to the sign-in page
+      return r.ok ? ((await r.json()) as { ticket: string }).ticket : null;
+    }).catch(() => null);
+    if (!tk) { retryTimer = setTimeout(() => void connect(), retry); retry = Math.min(retry * 2, 15_000); return; }
+    const mine = new EventSource(url(`/api/events?ticket=${tk}`));
     es = mine;
     heard = Date.now();
     // the server pings every 5 s: 12 s of silence = a dead link the browser didn't notice (seen behind the Vite proxy
@@ -1166,6 +1175,8 @@ function listen() {
       void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
     });
     mine.addEventListener('alerts', () => bus.emit('rules', null));
+    // the account's OKX key was connected or removed (here or on another phone): everything loads again
+    mine.addEventListener('reload', () => location.reload());
     mine.addEventListener('watchlist', (e) => { watch = JSON.parse((e as MessageEvent).data); bus.emit('watchlist', watch); });
     // an order filled anywhere (this app, the other surface, an auto-buy): balances changed
     mine.addEventListener('order', (e) => {
@@ -1177,15 +1188,16 @@ function listen() {
       if (mine.readyState !== EventSource.CLOSED || es !== mine) return; // the browser is retrying, or this one was replaced
       mine.close();
       log(`server connection lost, retrying in ${retry / 1000} s`);
-      retryTimer = setTimeout(connect, retry);
+      retryTimer = setTimeout(() => void connect(), retry);
       retry = Math.min(retry * 2, 15_000);
     };
   };
-  connect();
+  void connect();
   setInterval(() => {
     if (Date.now() - heard < 12_000) return;
+    heard = Date.now(); // one reconnect at a time while the ticket is fetched
     log('server silent for 12 s, reconnecting');
-    connect();
+    void connect();
   }, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void resync(); });
 }

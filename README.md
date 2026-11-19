@@ -31,7 +31,7 @@ Design rules: one thing on screen, a few words. Nothing vague becomes an order (
 G2 glasses ⇄ BLE ⇄ Even app (WebView: this app, src/) ⇄ HTTP + SSE ⇄ backend (server/) ⇄ OKX API v5 (demo)
 ```
 
-- **`server/`** (Node 22, no dependencies): holds the OKX key, signs requests, runs the alert engine, pushes prices (max 1/s per coin; OKX sends ~6/s) and alerts to the app.
+- **`server/`** (Node 22, no dependencies): accounts (email + password, `auth.mjs`), one space per account with its own OKX key, alerts, auto-buys, settings and watchlist (`space.mjs`), the OKX keys sealed with AES-256-GCM (`vault.mjs`), speech-to-text (Whisper, in-process), and one prices socket shared by every account (max 1 price/s per coin to each app).
 - **`src/`** (TypeScript + Vite + Even Hub SDK): two surfaces in the same WebView.
   - **Glasses** (`main.ts`, `screens.ts`): one thing per screen, columns as separate boxes (the G2 font is proportional), only glyphs the firmware font has (`lensSafe()` drops the rest, also in the preview), works with the ring alone.
   - **Phone** (`phone.ts`): portfolio, candlestick chart with volume, your fills and alert levels ([TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/), Apache-2.0), alerts, and a live mirror of the lens.
@@ -43,9 +43,9 @@ Requires Node.js 22+.
 
 ```bash
 npm install
-cp .env.example .env      # optional: add an OKX DEMO key (see below)
+cp .env.example .env      # optional locally; see the comments inside
 npm run server            # backend on 127.0.0.1:8796
-npm run dev               # app on 127.0.0.1:5174
+npm run dev               # app on 127.0.0.1:5174 (proxies /api to the backend)
 ```
 
 Open http://127.0.0.1:5174 in a browser, or in the Even Hub simulator:
@@ -55,11 +55,17 @@ npm install -g @evenrealities/evenhub-simulator
 evenhub-simulator http://127.0.0.1:5174
 ```
 
-**Modes**
-- **Rehearsal** (no key in `.env`): sample portfolio priced with live OKX data; orders are simulated locally, nothing is sent.
-- **Demo** (key in `.env`): real OKX demo trading account. Create the key at okx.com → Trade → Demo Trading → Personal Center → Demo Trading API. Permissions: **Read + Trade, never Withdraw**.
+**Accounts.** The first screen signs in or creates an account (email + password). "Forgot password?" emails a 6-digit code (with `RESEND_API_KEY` + `MAIL_FROM`; without them, in development, the code is printed in the server log).
 
-**On a real G2:** run `HOST=<your LAN or Tailscale IP> npm run dev`, put that URL in `app.json` → `permissions.network.whitelist`, and open it from the Even app (developer mode). `evenhub qr` generates a QR code for the dev server.
+**Modes, per account**
+- **Rehearsal** (no OKX key yet): sample portfolio priced with live OKX data; orders are simulated, nothing is sent. Anyone can try the app this way right after signing up.
+- **Demo**: Settings > Account > Connect OKX, with an OKX **demo trading** key (okx.com → Trade → Demo trading → profile → Demo Trading API → Create; **Read + Trade, never Withdraw**). The server checks the key with OKX and refuses live-trading keys and keys that can withdraw.
+
+**Publishing.** The app (`src/`, built into an `.ehpk`) runs in the Even app; the backend runs on a server of its own:
+1. Backend on a host with HTTPS in front (e.g. Caddy). Set `APP_SECRET` (seals the OKX keys), `HOST=127.0.0.1`, `PORT`, `RESEND_API_KEY`, `MAIL_FROM`. Whisper small needs ~2 GB of RAM.
+2. `VITE_API_BASE=https://your-backend npm run build`, put that URL in `app.json` → `permissions.network.whitelist`, then `evenhub pack app.json dist -o okx-g2.ehpk`.
+
+**On a real G2 during development:** `HOST=<your LAN or Tailscale IP> npm run dev`, whitelist that URL in `app.json`, and open it from the Even app (developer mode); `evenhub qr` makes the QR code.
 
 **Controls:** tap = go in / confirm · double tap = back one level / cancel · scroll = list selection or chart timeframe · **hold = talk**. In the browser: Enter, Esc, ↑, ↓, or the on-page buttons.
 
@@ -74,7 +80,8 @@ npm run typecheck
 
 ## Security
 
-- The OKX key lives only in `.env` on the backend (git-ignored). It never reaches the app or the glasses.
+- Each account's OKX key is sealed on the backend (AES-256-GCM, master secret outside the data folder). It never reaches the app, the glasses or the log. Keys that can withdraw, or live-trading keys, are refused.
+- Passwords: scrypt; sessions: random bearer tokens, only their hash stored, 30 days; 5 wrong tries per email then a doubling wait; the sign-in and forgot-password answers never reveal whether an email has an account.
 - Demo environment only, enforced in code (`server/okx.mjs`).
 - Orders need a preview the user saw + a tap, within 15 s, once. `clOrdId` makes a duplicate confirm a no-op at OKX too.
 - No financial advice: the app never suggests what to buy.
@@ -86,7 +93,7 @@ Per the hackathon rules, what existed before the build week:
 - This repository's first version (Nov 18): backend skeleton, OKX client, intent grammar, order preview/confirm, alert engine, announcements filter, basic screens.
 - The screen layer is adapted from the author's earlier personal G2 project (queue + timeout around the Even bridge, empty full-screen box for gestures).
 
-Everything else is built during the hackathon week; see the commit history.
+Commits dated before Nov 23, 2026 are prior work (the voice grammar, lens screens, phone dashboard, auto-buys, alerts, accounts); the commit history shows what was built during the build week.
 
 ## License
 
