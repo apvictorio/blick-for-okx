@@ -30,7 +30,7 @@ export const LANGS = { pt, en, es };
 export const DEFAULT_LANGS = ['pt', 'en', 'es'];
 export { buildCoinIndex } from './coins.mjs';
 
-const CATEGORIES = ['swap', 'into', 'buy', 'sell', 'alert', 'alertsNoun', 'create', 'remove', 'list', 'watch', 'add', 'condition', 'down', 'up',
+const CATEGORIES = ['otherMoney', 'negation', 'swap', 'into', 'buy', 'sell', 'alert', 'alertsNoun', 'create', 'remove', 'list', 'watch', 'add', 'condition', 'down', 'up',
   'reach', 'move', 'half', 'all', 'vague', 'usd', 'pct', 'more', 'show', 'analysis', 'price', 'portfolio', 'home', 'market',
   'help', 'back', 'greet', 'token', 'it'];
 /** Small words between an amount and its coin ("50 DE bitcoin", "50 dollars OF bitcoin"). */
@@ -69,7 +69,9 @@ function vocabOf(l) {
     ...Object.keys(l.scales), ...Object.keys(l.multipliers ?? {}), ...l.connectors, ...l.halves, ...l.articles,
     'o', 'a', 'os', 'as', 'the', 'el', 'la', 'los', 'las', 'me', 'my', 'meu', 'minha', 'mi', 'mis', 'eu', 'i', 'yo', 'pra', 'para',
     'pro', 'por', 'for', 'to', 'quero', 'want', 'quiero', 'que', 'what', 'com', 'with', 'con', 'no', 'na', 'nos', 'nas', 'is', 'it',
-    'how', 'como', 'and', 'or', 'ou', 'all', 'some', 'can', 'please', 'por favor', 'favor', 'agora', 'now', 'ahora', 'ja', 'just'];
+    'how', 'como', 'and', 'or', 'ou', 'all', 'some', 'can', 'please', 'por favor', 'favor', 'agora', 'now', 'ahora', 'ja', 'just',
+    // close to coin names, never coins ("sell EITHER 50 dollars" was ETH)
+    'either', 'neither', 'other', 'another', 'whether', 'rather', 'after', 'ever', 'never', 'better', 'letter', 'outro', 'outra'];
   return new Set(all.flatMap((p) => deaccent(p.toLowerCase()).split(' ')));
 }
 
@@ -102,12 +104,25 @@ export function parseIntent(phrase, ctx = {}) {
   const said = coins[0]?.coin ?? null;
   const coin = said ?? ctx.coin ?? null;
 
+  for (const m of G.match.pct(tokens)) tokens = mark(tokens, m.start, m.end, '%');
   const f = Object.fromEntries(CATEGORIES.map((c) => [c, G.match[c](tokens)]));
   const has = (c) => f[c].length > 0;
 
   // numbers, and what each one is: dollars, percent, an amount of coin
   const unitAt = (j) => (tokens[j] ?? '').startsWith('#coin') || G.usd.has(tokens[j]) || tokens[j] === '%';
-  const spans = findNumbers(tokens, G.num, unitAt).map((s) => ({ ...s, unit: unitOf(s, tokens, f, G) }));
+  const spans = findNumbers(tokens, G.num, unitAt, lang).map((s) => ({ ...s, unit: unitOf(s, tokens, f, G) }))
+    // a lone "half" before "of"/"my" is half of what you hold ("sell half of my solana"), not 0.5 coins ("half a bitcoin")
+    .filter((s) => !(s.end - s.start === 1 && G.num.halves.has(tokens[s.start]) && (OF.has(tokens[s.end]) || ['my', 'meu', 'minha', 'mi'].includes(tokens[s.end]) || s.end >= tokens.length)));
+  // "um bitcoin e meio", "one bitcoin and a half": the half belongs to the number before the coin
+  const halfUsed = new Set();
+  for (const s of spans) {
+    if (!(tokens[s.end] ?? '').startsWith('#coin') || !G.num.connectors.has(tokens[s.end + 1])) continue;
+    const h = G.num.halves.has(tokens[s.end + 2]) ? s.end + 2 : G.num.articles.has(tokens[s.end + 2]) && G.num.halves.has(tokens[s.end + 3]) ? s.end + 3 : -1;
+    if (h > 0) { s.value += 0.5; halfUsed.add(h); }
+  }
+  // a "half" that is part of a number ("one and a half") is not "half of my coins"
+  const inNumber = (i) => halfUsed.has(i) || spans.some((s) => i >= s.start && i < s.end);
+  const half = f.half.some((m) => !inNumber(m.start));
   const pct = spans.find((s) => s.unit === 'pct');
   const plain = spans.filter((s) => s.unit !== 'pct');
 
@@ -116,13 +131,30 @@ export function parseIntent(phrase, ctx = {}) {
 
   if (has('help')) return out({ action: 'help' });
 
+  // money in another currency is never taken for dollars ("compra 50 reais de bitcoin")
+  if (f.otherMoney.some((m) => spans.some((s) => s.end === m.start || s.start === m.end))) return ask('currency');
+  // "não compra, vende", "don't buy", "sell, no wait, buy": a correction or a "don't" is never an order; ask again
+  const verbs = [...f.buy, ...f.sell, ...f.swap];
+  const negated = f.negation.some((n) => verbs.some((v) => v.start >= n.end && v.start - n.end <= 1));
+  if ((buy && sell) || negated) return ask('side');
+
+  // the coin next to the amount wins over a coin said elsewhere ("good night, buy 50 dollars OF BITCOIN")
+  const coinNear = (s) => s && coins.find((c) => c.start >= s.end && c.start - s.end <= 3)?.coin;
+  // a number right after "at"/"a"/"abaixo de"/"hits" is a price, not an amount ("buy sol at 120")
+  const AT = new Set(['at', 'a', '@']);
+  const priceLike = (s) => AT.has(tokens[s.start - 1]) || [...f.reach, ...f.down, ...f.up].some((m) => m.end <= s.start && s.start - m.end <= 1);
+
   // swap: "troca metade do eth por solana", "converte 100 dólares de bitcoin em ethereum", "swap 0.5 eth for sol"
   if (has('swap') && (said || ctx.coin) && !(tf && !said)) {
     const into = f.into.map((m) => m.start);
     // the coin right after "por/for/into" is the one you get; the other one is what you give
-    const isTo = (c) => into.some((i) => c.start > i && c.start - i <= 2);
+    const isTo = (c) => into.some((i) => c.start > i && c.start - i <= 2) && tokens[c.start - 1] !== 'from';
     let to = coins.find(isTo)?.coin ?? null;
-    let from = coins.find((c) => c.coin !== to)?.coin ?? null;
+    let from = coins.find((c) => tokens[c.start - 1] === 'from')?.coin ?? coins.find((c) => c.coin !== to)?.coin ?? null;
+    if (from === to) to = coins.find((c) => c.coin !== from)?.coin ?? null;
+    // "troca 100 usdt por bitcoin": USDT is a money word elsewhere, here it is the coin given
+    const usdtGiven = !from && plain[0] && ['usdt', 'usdc'].includes(tokens[plain[0].end]) ? tokens[plain[0].end].toUpperCase() : null;
+    if (usdtGiven) from = usdtGiven;
     if (!from && to) from = ctx.coin && ctx.coin !== to ? ctx.coin : null;
     if (from && !to && coins.length >= 2) to = coins.find((c) => c.coin !== from).coin;
     // "por usdt" / "for usdc": stablecoins are money words elsewhere ("compra 50 usdt de bitcoin"), here they are the target
@@ -130,9 +162,10 @@ export function parseIntent(phrase, ctx = {}) {
     if (stable) to = stable.phrase.toUpperCase();
     if (!from) return ask('coin');
     if (!to) return ask('swap_to', { coin: from });
+    if (plain.length > 1 || (plain[0] && priceLike(plain[0]))) return ask('amount', { coin: from }); // "swap eth for sol at 3000"
     const amount = plain[0];
-    const amt = has('half') ? { fraction: 0.5 } : pct ? { fraction: pct.value / 100 } : amount
-      ? (amount.unit === 'usd' ? { usd: amount.value } : { qty: amount.value })
+    const amt = half ? { fraction: 0.5 } : pct ? { fraction: pct.value / 100 } : amount
+      ? (amount.unit === 'usd' && !usdtGiven ? { usd: amount.value } : { qty: amount.value })
       : has('all') ? { fraction: 1 } : null;
     if (!amt || amt.fraction > 1) return ask('amount', { coin: from });
     return out({ action: 'swap', from, to, ...amt });
@@ -144,14 +177,18 @@ export function parseIntent(phrase, ctx = {}) {
     return out({ action: 'alerts', ...(said ? { coin: said } : {}) });
 
   // auto-buy: "compra 100 de bitcoin se cair pra 60 mil" (an amount, a condition, a price)
-  if (buy && !sell && (has('condition') || plain.length >= 2)) {
+  // (two numbers alone are not enough: "entre 50 e 60 dólares" is a range, not an amount and a price)
+  if (buy && !sell && (has('condition') || (plain.length >= 2 && plain.some(priceLike)))) {
     // the condition clause holds the price, in any order: "compra 100 SE CAIR PRA 60 MIL" or "QUANDO BATER 62 MIL, compra 150":
     // it runs from the condition word to a buy word that comes after it (or to the end)
     const cut = f.condition[0]?.start ?? Math.min(...[...f.down, ...f.up, ...f.reach].map((m) => m.start).filter((s) => s > (plain[0]?.start ?? -1)), Infinity);
     const stop = f.buy.find((m) => m.start > cut)?.start ?? Infinity;
     const inClause = (s) => s.start >= cut && s.start < stop;
-    const price = plain.find(inClause);
-    const amount = plain.find((s) => !inClause(s));
+    let price = plain.find(inClause), amount = plain.find((s) => !inClause(s));
+    // when the words say which is which, the words win over the order: "$" or "for 50" is the amount
+    const money = plain.filter((s) => s.unit === 'usd' || ['for', 'por'].includes(tokens[s.start - 1]));
+    if (plain.length >= 2 && money.length === 1) { amount = money[0]; price = plain.find((s) => s !== amount); }
+    const coin = coinNear(amount) ?? coinNear(price) ?? said ?? ctx.coin ?? null;
     if (!coin) return ask('coin');
     if (pct && !price) return ask('autobuy_pct');
     if (!amount) return ask('amount', { coin });
@@ -187,13 +224,17 @@ export function parseIntent(phrase, ctx = {}) {
 
   if (buy || sell) {
     const side = buy ? 'buy' : 'sell';
+    const coin = coinNear(plain[0]) ?? said ?? ctx.coin ?? null;
     if (!coin) return ask('coin');
     if (has('vague')) return ask('amount', { coin });
-    if (side === 'sell' && has('half')) return out({ action: 'sell', coin, fraction: 0.5 });
+    // one number right after "at"/"abaixo de": a price with no amount yet. Ask; the answer joins this sentence
+    if (side === 'buy' && plain.length === 1 && priceLike(plain[0])) return ask('amount', { coin, usdOnly: true });
+    if (side === 'sell' && half) return out({ action: 'sell', coin, fraction: 0.5 });
     if (side === 'sell' && pct) {
       const v = pct.value / 100;
       return v > 0 && v <= 1 ? out({ action: 'sell', coin, fraction: v }) : ask('amount', { coin });
     }
+    if (plain.length >= 2) return ask('amount', { coin }); // two amounts in one order: never pick one
     const amount = plain[0];
     if (side === 'sell' && has('all') && !amount) return out({ action: 'sell', coin, fraction: 1 });
     if (!amount || !(amount.value > 0)) return ask('amount', { coin });
@@ -202,7 +243,8 @@ export function parseIntent(phrase, ctx = {}) {
     if (amount.unit === 'coin') return out({ action: side, coin, qty: n });
     // "compra 50 de bitcoin" = 50 dollars; "vende 0,5 de ethereum" = half an ether; a bare number: dollars to buy, coins to sell
     if (side === 'buy') return n >= 1 ? out({ action: 'buy', coin, usd: n }) : amount.unit === 'of' ? out({ action: 'buy', coin, qty: n }) : ask('amount', { coin, usdOnly: true });
-    if (amount.unit === 'of') return n < 10 ? out({ action: 'sell', coin, qty: n }) : out({ action: 'sell', coin, usd: n });
+    // "vende 15 de solana": 15 dollars or 15 SOL? Below 1 it is clearly coins; otherwise ask, never guess
+    if (amount.unit === 'of') return n < 1 ? out({ action: 'sell', coin, qty: n }) : ask('sell_unit', { coin, n });
     return out({ action: 'sell', coin, qty: n });
   }
 
@@ -268,4 +310,20 @@ const PROMPT_COINS = 'Bitcoin, Ethereum, Solana, OKB, XRP, Dogecoin, Chainlink, 
 /** Vocabulary hint for Whisper in a language: coin names + that language's command words. */
 export function sttPrompt(lang = 'pt') {
   return ` ${PROMPT_COINS}. ${(LANGS[lang] ?? LANGS.en).prompt}`;
+}
+
+const FILLER = new Set(['no', 'caso', 'entao', 'tipo', 'is', 'it', 'eh', 'e', 'sim', 'yes', 'si', 'uh', 'um', 'like', 'so', 'then',
+  'o', 'a', 'os', 'as', 'the', 'el', 'la', 'de', 'do', 'da', 'del', 'em', 'en', 'in', 'por', 'for', 'of', 'pra', 'para', 'to', 'okay', 'ok',
+  'beleza', 'vale', 'bueno', 'well', 'uns', 'umas', 'unos', 'unas']);
+
+/** True when a phrase is only an answer: amounts, coins, a price, money words and fillers, nothing else. */
+export function answerOnly(phrase, ctx = {}) {
+  const G = grammar(ctx.langs?.length ? ctx.langs : DEFAULT_LANGS);
+  let tokens = normalize(phrase).split(' ').filter(Boolean);
+  if (!tokens.length) return false;
+  for (const c of findCoins(tokens, ctx.coins ?? DEFAULT_INDEX, G.reserved, capsOf(phrase))) tokens = mark(tokens, c.start, c.end, '#coin');
+  for (const m of G.match.pct(tokens)) tokens = mark(tokens, m.start, m.end, '%');
+  for (const s of findNumbers(tokens, G.num)) tokens = mark(tokens, s.start, s.end, '#n');
+  if (!tokens.some((t) => t === '#coin' || t === '#n')) return false;
+  return tokens.every((t) => t.startsWith('#') || t === '%' || G.usd.has(t) || FILLER.has(t) || G.num.halves.has(t));
 }

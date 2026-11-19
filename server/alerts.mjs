@@ -141,7 +141,7 @@ function clean(s, maxUsd) {
   const active = s.active !== false;
   if (s.kind === 'price' || s.kind === 'buy') {
     const price = Number(s.price);
-    if (!(price > 0)) throw new Error('Type a price');
+    if (!Number.isFinite(price) || !(price > 0)) throw new Error('Type a price');
     if (!['above', 'below'].includes(s.direction)) throw new Error('Pick rises above or falls below');
     if (s.kind === 'price') return { kind: 'price', coin, direction: s.direction, price, repeat: Boolean(s.repeat), active };
     const usd = Number(s.usd);

@@ -13,7 +13,7 @@ import { MAX_ORDER_USD } from './orders.mjs';
 import { Catalog, CATEGORIES } from './catalog.mjs';
 import { Triggers } from './triggers.mjs';
 import { Swap } from './swap.mjs';
-import { parseIntent, buildCoinIndex, askLine, helpLines } from './intent.mjs';
+import { parseIntent, buildCoinIndex, askLine, helpLines, answerOnly } from './intent.mjs';
 import { fmtUsd } from './orders.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
 import { analyze, ADVICE } from './analysis.mjs';
@@ -37,6 +37,7 @@ const alerts = new Alerts({
   maxUsd: MAX_ORDER_USD,
   emit: (a) => {
     log('alert', a.text);
+    if (a.kind === 'buy' && account.mode !== 'rehearsal') { alerts.update(a.rule.id ?? a.id, { active: false }); return; } // a rehearsal rule: OKX triggers rule now
     if (a.kind === 'buy') void autoBuy(a); // the order first; the lens hears about it when it filled (or failed)
     else send('alert', a);
     send('alerts', null);                  // lists on the phone refresh
@@ -75,10 +76,23 @@ const account = new Account(okx, market);
 
 async function placeOrder(body) {
   if (account.mode === 'rehearsal') { const r = account.rehearse(body); send('order', r); return r; }
-  const [r] = await okx.post('/api/v5/trade/order', body);
-  // market orders fill almost at once; read back the fill to show the real price on the lens
-  await new Promise((ok) => setTimeout(ok, 800));
-  const [o] = await okx.get('/api/v5/trade/order', { instId: body.instId, ordId: r.ordId }).catch(() => [null]);
+  let r;
+  try { [r] = await okx.post('/api/v5/trade/order', body); }
+  catch (e) {
+    // no answer is not "not sent": the order may have reached OKX. Look it up by our id before reporting a failure.
+    if (e.name !== 'TimeoutError' && !/timeout|aborted/i.test(e.message)) throw e;
+    const [found] = await okx.get('/api/v5/trade/order', { instId: body.instId, clOrdId: body.clOrdId }).catch(() => []);
+    if (!found) throw new Error('OKX did not answer and has no such order. Nothing was bought or sold');
+    r = { ordId: found.ordId, clOrdId: body.clOrdId };
+  }
+  // market orders fill almost at once; read the fill back (a few tries) to show the real price on the lens
+  let o = null;
+  for (let i = 0; i < 6; i++) {
+    await new Promise((ok) => setTimeout(ok, i ? 500 : 400));
+    [o] = await okx.get('/api/v5/trade/order', { instId: body.instId, ordId: r.ordId }).catch(() => [null]);
+    if (o && ['filled', 'canceled', 'mmp_canceled'].includes(o.state)) break;
+  }
+  if (o && !(+o.accFillSz > 0)) o = null; // not filled yet: say "sent", never "bought $0" 
   const coin = body.instId.split('-')[0];
   const out = o
     ? { ordId: r.ordId, clOrdId: r.clOrdId, state: o.state, side: o.side, coin, qty: +o.accFillSz, avgPx: +o.avgPx, usd: +o.accFillSz * +o.avgPx, filled: `${o.side} ${o.accFillSz} ${coin} at ${o.avgPx}` }
@@ -173,7 +187,7 @@ async function understand(text, ctx) {
   const langs = [voiceLang(), ...LANGS_UI.filter((l) => l !== voiceLang())];
   const opts = { langs, coins: await coinsForSpeech(), coin: ctx.coin ? String(ctx.coin).toUpperCase() : undefined };
   let intent = parseIntent(text, opts), used = text;
-  const answer = intent.action === 'unknown' && intent.reason !== 'empty' || intent.action === 'price' && intent.bare;
+  const answer = (intent.action === 'unknown' && intent.reason !== 'empty' || intent.action === 'price' && intent.bare) && answerOnly(text, opts);
   if (waiting && Date.now() - waiting.at < FOLLOW_UP_MS && answer) {
     const joined = `${waiting.text} ${text}`;
     const both = parseIntent(joined, opts);
@@ -380,8 +394,16 @@ const routes = {
     return r;
   },
   'GET /api/triggers': async () => ({ native: triggers.native, items: await triggers.list() }),
-  'POST /api/triggers/add': (b) => triggers.create(b),
-  'POST /api/triggers/edit': (b) => triggers.edit(String(b.id), b),
+  // auto-buys: a preview first (shown on the lens and the phone), created only on the tap, like an order
+  'POST /api/triggers/preview': async (b) => {
+    const spec = await triggers.validate(b, b.replace ? String(b.replace) : null);
+    const last = await lastOf(spec.coin);
+    const summary = { side: 'buy', coin: spec.coin, usd: spec.usd, qty: spec.usd / spec.price, price: spec.price, fee: 0, byUsd: true, trigger: spec.price, direction: spec.price < last ? 'below' : 'above' };
+    return { kind: 'preview', ...orders.previewAction(summary, async () => {
+      const r = b.replace ? await triggers.edit(String(b.replace), { ...spec, coin0: b.coin0 }) : await triggers.create(spec);
+      return { autobuy: true, ...r, coin: spec.coin, usd: spec.usd, price: spec.price };
+    }) };
+  },
   'POST /api/triggers/cancel': (b) => triggers.cancel(String(b.id), String(b.coin ?? '')),
   'GET /api/catalog': async () => ({ sections: [{ id: 'top', name: 'Top 100' }, ...CATEGORIES, { id: 'all', name: 'All' }], source: 'CoinGecko' }),
   'POST /api/alerts/remove': async (b) => {
@@ -396,9 +418,27 @@ const routes = {
   },
 };
 
+// Who may call: the API changes money, so a web page in some other tab must not be able to. Every write carries the
+// app's own header (a custom header makes the browser ask first, and this server never says yes to another origin),
+// a foreign Origin is refused, and the Host must be this machine or an IP (a DNS-rebinding page has a domain name).
+// Anyone who can reach the dev server (your Tailscale devices) still can: a login comes later.
+const APP_HEADER = 'x-okx-g2';
+function allowed(req) {
+  const host = String(req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  if (!/^(localhost|127\.0\.0\.1|::1|\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]+)$/i.test(host)) return 'host';
+  const origin = req.headers.origin;
+  if (origin && new URL(origin).host !== req.headers.host) return 'origin';
+  if (req.method !== 'GET' && req.headers[APP_HEADER] !== '1') return 'header';
+  return '';
+}
+
 const server = http.createServer(async (req, res) => {
   const path = req.url.split('?')[0];
+  let why = '';
+  try { why = allowed(req); } catch { why = 'origin'; }
+  if (why) { log('refused', req.method, path, why); res.writeHead(403, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: 'Not allowed' })); return; }
   if (req.method === 'GET' && path === '/api/events') {
+    if (clients.size >= 20) { res.writeHead(503).end(); return; }
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
     res.write(`event: hello\ndata: ${JSON.stringify({ mode: account.mode, settings })}\n\n`);
     clients.add(res);
@@ -409,7 +449,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && path.startsWith('/api/icon/')) {
-    const png = await icon(decodeURIComponent(path.slice('/api/icon/'.length)));
+    let name = '';
+    try { name = decodeURIComponent(path.slice('/api/icon/'.length)); } catch { /* malformed: no icon */ }
+    const png = name ? await icon(name).catch(() => null) : null;
     if (!png) { res.writeHead(404, { 'Cache-Control': 'max-age=86400' }).end(); return; }
     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=604800' }).end(png);
     return;
@@ -459,3 +501,5 @@ triggers.start();
 void catalog.warm(); // market caps and categories load in the background (cached on disk)
 server.listen(PORT, '127.0.0.1', () => log(`server on http://127.0.0.1:${PORT} · mode: ${account.mode}${account.mode === 'rehearsal' ? ' (no demo key in .env: sample portfolio, orders are not sent)' : ' (OKX demo trading)'}`));
 process.on('SIGINT', () => { market.close(); server.close(); process.exit(0); });
+process.on('unhandledRejection', (e) => log('unhandled', e?.message ?? e));
+process.on('uncaughtException', (e) => log('uncaught', e?.message ?? e));

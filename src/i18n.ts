@@ -149,6 +149,9 @@ const pt: Dict = {
   'Price is inside a zone {a}-{b} · tested {n}×': 'Preço dentro da zona {a}-{b} · testada {n}×',
   'Resistance {a}-{b} · tested {n}×': 'Resistência {a}-{b} · testada {n}×', 'Support {a}-{b} · tested {n}×': 'Suporte {a}-{b} · testado {n}×',
   // ---- coin picker, new forms
+  '{a} at {p} · fee ~{f}': '{a} a {p} · taxa ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: comprou {m} de {c} a {p}',
+  ' · made in the OKX app': ' · criada no app da OKX', ' · last {w}': ' · última {w}', '{s} · {w}': '{s} · {w}',
+  'Buy or sell? Say it again in one go': 'Comprar ou vender? Fale de novo, de uma vez',
   'Choose a coin': 'Escolha uma moeda', 'Search a coin or ticker': 'Buscar moeda ou ticker', 'Alert on which coin?': 'Alerta em qual moeda?',
   'Auto-buy which coin?': 'Comprar qual moeda?', 'Amount to buy': 'Quanto comprar', 'When the price reaches': 'Quando o preço chegar a',
   'When the price': 'Quando o preço', 'Rises above': 'Subir acima de', 'Falls below': 'Cair abaixo de', Price: 'Preço', 'When it': 'Quando',
@@ -166,6 +169,8 @@ const pt: Dict = {
 };
 
 const es: Dict = {
+  '{a} at {p} · fee ~{f}': '{a} a {p} · comisión ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: compró {m} de {c} a {p}',
+  ' · made in the OKX app': ' · creada en la app de OKX', ' · last {w}': ' · última {w}',
   'Choose a coin': 'Elige una moneda', 'Search a coin or ticker': 'Buscar moneda o ticker', 'Alert on which coin?': '¿Alerta en qué moneda?',
   'Auto-buy which coin?': '¿Comprar qué moneda?', 'Amount to buy': 'Cuánto comprar', 'When the price reaches': 'Cuando el precio llegue a',
   'When the price': 'Cuando el precio', 'Rises above': 'Suba por encima de', 'Falls below': 'Baje por debajo de', Price: 'Precio', 'When it': 'Cuando',

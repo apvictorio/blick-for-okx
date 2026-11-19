@@ -1,7 +1,7 @@
 // The voice grammar: one engine, vocabulary per language. Phrases here are what people say (and what Whisper writes).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseIntent, parseNumber, buildCoinIndex, askLine, sttPrompt } from '../server/intent.mjs';
+import { parseIntent, parseNumber, buildCoinIndex, askLine, sttPrompt, answerOnly } from '../server/intent.mjs';
 import { isPromptEcho } from '../server/stt.mjs';
 
 /** The intent without the detected language (checked separately). */
@@ -216,4 +216,45 @@ test('swap: one coin for another, by fraction, coin amount or dollars; the coin 
   assert.equal(parseIntent('troca o ethereum').reason, 'swap_to');
   assert.equal(parseIntent('troca ethereum por solana').reason, 'amount');
   assert.equal(parseIntent('compra 50 usdt de bitcoin').action, 'buy'); // USDT stays money outside a trade
+});
+
+test('review 19/11: phrases that moved money wrongly now ask or read right', () => {
+  // a price with no amount is never a market buy of that many dollars
+  for (const p of ['buy sol at 120', 'compra solana a 120', 'compra solana abaixo de 120', 'buy bitcoin at 60k'])
+    assert.deepEqual([parseIntent(p).action, parseIntent(p).reason], ['unknown', 'amount'], p);
+  // "por cento" is percent, not 100
+  assert.equal(parseIntent('compra 100 dólares de solana se cair 5 por cento').reason, 'autobuy_pct');
+  // a correction or a "don't" is never an order
+  for (const p of ['não compra, vende 50 dólares de bitcoin', "don't buy, sell 50 dollars of bitcoin", 'sell, no wait, buy 50 dollars of bitcoin', 'não compra 50 dólares de bitcoin'])
+    assert.equal(parseIntent(p).reason, 'side', p);
+  // other money is never dollars
+  for (const p of ['compra 50 reais de bitcoin', 'compra R$ 50 de bitcoin', 'compra €50 de bitcoin', 'compra 50 euros de ethereum'])
+    assert.equal(parseIntent(p).reason, 'currency', p);
+  // two numbers with nothing saying which is the price: ask
+  for (const p of ['compra entre 50 e 60 dólares de bitcoin', 'vende 2 e 5 de ethereum', 'buy bitcoin 100 and 50', 'swap eth for sol at 3000'])
+    assert.equal(parseIntent(p).action, 'unknown', p);
+  assert.equal(parseIntent('vende 15 de solana').reason, 'sell_unit'); // 15 dollars or 15 SOL? ask
+  check({
+    'sell one and a half bitcoin': { action: 'sell', coin: 'BTC', qty: 1.5 },
+    'sell one bitcoin and a half': { action: 'sell', coin: 'BTC', qty: 1.5 },
+    'vende um bitcoin e meio': { action: 'sell', coin: 'BTC', qty: 1.5 },
+    'sell half of my solana': { action: 'sell', coin: 'SOL', fraction: 0.5 },
+    'sell half a bitcoin': { action: 'sell', coin: 'BTC', qty: 0.5 },
+    'buy sol at 120 for 50 dollars': { action: 'autobuy', coin: 'SOL', usd: 50, price: 120 },
+    'buy bitcoin at 60000 for 100 dollars': { action: 'autobuy', coin: 'BTC', usd: 100, price: 60000 },
+    'compra 50 dólares de bitcoin a 60 mil': { action: 'autobuy', coin: 'BTC', usd: 50, price: 60000 },
+    'compra bitcoin se cair pra 60 mil 100 dólares': { action: 'autobuy', coin: 'BTC', usd: 100, price: 60000 },
+    'good night, buy 50 dollars of bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
+    "it's a safe bet, buy 50 dollars of bitcoin": { action: 'buy', coin: 'BTC', usd: 50 },
+    'if it gets near 60k buy 50 dollars of bitcoin': { action: 'autobuy', coin: 'BTC', usd: 50, price: 60000 },
+    'sell either 50 dollars of bitcoin': { action: 'sell', coin: 'BTC', usd: 50 },
+    'vende 1,250 bitcoin': { action: 'sell', coin: 'BTC', qty: 1.25 },
+    'troca 100 usdt por bitcoin': { action: 'swap', from: 'USDT', to: 'BTC', qty: 100 },
+    'compra 70 mil e 500 dólares de bitcoin': { action: 'buy', coin: 'BTC', usd: 70500 },
+  });
+});
+
+test('a follow-up answer is only amounts, coins and small words; chatter is not joined', () => {
+  for (const p of ['50 dólares', 'no caso, US$150 em Bitcoin', 'solana', 'cem dólares', '100 dollars']) assert.ok(answerOnly(p), p);
+  for (const p of ['tá 90 mil', 'peraí, 2 segundos', 'nope 100', 'vende 50', 'e aí']) assert.ok(!answerOnly(p), p);
 });

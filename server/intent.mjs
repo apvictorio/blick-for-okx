@@ -3,7 +3,7 @@ import { parseIntent as parse, LANGS, DEFAULT_LANGS } from './grammar/index.mjs'
 import { normalize } from './grammar/text.mjs';
 import { findNumbers } from './grammar/numbers.mjs';
 
-export { buildCoinIndex, sttPrompt } from './grammar/index.mjs';
+export { buildCoinIndex, sttPrompt, answerOnly } from './grammar/index.mjs';
 export { askLine, helpLines } from './grammar/say.mjs';
 export const parseIntent = parse;
 

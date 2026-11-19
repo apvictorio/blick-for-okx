@@ -8,6 +8,10 @@ export default {
     [/\bsell the\b/, 'sell'], [/\bby (\d)/, 'buy $1'], [/^by\b/, 'buy'], [/^bye\b(?= \d| some| half)/, 'buy'],
   ],
   words: {
+    /** money that is not dollars: refused, never read as USD */
+    otherMoney: ['reais', 'real', 'brl', 'euro', 'euros', 'eur', 'pound', 'pounds', 'gbp', 'peso', 'pesos', 'yen', 'yuan'],
+    /** right before a buy/sell word: the sentence is a correction or a "don't" */
+    negation: ["don't", 'dont', 'do not', 'never', 'not', 'no'],
     swap: ['swap', 'convert', 'exchange', 'trade', 'switch', 'turn'],
     /** the coin after it is the one you get */
     into: ['for', 'to', 'into', 'in'],

@@ -8,6 +8,9 @@ export const deaccent = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
  */
 export function normalize(raw) {
   let t = deaccent(String(raw).normalize('NFC')).toLowerCase();
+  // other money first: "R$ 50", "€50", "50 €" must not end up as dollars
+  t = t.replace(/r\$\s*(\d[\d.,]*)/g, '$1 brl').replace(/€\s*(\d[\d.,]*)/g, '$1 eur').replace(/(\d[\d.,]*)\s*€/g, '$1 eur')
+    .replace(/£\s*(\d[\d.,]*)/g, '$1 gbp').replace(/(\d[\d.,]*)\s*£/g, '$1 gbp').replace(/[€£]/g, ' eur ');
   t = t.replace(/(us)?\$\s*(\d[\d.,]*)/g, '$2 usd').replace(/(\d[\d.,]*)\s*\$/g, '$1 usd');
   t = t.replace(/(\d)\s*%/g, '$1 %');
   t = t.replace(/(\d)(k|mil|mi|bi|m|h|d|w|min)\b/g, '$1 $2');

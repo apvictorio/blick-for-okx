@@ -14,12 +14,15 @@ const floorTo = (q, step) => {
   return Number((Math.floor(q / step + 1e-9) * step).toFixed(decimals));
 };
 const STABLE = new Set(['USDT', 'USDC']);
+/** The two-order route trades against USDT only: a USDC side would quietly spend or receive USDT instead. */
+const LEG_CASH = 'USDT';
 
 export class Swap {
   /** okx: client; account: holdings()/rehearse()/mode; market: ticker()/rules(); place(body): sends one spot order. */
   constructor({ okx, account, market, place, maxUsd = 1000, log = () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     Object.assign(this, { okx, account, market, place, maxUsd, log, now, sleep });
     this.lastQuote = new Map(); // pair -> time of the last Convert quote (rate limit)
+    this.quoting = new Map();   // pair -> the quote in progress (quotes for a pair go one at a time)
   }
 
   get native() { return this.account.mode !== 'rehearsal'; }
@@ -67,9 +70,11 @@ export class Swap {
       const c = await this.convertQuote(p).catch((e) => { this.log('convert unavailable, using two orders:', e.message); return null; });
       if (c) return { summary: { kind: 'swap', ...p, get: c.get, rate: c.get / p.qty, route: 'convert' }, run: () => this.convertTrade(p, c) };
     }
+    if ((p.from === 'USDC' || p.to === 'USDC') && !(p.from === LEG_CASH || p.to === LEG_CASH))
+      throw new Error('Trades with USDC need OKX Convert, which is not available here. Use USDT');
     const e = await this.estimate(p);
-    // to or from a stablecoin it is a single market order, not two
-    const route = STABLE.has(p.from) || STABLE.has(p.to) ? 'order' : 'legs';
+    // to or from USDT it is a single market order, not two
+    const route = p.from === LEG_CASH || p.to === LEG_CASH ? 'order' : 'legs';
     return { summary: { kind: 'swap', ...p, get: e.get, rate: e.rate, route }, run: () => this.legs(p) };
   }
 
@@ -80,15 +85,22 @@ export class Swap {
     if (!pair?.baseCcy) throw new Error('no convert pair');
     const side = pair.baseCcy === p.from ? 'sell' : 'buy'; // side is about the base currency
     const key = `${pair.baseCcy}-${pair.quoteCcy}`;
-    const wait = 5000 - (this.now() - (this.lastQuote.get(key) ?? 0));
-    if (wait > 0) await this.sleep(wait);
-    this.lastQuote.set(key, this.now());
-    const [q] = await this.okx.post('/api/v5/asset/convert/estimate-quote', {
-      baseCcy: pair.baseCcy, quoteCcy: pair.quoteCcy, side, rfqSz: String(p.qty), rfqSzCcy: p.from,
-      clQReqId: 'g2q' + crypto.randomBytes(6).toString('hex'),
+    // one quote per pair every 5 s (OKX's limit): quotes for the same pair wait for each other
+    const before = this.quoting.get(key) ?? Promise.resolve();
+    const run = before.catch(() => {}).then(async () => {
+      const wait = 5000 - (this.now() - (this.lastQuote.get(key) ?? 0));
+      if (wait > 0) await this.sleep(wait);
+      this.lastQuote.set(key, this.now());
+      return this.okx.post('/api/v5/asset/convert/estimate-quote', {
+        baseCcy: pair.baseCcy, quoteCcy: pair.quoteCcy, side, rfqSz: String(p.qty), rfqSzCcy: p.from,
+        clQReqId: 'g2q' + crypto.randomBytes(6).toString('hex'),
+      });
     });
+    this.quoting.set(key, run);
+    const [q] = await run;
     const get = side === 'sell' ? +q.quoteSz : +q.baseSz;
-    return { q, side, pair, get, expires: +q.quoteTime + +q.ttlMs - 500 };
+    // quoteTime is OKX's clock: the quote's end, in this machine's clock
+    return { q, side, pair, get, expires: +q.quoteTime + +q.ttlMs - (this.okx.clockOffset ?? 0) - 500 };
   }
 
   async convertTrade(p, c) {
@@ -112,17 +124,18 @@ export class Swap {
 
   async legs(p) {
     let usdt = p.usd, gave = p.qty;
-    if (!STABLE.has(p.from)) {
+    if (p.from !== LEG_CASH) {
       const rules = await this.market.rules(`${p.from}-USDT`);
       if (!rules) throw new Error(`${p.from} is not tradable here`);
       const qty = floorTo(p.qty, rules.lotSz);
       if (qty < rules.minSz) throw new Error(`Below the minimum (${rules.minSz} ${p.from})`);
       await this.market.ticker(`${p.from}-USDT`);
       const sold = await this.place({ instId: `${p.from}-USDT`, tdMode: 'cash', ordType: 'market', side: 'sell', sz: String(qty), tgtCcy: 'base_ccy', banAmend: true, clOrdId: 'g2s' + crypto.randomBytes(8).toString('hex') });
-      gave = sold.qty ?? qty;
-      usdt = sold.usd ?? qty * (await this.usdPx(p.from, 'bid'));
+      // a fill not read back yet ("sent"): count on the price seen now, a little under, rather than $0
+      gave = sold.qty > 0 ? sold.qty : qty;
+      usdt = sold.usd > 0 ? sold.usd : qty * (await this.usdPx(p.from, 'bid')) * 0.995;
     }
-    if (STABLE.has(p.to)) return { swapped: true, route: 'legs', from: p.from, to: p.to, gave, got: usdt };
+    if (p.to === LEG_CASH) return { swapped: true, route: 'order', from: p.from, to: p.to, gave, got: usdt };
     const spend = Math.floor(usdt * 0.999 * 100) / 100; // a little under: the fee came out of the sale
     try {
       await this.market.ticker(`${p.to}-USDT`);

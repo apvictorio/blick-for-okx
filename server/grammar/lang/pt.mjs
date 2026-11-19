@@ -16,6 +16,10 @@ export default {
     [/\bet(r|e)[a-z0-9]{1,5}\b/, 'ethereum'], // "etre1", "etreum", "eterio": how Whisper writes ethereum in pt
   ],
   words: {
+    /** money that is not dollars: refused, never read as USD */
+    otherMoney: ['reais', 'real', 'brl', 'euro', 'euros', 'eur', 'libra', 'libras', 'gbp', 'peso', 'pesos', 'iene', 'ienes'],
+    /** right before a buy/sell word: the sentence is a correction or a "don't" */
+    negation: ['nao', 'nunca', 'jamais'],
     swap: ['troca', 'trocar', 'troque', 'converte', 'converter', 'converta', 'conversao', 'permuta', 'permutar', 'swap'],
     /** "por"/"em"/"para": the coin after it is the one you get */
     into: ['por', 'em', 'para', 'pra', 'pro', 'pelo', 'pela'],

@@ -22,24 +22,31 @@ export class Triggers {
 
   get native() { return this.account.mode !== 'rehearsal'; }
 
-  /** Checks a spec the way an order is checked, before anything reaches OKX. */
-  async validate(spec) {
+  /**
+   * Checks a spec the way an order is checked, before anything reaches OKX. The cash check counts the auto-buys already
+   * waiting (OKX does not hold money for spot trigger orders, so ten of them could each pass on the same dollars).
+   * replacing: the id of the auto-buy being edited (its money is not counted twice).
+   */
+  async validate(spec, replacing = null) {
     const coin = String(spec.coin ?? '').toUpperCase();
     const usd = Number(spec.usd), price = Number(spec.price);
     if (!/^[A-Z0-9]{2,12}$/.test(coin)) throw new Error('Pick a coin');
-    if (!(usd >= 1)) throw new Error('Type how many dollars to buy');
+    if (!Number.isFinite(usd) || !(usd >= 1)) throw new Error('Type how many dollars to buy');
     if (usd > this.maxUsd) throw new Error(`Auto-buys are capped at $${this.maxUsd.toLocaleString('en-US')}`);
-    if (!(price > 0)) throw new Error('Type a price');
+    if (!Number.isFinite(price) || !(price > 0)) throw new Error('Type a price');
     const rules = await this.market.rules(`${coin}-USDT`);
     if (!rules) throw new Error(`${coin} is not tradable here`);
     if (usd / price < rules.minSz) throw new Error(`Below the minimum (${rules.minSz} ${coin})`);
     const cash = (await this.account.holdings()).USDT ?? 0;
-    if (usd > cash) throw new Error(`Not enough USDT ($${cash.toFixed(2)})`);
+    const waiting = (await this.list().catch(() => [])).filter((i) => i.status === 'waiting' && i.side === 'buy' && i.id !== replacing);
+    if (waiting.length >= 10) throw new Error('At most 10 auto-buys waiting. Cancel one first');
+    const committed = waiting.reduce((t, i) => t + (i.usd ?? 0), 0);
+    if (usd > cash - committed) throw new Error(`Not enough USDT: $${cash.toFixed(2)}, of which $${committed.toFixed(2)} is set for other auto-buys`);
     return { coin, usd, price };
   }
 
-  async create(spec) {
-    const { coin, usd, price } = await this.validate(spec);
+  async create(spec, replacing = null) {
+    const { coin, usd, price } = await this.validate(spec, replacing);
     if (!this.native) {
       const now = (await this.market.ticker(`${coin}-USDT`)).last;
       const r = this.alerts.add({ kind: 'buy', coin, usd, price, direction: price < now ? 'below' : 'above' });
@@ -59,15 +66,26 @@ export class Triggers {
     return { id: r.algoId };
   }
 
-  /** OKX has no amend for a trigger price on spot we can rely on: cancel, then place the new one. */
+  /**
+   * OKX has no amend for a trigger price on spot we can rely on: place the new one, then cancel the old one. In that
+   * order, a refused new order leaves the old one standing (the other way round lost it).
+   */
   async edit(id, spec) {
-    await this.validate(spec);
-    await this.cancel(id, spec.coin0 ?? spec.coin);
-    return this.create(spec);
+    const made = await this.create(spec, id);
+    try { await this.cancel(id, spec.coin0 ?? spec.coin); }
+    catch (e) {
+      await this.cancel(made.id, spec.coin).catch(() => {});
+      throw new Error(`Could not replace the auto-buy, the old one stays: ${e.okxMsg ?? e.message}`);
+    }
+    return made;
   }
 
   async cancel(id, coin) {
-    if (!this.native) { this.alerts.remove(id); this.onChange(); return { ok: true }; }
+    if (!this.native) {
+      // rehearsal: only auto-buy rules (an alert id here must not take the alert away)
+      if (this.alerts.get(String(id))?.kind !== 'buy') throw new Error('No such auto-buy');
+      this.alerts.remove(id); this.onChange(); return { ok: true };
+    }
     await this.okx.post('/api/v5/trade/cancel-algos', [{ algoId: String(id), instId: `${String(coin).toUpperCase()}-USDT` }]);
     this.known.delete(id);
     this.onChange();

@@ -66,6 +66,9 @@ const chgOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? l.la
 
 // ---------- shell
 
+/** A quantity rounded DOWN to 6 significant digits: what you hold is never shown (or offered) as more than it is. */
+const qtyDown = (n: number) => { if (!(n > 0)) return 0; const p = 10 ** (5 - Math.floor(Math.log10(n))); return Math.floor(n * p) / p; };
+
 /** A swipe row fades on each side that has more items hidden behind it. */
 function edgeFade(row: HTMLElement) {
   row.classList.toggle('fade-l', row.scrollLeft > 4);
@@ -215,17 +218,20 @@ async function loadOlder() {
 }
 const MAX_BARS = 2000;
 
+let chartSeq = 0, chartCoinShown = '';
 async function loadChart() {
   ensureChart();
   renderCoinPicker();
-  const coin = chartCoin;
+  const coin = chartCoin, tf = bar, seq = ++chartSeq;
+  if (lastCandle && chartCoinShown !== coin) lastCandle = null; // ticks of the new coin must not land on the old candle
   const [rows, fills, alerts] = await Promise.all([
     api<Candle[]>(`/api/candles?coin=${coin}&bar=${bar}&limit=300`).catch(() => []),
     api<Fill[]>(`/api/fills?coin=${coin}`).catch(() => []),
     Promise.all([api<Rule[]>('/api/alerts').catch(() => [] as Rule[]), triggers().then((r) => r.items).catch(() => [] as Trigger[])])
       .then(([al, tr]) => [...al.filter((a) => a.kind !== 'buy'), ...tr.filter((t) => t.status === 'waiting').map((t) => ({ kind: 'buy', active: true, coin: t.coin, price: t.price, usd: t.usd, direction: t.side } as Rule))]),
   ]);
-  if (coin !== chartCoin || !candles || !volume) return;
+  if (seq !== chartSeq || coin !== chartCoin || tf !== bar || !candles || !volume) return;
+  chartCoinShown = coin;
   const ref = rows.at(-1)?.close ?? 1;
   const precision = ref >= 1000 ? 1 : ref >= 1 ? 2 : 6;
   candles.applyOptions({ priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision } });
@@ -325,6 +331,7 @@ function renderPosition() {
 }
 
 function liveCandle(last: number) {
+  if (chartCoinShown !== chartCoin) return;
   if (!lastCandle || !candles) return;
   lastCandle = { ...lastCandle, close: last, high: Math.max(lastCandle.high, last), low: Math.min(lastCandle.low, last) };
   bars[bars.length - 1] = lastCandle;
@@ -463,7 +470,15 @@ function pickCoin(o: PickOpts): Promise<string | null> {
   void fillPicker(o, '');
   let timer: ReturnType<typeof setTimeout> | undefined;
   q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => void fillPicker(o, q.value), 180); };
-  q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#picker-list').querySelector<HTMLButtonElement>('button')?.click(); } };
+  q.onkeydown = async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    clearTimeout(timer);
+    await fillPicker(o, q.value); // the list for what is typed now, not the one from before the last letters
+    const want = q.value.trim().toUpperCase();
+    const rows = [...$('#picker-list').querySelectorAll<HTMLButtonElement>('button')];
+    (rows.find((b) => b.querySelector('b')?.textContent === want) ?? rows[0])?.click();
+  };
   setTimeout(() => q.focus(), 50);
   return new Promise((done) => { pickDone = (c) => { pickDone = null; $('#picker').hidden = true; done(c); }; });
 }
@@ -572,8 +587,9 @@ function alertLi(r: Rule) {
   const { sw, edit, rm } = controls(r, () => editAlert(r));
   let sub: string;
   if (r.kind === 'price') sub = r.active ? (r.repeat ? 'Every time it crosses' : 'Once, then it turns off') : r.firedAt ? `Fired ${when(r.firedAt)} · off` : 'Off';
-  else sub = (r.active ? 'At most once per window' : 'Off') + (r.firedAt ? ` · last ${when(r.firedAt)}` : '');
-  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, ruleLabel(r)), h('small', { class: 'mut' }, sub))];
+  else sub = r.active ? 'At most once per window' : 'Off';
+  const last = r.kind !== 'price' && r.firedAt ? ` · last ${when(r.firedAt)}` : '';
+  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, ruleLabel(r)), h('small', { class: 'mut' }, sub, last))];
   if (r.kind === 'price') {
     const rep = h('button', { class: 'chip-btn', 'aria-pressed': String(Boolean(r.repeat)), title: 'Once or every time' }, r.repeat ? 'Repeats' : 'Once');
     rep.addEventListener('click', () => void updateRule(r.id, { repeat: !r.repeat }));
@@ -691,9 +707,10 @@ function autoLi(i: Trigger) {
   if (i.status === 'done') { sub = i.fill ? `Bought ${qty(i.fill.qty)} ${i.coin} at ${px(i.fill.avgPx)}` : 'Done'; cls = 'done'; }
   else if (i.status === 'failed') { sub = `Not bought: ${i.error ?? 'unknown error'}`; cls = 'failed'; }
   else sub = now ? `Waiting · ${i.coin} now ${px(now)}, ${Math.abs((i.price / now - 1) * 100).toFixed(1)}% to go` : 'Waiting';
-  if (i.firedAt && i.status !== 'waiting') sub += ` · ${when(i.firedAt)}`;
-  if (i.native && !i.mine) sub += ' · made in the OKX app';
-  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, triggerLabel(i, i.status === 'waiting' ? now : undefined)), h('small', { class: 'mut' }, sub))];
+  const extra: string[] = [];
+  if (i.firedAt && i.status !== 'waiting') extra.push(` · ${when(i.firedAt)}`);
+  if (i.native && !i.mine) extra.push(' · made in the OKX app');
+  const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, triggerLabel(i, i.status === 'waiting' ? now : undefined)), h('small', { class: 'mut' }, sub, ...extra))];
   if (i.status === 'waiting') {
     if (i.side === 'buy' && i.usd != null) {
       const edit = h('button', { class: 'icon-btn', 'aria-label': 'Edit', title: 'Edit' }, '✎');
@@ -759,7 +776,7 @@ function autoBody() {
 function showAutoReview(on: boolean) {
   $('#auto-review').hidden = !on;
   $('#auto-actions').hidden = on;
-  document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#auto-form input, #auto-form select').forEach((el) => (el.disabled = on));
+  document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('#auto-form input, #auto-form select, #auto-coin-btn, #auto-now').forEach((el) => (el.disabled = on));
 }
 
 /** First press: a plain sentence of what will happen. Only "Confirm auto-buy" sends it. */
@@ -774,18 +791,20 @@ function reviewAuto() {
   $('#auto-summary').replaceChildren(h('span', {}, way === 'falls to' ? `When ${b.coin} falls to ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`
     : way === 'rises to' ? `When ${b.coin} rises to ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.` : `When ${b.coin} reaches ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`),
   ...(now ? [' ', h('span', {}, `Now ${px(now)}.`)] : []), ...(editingAuto ? [' ', h('span', {}, 'This replaces the order you are editing.')] : []));
-  showAutoReview(true);
+  void confirmAuto(); // straight to the server's preview: one confirm, on the sheet here or on the glasses
 }
 
+let autoBusy = false;
 async function confirmAuto() {
   const b = autoBody();
+  if (autoBusy) return;
+  autoBusy = true;
   try {
-    if (editingAuto) await api('/api/triggers/edit', { id: editingAuto.id, coin0: editingAuto.coin, ...b });
-    else await api('/api/triggers/add', b);
-    toast(editingAuto ? 'Auto-buy updated' : 'Auto-buy set');
+    const r = await api('/api/triggers/preview', { ...b, ...(editingAuto ? { replace: editingAuto.id, coin0: editingAuto.coin } : {}) });
     resetAutoForm();
-    void renderAuto();
+    await bus.actions?.showPreview(r); // confirm on the glasses or on the sheet here
   } catch (e: any) { toast(e.message); showAutoReview(false); }
+  finally { autoBusy = false; }
 }
 
 function wireRules() {
@@ -826,7 +845,7 @@ async function renderTrade() {
   paintCoinBtn($('#t-from'), trade.from, false);
   paintCoinBtn($('#t-to'), trade.to, false);
   const have = rows.find((r) => r.ccy === trade.from)?.qty ?? 0;
-  $('#t-have').textContent = `Balance ${qty(have)} ${trade.from}`;
+  $('#t-have').textContent = `Balance ${qtyDown(have)} ${trade.from}`;
   $('#trade-route').textContent = portfolio?.mode === 'rehearsal' ? 'Rehearsal · simulated' : 'OKX Convert';
   $('#t-note').textContent = 'You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.';
   void estimateTrade();
@@ -849,7 +868,7 @@ async function estimateTrade() {
     $('#t-get').textContent = qty(e.get);
     $('#t-usd').textContent = `~${money(e.usd)}`;
     $('#t-rate').textContent = `1 ${trade.from} ≈ ${qty(e.rate)} ${trade.to}`;
-    if (trade.fraction) ($('#t-amt') as HTMLInputElement).value = String(qty(e.qty));
+    if (trade.fraction) ($('#t-amt') as HTMLInputElement).value = String(qtyDown(e.qty));
     go.disabled = false;
     $('#t-note').textContent = 'You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.';
   } catch (err: any) {
@@ -889,10 +908,9 @@ function initTrade() {
     go.disabled = true; go.textContent = 'Getting a quote...';
     try { await bus.actions?.showPreview(await api('/api/swap/preview', { from: trade.from, to: trade.to, ...tradeAmount() })); }
     catch (e: any) { toast(e.message); }
-    finally { go.disabled = false; go.textContent = 'Review trade'; }
+    finally { go.textContent = 'Review trade'; void estimateTrade(); } // enabled again only by a valid estimate
   });
-  let drawn = false;
-  bus.on('portfolio', (p) => { portfolio = p; if (tab === 'trade' && !drawn) { drawn = true; void renderTrade(); } });
+  bus.on('portfolio', (p) => { portfolio = p; if (tab === 'trade') void renderTrade(); });
   bus.on('order', () => { if (tab === 'trade') { trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; void renderTrade(); } });
 }
 
@@ -972,6 +990,7 @@ function renderPad(a: import('./bus').Amount) {
 
 function key(k: string) {
   if (!padState) return;
+  if (typed && Number(typed) !== padState.value) typed = ''; // the amount moved elsewhere: start from what is shown
   if (k === 'del') typed = typed.slice(0, -1);
   else if (k === '.') { if (padState.mode === 'pct' || typed.includes('.')) return; typed = (typed || '0') + '.'; }
   else { if (typed === '0') typed = ''; if (/\.\d\d$/.test(typed)) return; typed += k; }
@@ -1031,11 +1050,11 @@ export function initPhone() {
   bus.on('tick', (t) => {
     live.set(t.instId, t);
     if (t.instId === `${chartCoin}-USDT`) { liveCandle(t.last); renderChartHeader(); }
-    if (Date.now() - lastPaint > 1000) { lastPaint = Date.now(); renderPortfolio(); }
+    if (tab === 'portfolio' && Date.now() - lastPaint > 1000) { lastPaint = Date.now(); renderPortfolio(); }
   });
   bus.on('alert', (a) => toast(a.text.startsWith('Auto-buy') ? a.text : `Alert · ${a.text}`));
   bus.on('rules', () => { if (tab === 'alerts') void renderAlerts(); if (tab === 'auto') void renderAuto(); });
-  bus.on('preview', (p) => (p ? showSheet(p) : hideSheet()));
+  bus.on('preview', (p) => { if (p) { pickDone?.(null); showSheet(p); } else hideSheet(); });
   bus.on('amount', (a) => {
     if (!a) { padState = null; typed = ''; $('#pad').hidden = true; return; }
     if (!padState || padState.side !== a.side || padState.coin !== a.coin || padState.mode !== a.mode) typed = '';

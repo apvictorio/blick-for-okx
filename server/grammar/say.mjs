@@ -5,6 +5,9 @@ import { LANGS } from './index.mjs';
 const T = {
   en: {
     coin: () => 'Which coin?',
+    side: () => 'Buy or sell? Say it again in one go',
+    currency: () => 'Only dollars for now. Say it in dollars',
+    sell_unit: (c, o) => `Dollars or ${c}? Say "sell ${o.n} dollars of ${c}" or "sell ${o.n} ${c}"`,
     swap_to: (c) => `Trade ${c} for which coin?`,
     amount: (c, o) => (o.usdOnly ? `How many dollars of ${c}?` : `How much ${c}?`),
     price: (c) => `At what price${c ? ` for ${c}` : ''}?`,
@@ -18,6 +21,9 @@ const T = {
   },
   pt: {
     coin: () => 'Qual moeda?',
+    side: () => 'Comprar ou vender? Fale de novo, de uma vez',
+    currency: () => 'Por enquanto só em dólares. Fale o valor em dólares',
+    sell_unit: (c, o) => `Dólares ou ${c}? Diga "vende ${o.n} dólares de ${c}" ou "vende ${o.n} ${c}"`,
     swap_to: (c) => `Trocar ${c} por qual moeda?`,
     amount: (c, o) => (o.usdOnly ? `Quantos dólares de ${c}?` : `Quanto de ${c}?`),
     price: (c) => `Em que preço${c ? ` o ${c}` : ''}?`,
@@ -31,6 +37,9 @@ const T = {
   },
   es: {
     coin: () => '¿Qué moneda?',
+    side: () => '¿Comprar o vender? Dilo de nuevo, de una vez',
+    currency: () => 'Por ahora solo en dólares. Dilo en dólares',
+    sell_unit: (c, o) => `¿Dólares o ${c}? Di "vende ${o.n} dólares de ${c}" o "vende ${o.n} ${c}"`,
     swap_to: (c) => `¿Cambiar ${c} por qué moneda?`,
     amount: (c, o) => (o.usdOnly ? `¿Cuántos dólares de ${c}?` : `¿Cuánto ${c}?`),
     price: (c) => `¿A qué precio${c ? ` ${c}` : ''}?`,

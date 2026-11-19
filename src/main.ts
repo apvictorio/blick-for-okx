@@ -54,7 +54,7 @@ let watch: string[] = [];      // your watchlist (saved on the backend, shared w
 let allOffset = 0;               // page of "All coins" you came from
 let allCat = { id: 'top', name: 'Top 100' }; // section of "All coins" (top 100, a category, all)
 let pending: { preview: Preview; until: number } | null = null;
-let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout>; back: () => void } | null = null;
+let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout>; back: () => void; busy?: boolean } | null = null;
 let confirmTimer: ReturnType<typeof setInterval> | undefined;
 const live = new Map<string, { last: number; open24h: number }>();
 const history = new Map<string, { at: number; closes: number[] }>();
@@ -103,6 +103,7 @@ async function home(full = true) {
     label: portfolio?.mode === 'demo' ? 'Portfolio  ·  demo' : 'Portfolio',
     chg: `${move(t.chg)}  24h`,
   });
+  if (screen !== 'HOME') return; // the screen changed while the text went out (e.g. a confirm opened): no images here
   const text = money(t.total);
   if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 288, 84)); }
   if (full || Date.now() - allocAt > 30_000) {
@@ -134,9 +135,11 @@ let picking = false, pickDirty = false;
 async function drawPick() {
   if (picking) { pickDirty = true; return; } // fast scrolling: draw the latest position once the bridge is free
   picking = true;
+  const list = items, onScreen = screen;
   try {
     do {
       pickDirty = false;
+      if (items !== list || screen !== onScreen) break; // a tap opened something else meanwhile: don't draw the old list over it
       if (sel < pickFirst) pickFirst = sel;
       if (sel >= pickFirst + PICK_ROWS) pickFirst = sel - PICK_ROWS + 1;
       const rows = Math.min(PICK_ROWS, items.length - pickFirst);
@@ -238,6 +241,7 @@ async function drawCoin(full = true) {
     foot: r ? `You hold ${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : '',
   });
   const text = price(p);
+  if (screen !== 'COIN' || coin?.ccy !== ccy) return; // a confirm or another coin opened while the text went out
   if (full || (text !== heroText && Date.now() - heroAt > 2000)) { heroText = text; heroAt = Date.now(); screens.image('hero', hero(text, 280, 58)); }
   // candles: full redraw when the coin/timeframe changes or a new candle opens; otherwise only the last candle moves,
   // which lives in the right tile, so Screens resends just that tile (the left one is byte-identical and skipped)
@@ -389,12 +393,15 @@ function closeAmount() {
 
 // ---------- 5 Confirm
 
+let heroFor = '';
 function drawConfirm() {
   if (!pending) return;
   const s = pending.preview.summary;
   const left = Math.max(0, pending.until - Date.now());
   bus.emit('preview', { summary: s, until: pending.until, total: pending.preview.expiresInMs });
-  const first = !screens.showing('confirm');
+  // the big number is drawn for one preview: a different preview (made on the phone while this one was up) redraws it
+  const first = !screens.showing('confirm') || heroFor !== pending.preview.id;
+  heroFor = pending.preview.id;
   if (s.kind === 'swap') {
     const p = screens.show(L_CONFIRM, {
       frame: '',
@@ -429,8 +436,13 @@ async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void, 
   const back = note?.back ?? backTarget();
   clearTimeout(note?.timer);
   screen = 'NOTE';
-  note = { onTap, back, timer: ms ? setTimeout(() => { const b = note?.back; note = null; void b?.(); }, ms) : undefined };
-  if (!mascot) return screens.show(L_NOTE(text.split('\n').length), { card: text, foot });
+  const me: NonNullable<typeof note> = { onTap, back, timer: undefined, busy: !ms && !onTap };
+  // the timer goes back only if this note is still the one on screen (a confirm may have taken its place)
+  if (ms) me.timer = setTimeout(() => { if (note !== me || screen !== 'NOTE') return; note = null; void me.back(); }, ms);
+  note = me;
+  // lines as the lens wraps them (~42 characters on the 544 px card), not just the line breaks
+  const lines = text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 42)), 0);
+  if (!mascot) return screens.show(L_NOTE(lines), { card: text, foot });
   await screens.show(L_BUSY, { card: text, foot });
   animate(mascot);
 }
@@ -476,6 +488,9 @@ async function handleResult(r: any, heard?: string) {
   if (amount) { amount = null; bus.emit('amount', null); } // a new command replaces an amount being chosen
   {
     if (r.kind === 'preview') {
+      // one preview at a time: a newer one replaces the old, which is cancelled on the server too
+      if (pending && pending.preview.id !== r.id) void api('/api/order/cancel', { id: pending.preview.id }).catch(() => {});
+      clearTimeout(note?.timer); note = null;
       pending = { preview: r, until: Date.now() + r.expiresInMs };
       screen = 'CONFIRM';
       clearInterval(confirmTimer);
@@ -504,7 +519,7 @@ async function handleResult(r: any, heard?: string) {
       tf = r.tf;
       note = null;
       if (reading) await openReading(reading); else if (coin) await drawCoin(true); else await showNote('Open a coin first', 'say: show bitcoin weekly', 3000);
-    } else if (r.kind === 'back') { const b = note?.back; note = null; await b?.(); gesture('double'); }
+    } else if (r.kind === 'back') { const b = note?.back; clearTimeout(note?.timer); note = null; await b?.(); }
     else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500, undefined, 'oops');
     // 'ask' = didn't get it, or needs one more thing (how much?): the alien with a question mark
     // a question waits for the answer (the server reads it together with this phrase): longer on screen, "hold to answer"
@@ -543,10 +558,13 @@ let rec: { parts: Uint8Array[]; size: number; t0: number; timer?: ReturnType<typ
 
 async function startListening(source: 'glasses' | 'phone' = 'glasses') {
   if (!bridge || rec || screen === 'CONFIRM') return; // never talk over an order being confirmed
-  rec = { parts: [], size: 0, t0: Date.now() };
-  rec.timer = setTimeout(() => void stopListening(), 15_000);
+  const me: { parts: Uint8Array[]; size: number; t0: number; timer?: ReturnType<typeof setTimeout> } = { parts: [], size: 0, t0: Date.now() };
+  rec = me;
+  me.timer = setTimeout(() => void stopListening(), 15_000);
   await showNote('Listening...', 'release to send', 0, undefined, 'listening');
+  if (rec !== me) return; // released already: stopListening ran, the mic stays off
   await screens.run(() => bridge!.audioControl(true, source === 'phone' ? AudioInputSource.Phone : AudioInputSource.Glasses)).catch((e) => log('mic: ' + e));
+  if (rec !== me) await screens.run(() => bridge!.audioControl(false)).catch(() => {}); // released during the call
 }
 
 function onAudio(pcm: Uint8Array) { if (rec) { rec.parts.push(pcm); rec.size += pcm.length; } }
@@ -562,7 +580,7 @@ async function stopListening() {
   const pcm = new Uint8Array(r.size);
   let off = 0; for (const p of r.parts) { pcm.set(p, off); off += p.length; }
   await showNote('Got it...', '', 0, undefined, 'thinking');
-  const res = await fetch(`/api/voice${coin ? `?coin=${coin.ccy}` : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm })
+  const res = await fetch(`/api/voice${coin ? `?coin=${coin.ccy}` : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-OKX-G2': '1' }, body: pcm })
     .then((x) => x.json()).catch((e) => ({ error: String(e) }));
   if (res.error) return showNote(`Couldn't understand\n${res.error}`, '', 3500, undefined, 'oops');
   log(`heard: "${res.text}"`);
@@ -600,20 +618,23 @@ async function cancel(why = 'Cancelled. Nothing was sent.') {
 }
 
 async function menuItem(id: number) {
-  if (id === 1) { await loadPortfolio(); history.clear(); return screen === 'COIN' ? drawCoin() : home(); }
+  const at = screen;
+  if (id === 1) { await loadPortfolio(); history.clear(); if (screen !== at) return; return screen === 'COIN' ? drawCoin() : home(); }
   if (id === 2) {
     const news = await api<{ title: string }[]>('/api/news').catch(() => []);
-    return info('OKX news on your coins', news.slice(0, 3).map((n) => `• ${n.title.length > 64 ? n.title.slice(0, 63) + '...' : n.title}`));
+    if (screen !== at) return;
+    return info('OKX news on your coins', news.slice(0, 3).map((n) => `· ${n.title.length > 64 ? n.title.slice(0, 63) + '...' : n.title}`));
   }
   if (id === 3) {
     const alerts = await api<any[]>('/api/alerts').catch(() => []);
     // auto-buys are OKX trigger orders (also the ones made in the OKX app); alerts run on this app's server
     const trig = (await api<{ items: any[] }>('/api/triggers').catch(() => ({ items: [] }))).items.filter((t) => t.status === 'waiting');
+    if (screen !== at) return;
     const on = [...trig.map((t) => ({ ...t, kind: 'buy' })), ...alerts.filter((a) => a.active && a.kind !== 'buy')];
     if (!on.length) return info('Alerts and auto-buys', ['None on. Set them on the phone.']);
-    return info('Alerts and auto-buys', on.slice(0, 6).map((a) => a.kind === 'buy' ? `• ${a.side === 'sell' ? 'Sell' : 'Buy'} ${a.usd != null ? dollars(a.usd) + ' ' : ''}${a.coin} at ${price(a.price)}`
-      : a.kind === 'price' ? `• ${a.coin} ${a.direction} ${price(a.price)}${a.repeat ? ' (repeats)' : ''}`
-      : `• ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${+(a.pct * 100).toFixed(2)}% in ${a.window}`));
+    return info('Alerts and auto-buys', on.slice(0, 6).map((a) => a.kind === 'buy' ? `· ${a.side === 'sell' ? 'Sell' : 'Buy'} ${a.usd != null ? dollars(a.usd) + ' ' : ''}${a.coin} at ${price(a.price)}`
+      : a.kind === 'price' ? `· ${a.coin} ${a.direction} ${price(a.price)}${a.repeat ? ' (repeats)' : ''}`
+      : `· ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${+(a.pct * 100).toFixed(2)}% in ${a.window}`));
   }
 }
 
@@ -655,6 +676,7 @@ function gesture(g: Gesture, listIndex?: number) {
       return;
     case 'NOTE': {
       const n = note;
+      if (n?.busy) return; // in progress: a second tap of the confirm would jump away while the order is out
       clearTimeout(n?.timer);
       note = null;
       if (g === 'tap' && n?.onTap) n.onTap(); else if (g === 'tap' || g === 'double') void n?.back();
@@ -693,22 +715,26 @@ function onEvent(ev: EvenHubEvent) {
  * or when the phone screen comes back it fetches everything again (events sent meanwhile were missed).
  */
 function listen() {
-  let lastDraw = 0, retry = 1000, connectedOnce = false, heard = Date.now(), es: EventSource;
+  let lastDraw = 0, retry = 1000, connectedOnce = false, heard = Date.now(), es: EventSource | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const connect = () => {
-    es = new EventSource('/api/events');
+    clearTimeout(retryTimer);
+    es?.close(); // the old one, if any: never two
+    const mine = new EventSource('/api/events');
+    es = mine;
     heard = Date.now();
     // the server pings every 5 s: 12 s of silence = a dead link the browser didn't notice (seen behind the Vite proxy
     // after a backend restart: the page stayed "connected" and missed every update)
-    for (const type of ['ping', 'tick', 'alerts', 'watchlist', 'order', 'alert']) es.addEventListener(type, () => { heard = Date.now(); });
-    es.addEventListener('settings', (e) => bus.emit('settings', JSON.parse((e as MessageEvent).data)));
-    es.addEventListener('hello', (e) => {
+    for (const type of ['ping', 'tick', 'alerts', 'watchlist', 'order', 'alert']) mine.addEventListener(type, () => { heard = Date.now(); });
+    mine.addEventListener('settings', (e) => bus.emit('settings', JSON.parse((e as MessageEvent).data)));
+    mine.addEventListener('hello', (e) => {
       const h = JSON.parse((e as MessageEvent).data ?? '{}');
       if (h.settings) bus.emit('settings', h.settings);
       retry = 1000;
       if (connectedOnce) { log('server connection back'); void resync(); }
       connectedOnce = true;
     });
-    es.addEventListener('tick', (e) => {
+    mine.addEventListener('tick', (e) => {
       const t = JSON.parse((e as MessageEvent).data);
       live.set(t.instId, t);
       bus.emit('tick', t);
@@ -716,11 +742,11 @@ function listen() {
       if (screen === 'HOME') { lastDraw = Date.now(); void home(false); }
       else if (screen === 'COIN' && t.instId === `${coin?.ccy}-USDT`) { lastDraw = Date.now(); void drawCoin(false); }
     });
-    es.addEventListener('alert', (e) => {
+    mine.addEventListener('alert', (e) => {
       const a = JSON.parse((e as MessageEvent).data);
       log('ALERT ' + a.text);
       bus.emit('alert', a);
-      if (screen === 'CONFIRM') return; // never cover an order being confirmed
+      if (screen === 'CONFIRM' || amount || rec || note?.busy) return; // never over a confirm, an amount, the mic or an order going out
       const l = live.get(`${a.coin}-USDT`);
       const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
       const text = a.kind === 'buy'
@@ -730,19 +756,19 @@ function listen() {
           : `● ${a.coin} ${move(a.change)} in ${a.minutes >= 60 ? `${a.minutes / 60} h` : `${a.minutes} min`}\nnow ${price(a.px)}${day}`;
       void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
     });
-    es.addEventListener('alerts', () => bus.emit('rules', null));
-    es.addEventListener('watchlist', (e) => { watch = JSON.parse((e as MessageEvent).data); bus.emit('watchlist', watch); });
+    mine.addEventListener('alerts', () => bus.emit('rules', null));
+    mine.addEventListener('watchlist', (e) => { watch = JSON.parse((e as MessageEvent).data); bus.emit('watchlist', watch); });
     // an order filled anywhere (this app, the other surface, an auto-buy): balances changed
-    es.addEventListener('order', (e) => {
+    mine.addEventListener('order', (e) => {
       const o = JSON.parse((e as MessageEvent).data ?? '{}');
       void loadPortfolio().then(() => { if (screen === 'HOME') void home(false); });
       bus.emit('order', { coin: o.coin });
     });
-    es.onerror = () => {
-      if (es.readyState !== EventSource.CLOSED) return; // the browser is retrying by itself
-      es.close();
+    mine.onerror = () => {
+      if (mine.readyState !== EventSource.CLOSED || es !== mine) return; // the browser is retrying, or this one was replaced
+      mine.close();
       log(`server connection lost, retrying in ${retry / 1000} s`);
-      setTimeout(connect, retry);
+      retryTimer = setTimeout(connect, retry);
       retry = Math.min(retry * 2, 15_000);
     };
   };
@@ -750,7 +776,7 @@ function listen() {
   setInterval(() => {
     if (Date.now() - heard < 12_000) return;
     log('server silent for 12 s, reconnecting');
-    es.close(); connect();
+    connect();
   }, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void resync(); });
 }

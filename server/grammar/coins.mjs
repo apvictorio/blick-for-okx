@@ -11,7 +11,7 @@ export const SPOKEN = {
   XRP: ['xrp', 'ripple', 'x r p', 'xis erre pe'],
   DOGE: ['dogecoin', 'doge', 'doge coin', 'dogi', 'dog coin', 'dogecoins'],
   OKB: ['okb', 'o k b', 'okb token', 'okx token'],
-  TON: ['toncoin', 'ton coin', 'ton', 'the open network'],
+  TON: ['toncoin', 'ton coin', 'the open network'],
   ADA: ['cardano', 'ada'],
   BNB: ['bnb', 'binance coin', 'b n b'],
   TRX: ['tron', 'trx', 'tronix'],
@@ -26,7 +26,7 @@ export const SPOKEN = {
   ARB: ['arbitrum', 'arb'],
   OP: ['optimism'],
   APT: ['aptos', 'apt'],
-  NEAR: ['near protocol', 'near'],
+  NEAR: ['near protocol'],
   UNI: ['uniswap', 'uni swap', 'uni'],
   ATOM: ['cosmos', 'atom'],
   XLM: ['stellar', 'xlm', 'stellar lumens'],
@@ -68,9 +68,12 @@ const WORDY = new Set(['ONE', 'SUN', 'NOT', 'ME', 'ID', 'GAS', 'HOME', 'ACE', 'M
   'MASK', 'BAND', 'DATA', 'ORDI', 'CAT', 'DOG', 'MAGIC', 'BLUR', 'ARK', 'JOE', 'MINA', 'ROSE', 'SAND', 'MANA', 'FLOW', 'RAY', 'CORE',
   'BIO', 'PUMP', 'TOP', 'LA', 'DE', 'O', 'A', 'E', 'S', 'X', 'T', 'G', 'AI', 'IO', 'UP', 'OM', 'ZK', 'MAX', 'SOON', 'TOWN', 'LOOKS',
   'MOVR', 'PRIME', 'HIGH', 'LOW', 'DOT', 'LINK', 'NEAR', 'UNI', 'OP', 'SOL', 'TON', 'ETC', 'AVE', 'LIDO', 'ALL', 'ANY', 'FOR', 'SET',
-  'MEU', 'MY', 'PARA', 'TRADE', 'FUN', 'HOOK', 'EDGE', 'SPEC', 'LIT', 'FORM', 'RED', 'ATH', 'AUCTION', 'LQTY', 'SIGN', 'KITE']);
+  'MEU', 'MY', 'PARA', 'TRADE', 'FUN', 'HOOK', 'EDGE', 'SPEC', 'LIT', 'FORM', 'RED', 'ATH', 'AUCTION', 'LQTY', 'SIGN', 'KITE',
+  // seen taken for coins in review: "good NIGHT, buy...", "a SAFE bet", "a TON of"
+  'NIGHT', 'SAFE', 'SPACE', 'CITY', 'WIN', 'SKY', 'CHIP', 'MEGA', 'BABY', 'GOOD', 'FREE', 'LOVE', 'BEST', 'LUCK', 'HOPE', 'FIRE',
+  'OPEN', 'KEY', 'BIG', 'NEW', 'NOW', 'YES', 'BET', 'REAL', 'BANK', 'CASH', 'COIN', 'TOKEN', 'MOON', 'TIME', 'LINE', 'WAVE', 'ZONE']);
 /** Short names that are real words too but people do say for the coin ("compra 50 de sol"): kept as names. */
-const SAFE_SHORT = new Set(['sol', 'ton', 'dot', 'link', 'near', 'uni', 'etc', 'ave']);
+const SAFE_SHORT = new Set(['sol', 'dot', 'link', 'uni', 'ave']); // not "near" ("if it gets near 60k") nor "ton" ("a ton of")
 
 /**
  * Builds the index. tickers: every coin tradable on OKX (symbols); catalog: [[SYMBOL, {id, rank}]] from CoinGecko

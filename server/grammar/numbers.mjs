@@ -2,7 +2,9 @@
 // "70.500" / "70,500" / "70,5 mil" / "70 k" / "setenta mil e quinhentos" / "seventy five hundred" / "dos mil quinientos" / "meio".
 
 /** Digits -> number. "70.500" and "70,500" are thousands; "1,5" and "0.25" decimals; "1.234,56" / "1,234.56" both work. */
-export function parseDigits(raw) {
+export function parseDigits(raw, lang = '') {
+  // pt/es write "1,250" for one and a quarter (Whisper too); en writes it for twelve hundred fifty
+  if ((lang === 'pt' || lang === 'es') && /^\d{1,3},\d{3}$/.test(raw)) return Number(raw.replace(',', '.'));
   if (/^\d{1,3}([.,])\d{3}(\1\d{3})*$/.test(raw) && !/^0[.,]/.test(raw)) return Number(raw.replace(/[.,]/g, ''));
   if (/^\d{1,3}(\.\d{3})+,\d+$/.test(raw)) return Number(raw.replace(/\./g, '').replace(',', '.'));
   if (/^\d{1,3}(,\d{3})+\.\d+$/.test(raw)) return Number(raw.replace(/,/g, ''));
@@ -15,9 +17,10 @@ export function parseDigits(raw) {
  * unitAt(i): true when token i is a unit that makes an article a number ("um" + "bitcoin", "a" + "thousand").
  * Returns [{ value, start, end }] (token positions, end exclusive).
  */
-export function findNumbers(tokens, lex, unitAt = () => false) {
+export function findNumbers(tokens, lex, unitAt = () => false, lang = '') {
   const spans = [];
   let i = 0;
+  lex = { ...lex, lang };
   while (i < tokens.length) {
     const r = readNumber(tokens, i, lex, unitAt);
     if (r) { spans.push(r); i = r.end; } else i++;
@@ -26,7 +29,7 @@ export function findNumbers(tokens, lex, unitAt = () => false) {
 }
 
 function kind(tok, lex) {
-  if (/^\d[\d.,]*$/.test(tok)) { const v = parseDigits(tok); return v === null ? null : { t: 'digits', v }; }
+  if (/^\d[\d.,]*$/.test(tok)) { const v = parseDigits(tok, lex.lang); return v === null ? null : { t: 'digits', v }; }
   if (tok in lex.numbers) return { t: 'word', v: lex.numbers[tok] };
   if (tok in lex.multipliers) return { t: 'mult', v: lex.multipliers[tok] };
   if (tok in lex.scales) return { t: 'scale', v: lex.scales[tok] };
@@ -67,12 +70,20 @@ function readNumber(tokens, i, lex, unitAt) {
       prev = { t: 'digits', v: 0 }; j = m; continue;
     }
     if (k.t === 'conn') {
-      // "e"/"and"/"y" continues a number only when a number word follows ("setenta e cinco", "mil e quinhentos")
-      const nk = kind(tokens[j + 1] ?? '', lex);
+      // "e"/"and"/"y" continues a number only the way people count: after a scale ("mil e quinhentos", "70 mil e 500")
+      // or a round number ("setenta e cinco", "cento e vinte"), or before a half ("um e meio", "one and a half").
+      // Never between two plain numbers: "entre 50 e 60", "100 and 50" are two numbers.
+      let nk = kind(tokens[j + 1] ?? '', lex), skip = 1;
+      if (!nk && lex.articles.has(tokens[j + 1]) && kind(tokens[j + 2] ?? '', lex)?.t === 'half') { nk = { t: 'half' }; skip = 2; }
       if (!any || !nk || nk.t === 'conn' || nk.t === 'scale') break;
-      prev = k; j++; continue;
+      const round = prev && (prev.t === 'scale' || prev.t === 'mult' || (prev.t === 'word' && prev.v >= 20 && prev.v % 10 === 0));
+      if (nk.t !== 'half' && !(round && (prev.t === 'scale' || nk.v < prev.v))) break;
+      prev = k; j += skip; continue;
     }
     if (k.t === 'digits' || k.t === 'word') {
+      // digits right after a scale with no "e/and" start a new number: "60 mil 100 dólares" is 60,000 and 100
+      // (words still continue: "dos mil quinientos" is how Spanish says 2,500)
+      if (any && prev?.t === 'scale' && k.t === 'digits') break;
       // two plain numbers in a row are two numbers ("50 60"), except tens + units ("seventy five", "vinte cinco")
       if (any && prev && (prev.t === 'digits' || prev.t === 'word') && !(prev.v >= 20 && prev.v < 100 && prev.v % 10 === 0 && k.v < 10)
         && !(prev.v >= 100 && prev.v < 1000 && prev.v % 100 === 0 && k.v < 100)) break;

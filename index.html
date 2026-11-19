@@ -224,6 +224,7 @@
     .summary { background: var(--container); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; line-height: 1.5; }
     .btn.grow { flex: 1; height: 48px; }
     /* coin picker: search + list, a sheet from the bottom */
+    #sheet { z-index: 90; } #toasts { z-index: 95; }
     .picker-wrap { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 70; display: flex; align-items: flex-end; justify-content: center; }
     .picker-wrap[hidden] { display: none; }
     .picker { width: min(520px, 100%); max-height: min(78vh, 640px); background: var(--surface); border: 1px solid var(--line); border-radius: 22px 22px 0 0; padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; }
@@ -357,8 +358,8 @@
             <p class="label" id="auto-title">New auto-buy</p>
             <form id="auto-form" class="form" novalidate>
               <div class="fld"><span class="lab">Coin</span><button type="button" class="coin-btn" id="auto-coin-btn" aria-haspopup="dialog"></button><select name="coin" hidden></select></div>
-              <div class="fld"><span class="lab">Amount to buy</span><div class="inp"><input name="usd" type="number" step="any" min="1" placeholder="100" inputmode="decimal" /><span class="suffix">USD</span></div></div>
-              <div class="fld"><span class="lab between">When the price reaches<button type="button" class="link num" id="auto-now"></button></span><div class="inp"><input name="price" type="number" step="any" min="0" placeholder="0.00" inputmode="decimal" /><span class="suffix">USD</span></div></div>
+              <div class="fld"><span class="lab">Amount to buy</span><div class="inp"><input name="usd" type="number" step="any" min="1" placeholder="100" inputmode="decimal" aria-label="Amount to buy, USD" /><span class="suffix">USD</span></div></div>
+              <div class="fld"><span class="lab between">When the price reaches<button type="button" class="link num" id="auto-now"></button></span><div class="inp"><input name="price" type="number" step="any" min="0" placeholder="0.00" inputmode="decimal" aria-label="Trigger price, USD" /><span class="suffix">USD</span></div></div>
               <p class="hint" id="auto-hint"></p>
               <div class="review" id="auto-review" hidden>
                 <p id="auto-summary" class="summary"></p>
@@ -391,11 +392,11 @@
               <div class="fld" data-for="price"><span class="lab">When the price</span>
                 <div class="seg-group full" id="alert-pdir"><button type="button" class="seg" data-v="above">Rises above</button><button type="button" class="seg" data-v="below">Falls below</button></div>
                 <select name="pdir" hidden><option value="above">rises above</option><option value="below">falls below</option></select></div>
-              <div class="fld" data-for="price"><span class="lab between">Price<button type="button" class="link num" id="alert-now"></button></span><div class="inp"><input name="price" type="number" step="any" min="0" placeholder="0.00" inputmode="decimal" /><span class="suffix">USD</span></div></div>
+              <div class="fld" data-for="price"><span class="lab between">Price<button type="button" class="link num" id="alert-now"></button></span><div class="inp"><input name="price" type="number" step="any" min="0" placeholder="0.00" inputmode="decimal" aria-label="Alert price, USD" /><span class="suffix">USD</span></div></div>
               <div class="fld" data-for="move" hidden><span class="lab">When it</span>
                 <div class="seg-group full" id="alert-mdir"><button type="button" class="seg" data-v="up">Rises</button><button type="button" class="seg" data-v="down">Falls</button><button type="button" class="seg" data-v="any">Either way</button></div>
                 <select name="mdir" hidden><option value="any">moves up or down</option><option value="up">rises</option><option value="down">falls</option></select></div>
-              <div class="fld" data-for="move" hidden><span class="lab">By</span><div class="inp"><input name="pct" type="number" step="any" min="0.1" max="50" placeholder="2" inputmode="decimal" /><span class="suffix">%</span></div></div>
+              <div class="fld" data-for="move" hidden><span class="lab">By</span><div class="inp"><input name="pct" type="number" step="any" min="0.1" max="50" placeholder="2" inputmode="decimal" aria-label="Move, percent" /><span class="suffix">%</span></div></div>
               <div class="fld" data-for="move" hidden><span class="lab">Within</span>
                 <div class="seg-group full" id="alert-window"><button type="button" class="seg" data-v="15m">15 min</button><button type="button" class="seg" data-v="1h">1 hour</button><button type="button" class="seg" data-v="24h">24 hours</button></div>
                 <select name="window" hidden><option value="15m">in 15 min</option><option value="1h">in 1 hour</option><option value="24h">in 24 hours</option></select></div>

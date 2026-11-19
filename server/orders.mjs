@@ -20,11 +20,17 @@ export class Orders {
   constructor({ market, account, place, now = () => Date.now() }) {
     this.market = market; this.account = account; this.place = place; this.now = now;
     this.pending = new Map();
+    // previews nobody confirmed are dropped a minute after they expire (each trade preview holds a quote)
+    const sweep = setInterval(() => { for (const [id, p] of this.pending) if (this.now() > p.expires + 60_000) this.pending.delete(id); }, 60_000);
+    sweep.unref?.();
   }
 
   /** Builds the order and the text for the lens. Throws Error with a user-facing message when it can't be done. */
   async preview(intent) {
     if (intent.action !== 'buy' && intent.action !== 'sell') throw new Error('not an order');
+    for (const k of ['usd', 'qty', 'fraction']) if (intent[k] != null && !(Number.isFinite(intent[k]) && intent[k] > 0)) throw new Error('How much?');
+    if (intent.usd == null && intent.qty == null && intent.fraction == null) throw new Error('How much?');
+    if (intent.fraction > 1) throw new Error('How much?');
     const instId = `${intent.coin}-USDT`;
     const rules = await this.market.rules(instId);
     if (!rules) throw new Error(`${intent.coin} is not tradable here`);

@@ -7,6 +7,10 @@ export default {
     [/\btolkiens?\b/, 'token'], [/\barbitro,? ?(uno|1)\b/, 'arbitrum'], [/\barbitrium\b/, 'arbitrum'],
   ],
   words: {
+    /** money that is not dollars: refused, never read as USD */
+    otherMoney: ['reales', 'real', 'brl', 'euro', 'euros', 'eur', 'libra', 'libras', 'gbp', 'peso', 'pesos', 'yen'],
+    /** right before a buy/sell word: the sentence is a correction or a "don't" */
+    negation: ['no', 'nunca', 'jamas'],
     swap: ['cambia', 'cambiar', 'cambie', 'convierte', 'convertir', 'convierta', 'intercambia', 'intercambiar', 'swap'],
     /** "por"/"en"/"a": the coin after it is the one you get */
     into: ['por', 'en', 'a', 'para'],

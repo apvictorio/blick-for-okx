@@ -52,7 +52,8 @@ export class Okx {
         'OK-ACCESS-SIGN': sign({ timestamp, method, path: full, body: bodyStr, secret: this.creds.secret }),
       });
     }
-    const res = await this.fetch(BASE + full, { method, headers, body: bodyStr || undefined });
+    // never wait forever: a hung call would hold a confirm open (the caller decides what a timeout means)
+    const res = await this.fetch(BASE + full, { method, headers, body: bodyStr || undefined, signal: AbortSignal.timeout(this.timeoutMs ?? 10_000) });
     const json = await res.json();
     if (json.code !== '0') {
       // batch endpoints put the real reason on each item

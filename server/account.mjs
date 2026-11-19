@@ -43,6 +43,7 @@ export class Account {
     const rows = [];
     if (this.mode === 'rehearsal') {
       for (const [ccy, v] of Object.entries(this.sample)) {
+        if (!(v.qty > 1e-12)) continue; // sold to zero: gone from the portfolio, like on OKX
         if (ccy === 'USDT') { rows.push({ ccy, qty: v.qty, usd: v.qty, upl: 0, uplRatio: 0, open: v.qty, chg24h: 0 }); continue; }
         const t = await this.market.ticker(`${ccy}-USDT`);
         rows.push({ ccy, qty: v.qty, usd: v.qty * t.last, open: v.qty * t.open24h, chg24h: t.last / t.open24h - 1, uplRatio: t.last / v.avgPx - 1, upl: v.qty * (t.last - v.avgPx) });
@@ -70,6 +71,10 @@ export class Account {
     const usd = body.tgtCcy === 'quote_ccy' ? +body.sz : +body.sz * px;
     const qty = usd / px;
     const s = this.sample;
+    // what OKX would refuse, refused here too (a preview made before the balance changed must not go negative)
+    if (!Number.isFinite(usd) || !(usd > 0)) throw new Error('How much?');
+    if (body.side === 'buy' && usd > (s.USDT?.qty ?? 0) + 1e-9) throw new Error(`Not enough USDT ($${(s.USDT?.qty ?? 0).toFixed(2)})`);
+    if (body.side === 'sell' && qty > (s[coin]?.qty ?? 0) * (1 + 1e-9)) throw new Error(`You have only ${+(s[coin]?.qty ?? 0).toPrecision(8)} ${coin}`);
     s[coin] ??= { qty: 0, avgPx: px };
     if (body.side === 'buy') {
       s[coin].avgPx = (s[coin].qty * s[coin].avgPx + usd) / (s[coin].qty + qty);
