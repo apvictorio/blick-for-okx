@@ -233,6 +233,7 @@ const server = http.createServer(async (req, res) => {
       return json(404, { error: 'Not found' });
     } catch (e) {
       if (!(e instanceof AuthError)) log('auth error', e.message);
+      else log('auth refused', path.slice(10), e.status ?? 400, e.message);
       const known = e instanceof AuthError || /^Couldn't send the email/.test(e.message);
       return json(e.status ?? 400, { error: known ? e.message : 'Bad request', retryInMs: e.retryInMs, triesLeft: e.triesLeft });
     }
