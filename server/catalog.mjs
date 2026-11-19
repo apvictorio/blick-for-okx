@@ -80,7 +80,11 @@ export class Catalog {
     for (const c of CATEGORIES) await this.members(c.id).catch(() => {});
   }
 
-  /** SYMBOL -> { id, rank, mcap } for the top 1000. Stale data is kept if a refresh fails. */
+  /**
+   * SYMBOL -> { id, rank, mcap } for the top 1000. Stale data is kept if a refresh fails.
+   * Old ranks are answered at once and refreshed behind (4 spaced CoinGecko calls take ~36 s keyless, and the
+   * first person to open Markets after 30 min used to wait all of it). Only an empty catalog waits.
+   */
   async ranks() {
     if (this.now() - this.top.at < MARKETS_TTL && this.top.bySymbol.size) return this.top.bySymbol;
     this.loading ??= (async () => {
@@ -97,7 +101,7 @@ export class Catalog {
       } catch (e) { this.log('catalog: market caps unavailable:', e.message); }
       finally { this.loading = null; }
     })();
-    await this.loading;
+    if (!this.top.bySymbol.size) await this.loading;
     return this.top.bySymbol;
   }
 
@@ -106,6 +110,15 @@ export class Catalog {
     if (!CATEGORIES.some((c) => c.id === cat)) throw new Error('Unknown category');
     const c = this.cats.get(cat);
     if (c && this.now() - c.at < CATEGORY_TTL) return c.ids;
+    if (c) { // old list now, a new one behind (same reason as ranks)
+      this.catLoading ??= new Map();
+      if (!this.catLoading.has(cat)) this.catLoading.set(cat, this.#fetchMembers(cat, c).finally(() => this.catLoading.delete(cat)));
+      return c.ids;
+    }
+    return this.#fetchMembers(cat, c);
+  }
+
+  async #fetchMembers(cat, c) {
     try {
       const rows = await this.get(`/coins/markets?vs_currency=usd&category=${cat}&order=market_cap_desc&per_page=250&page=1`);
       const ids = new Set(rows.map((r) => r.id));

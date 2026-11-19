@@ -210,6 +210,20 @@ test('reading: zones group pivots at the same price', () => {
 import { Catalog } from '../server/catalog.mjs';
 import { Triggers } from '../server/triggers.mjs';
 
+test('catalog: old market caps answer at once and refresh behind (nobody waits ~36 s for CoinGecko)', async () => {
+  let t = 0, calls = 0, release;
+  const gate = new Promise((ok) => { release = ok; });
+  const fetch = async (url) => { calls++; if (calls > 4) await gate; // 4 pages per load
+    return { ok: true, status: 200, json: async () => (url.includes('page=1') ? [{ id: 'bitcoin', symbol: 'btc', market_cap_rank: calls > 4 ? 2 : 1, market_cap: 1 }] : []) }; };
+  const c = new Catalog({ fetch, gapMs: 0, now: () => t });
+  assert.equal((await c.ranks()).get('BTC').rank, 1); // empty: the first load is waited for
+  t = 31 * 60_000;                                     // 31 min later: stale
+  assert.equal((await c.ranks()).get('BTC').rank, 1); // answered with the old data, the refresh hangs behind
+  release();
+  await c.loading;
+  assert.equal((await c.ranks()).get('BTC').rank, 2); // and then it is the new one
+});
+
 test('catalog: top 100 by market cap, categories match the same coin, not just the symbol', async () => {
   const markets = [
     { id: 'bitcoin', symbol: 'btc', market_cap_rank: 1, market_cap: 1e12 },
