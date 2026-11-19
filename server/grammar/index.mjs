@@ -22,11 +22,14 @@
 import pt from './lang/pt.mjs';
 import en from './lang/en.mjs';
 import es from './lang/es.mjs';
+import fr from './lang/fr.mjs';
+import it from './lang/it.mjs';
+import de from './lang/de.mjs';
 import { normalize, capsOf, phraseMatcher, deaccent } from './text.mjs';
 import { findNumbers } from './numbers.mjs';
 import { findCoins, DEFAULT_INDEX } from './coins.mjs';
 
-export const LANGS = { pt, en, es };
+export const LANGS = { pt, en, es, fr, it, de };
 export const DEFAULT_LANGS = ['pt', 'en', 'es'];
 export { buildCoinIndex } from './coins.mjs';
 
@@ -34,7 +37,8 @@ const CATEGORIES = ['otherMoney', 'negation', 'swap', 'into', 'buy', 'sell', 'al
   'reach', 'move', 'half', 'all', 'vague', 'usd', 'pct', 'more', 'show', 'analysis', 'price', 'portfolio', 'home', 'market',
   'help', 'back', 'greet', 'token', 'it'];
 /** Small words between an amount and its coin ("50 DE bitcoin", "50 dollars OF bitcoin"). */
-const OF = new Set(['de', 'do', 'da', 'dos', 'das', 'of', 'del', 'em', 'in', 'worth', 'en', 'no', 'na']);
+const OF = new Set(['de', 'do', 'da', 'dos', 'das', 'of', 'del', 'em', 'in', 'worth', 'en', 'no', 'na',
+  'du', 'des', 'd', 'di', 'della', 'dello', 'dei', 'degli', 'delle', 'in', 'von', 'vom', 'an']);
 
 const cache = new Map();
 function grammar(codes) {
@@ -94,9 +98,13 @@ export function parseIntent(phrase, ctx = {}) {
 
   // timeframes ("no diario", "15 minutos", "weekly"): found first so their numbers are not amounts
   let tf = null;
-  for (const [name, m] of G.tf) for (const r of m(tokens)) {
-    if (!tf) tf = name;
-    tokens = mark(tokens, r.start, r.end, `#tf:${name}`);
+  const tfs = G.tf.flatMap(([name, m]) => m(tokens).map((r) => ({ ...r, name }))).sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
+  const taken = new Set();
+  for (const r of tfs) {
+    if ([...Array(r.end - r.start).keys()].some((k) => taken.has(r.start + k))) continue; // inside a longer one already
+    for (let k = r.start; k < r.end; k++) taken.add(k);
+    tf ??= r.name;
+    tokens = mark(tokens, r.start, r.end, `#tf:${r.name}`);
   }
   // coins
   const coins = findCoins(tokens, index, G.reserved, capsOf(phrase));
@@ -135,7 +143,9 @@ export function parseIntent(phrase, ctx = {}) {
   if (f.otherMoney.some((m) => spans.some((s) => s.end === m.start || s.start === m.end))) return ask('currency');
   // "não compra, vende", "don't buy", "sell, no wait, buy": a correction or a "don't" is never an order; ask again
   const verbs = [...f.buy, ...f.sell, ...f.swap];
-  const negated = f.negation.some((n) => verbs.some((v) => v.start >= n.end && v.start - n.end <= 1));
+  const negated = f.negation.some((n) => verbs.some((v) => (v.start >= n.end && v.start - n.end <= 1)
+    // right after the verb too ("kaufe nicht", "compra pas"), but not pt "no" ("compra no diário" = in the)
+    || (n.phrase !== 'no' && n.start >= v.end && n.start - v.end <= 1)));
   if ((buy && sell) || negated) return ask('side');
 
   // the coin next to the amount wins over a coin said elsewhere ("good night, buy 50 dollars OF BITCOIN")

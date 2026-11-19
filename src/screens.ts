@@ -21,7 +21,7 @@ import {
   TextContainerUpgrade,
   type EvenAppBridge,
 } from '@evenrealities/even_hub_sdk';
-import { tr } from './i18n';
+import { trLens as tr } from './i18n';
 
 const CALL_TIMEOUT_MS = 8000;
 

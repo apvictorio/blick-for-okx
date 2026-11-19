@@ -1,6 +1,6 @@
 // Phone surface: a small trading dashboard (Portfolio, Chart, Markets, Auto-buy, Alerts, Glasses).
 // Charts use TradingView Lightweight Charts (Apache-2.0); the attribution logo stays on, as its license asks.
-import { usd, fmt, fmtSig, locale } from './i18n';
+import { cash, cashUsd, priceDigits, fxRate, fxCode, fmt, fmtSig, locale, LANGS, LANG_NAMES } from './i18n';
 import {
   CandlestickSeries, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
@@ -36,9 +36,11 @@ function coinIcon(ccy: string, size = 32): HTMLElement {
   return box;
 }
 // numbers and dollars the way the interface language writes them (i18n.ts)
-const money = (n: number, d = 2) => usd() + fmt(n, d);
+const money = (n: number, d = 2) => cash(n, d);          // display currency
+const moneyUsd = (n: number, d = 2) => cashUsd(n, d);    // what you type and confirm
 // tiny prices (PEPE ~0.0000037) keep 3 significant digits
-const px = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2; return usd() + fmt(n, d); };
+const px = (n: number) => cash(n, priceDigits(n * fxRate()));
+const pxUsd = (n: number) => cashUsd(n, priceDigits(n));
 const pct = (r: number) => `${r >= 0 ? '+' : '−'}${fmt(Math.abs(r) * 100, 2)}%`;
 const tone = (r: number) => (Math.abs(r) < 0.00005 ? 'flat' : r > 0 ? 'up' : 'down');
 const qty = (n: number) => fmtSig(n, 5);
@@ -104,6 +106,7 @@ function toast(text: string) {
 // ---------- portfolio
 
 function renderPortfolio() {
+  $('#total-label').textContent = `Total balance (${fxCode()})`; // the display currency (Settings)
   if (!portfolio) return;
   let total = 0, open = 0, upl = 0;
   for (const r of portfolio.rows) { const v = valueOf(r); total += v; open += v / (1 + chgOf(r)); upl += r.upl; }
@@ -238,7 +241,8 @@ async function loadChart() {
   const precision = ref >= 1000 ? 1 : ref >= 1 ? 2 : 6;
   candles.applyOptions({ priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision } });
   // axis like "64,000" rather than "64000.0"
-  chart?.applyOptions({ localization: { locale: locale(), priceFormatter: (p: number) => fmt(p, 0, precision) } });
+  // candles are in USDT; the axis, the last-price tag and the crosshair read in the display currency
+  chart?.applyOptions({ localization: { locale: locale(), priceFormatter: (p: number) => { const v = p * fxRate(); return fmt(v, 0, v >= 10_000 ? 0 : priceDigits(v)); } } });
   bars = rows; fillsCache = fills; noOlder = false;
   paint();
 
@@ -343,7 +347,7 @@ function liveCandle(last: number) {
 // ---------- markets: your watchlist + every coin on OKX (search, ☆ to follow)
 
 type CoinRow = { coin: string; last: number; chg24h: number; fav?: boolean; rank?: number | null; mcap?: number | null };
-const cap = (n: number) => n >= 1e12 ? `${usd()}${fmt(n / 1e12, 2)}T` : n >= 1e9 ? `${usd()}${fmt(n / 1e9, 1)}B` : `${usd()}${fmt(n / 1e6, 0)}M`;
+const cap = (n: number) => n >= 1e12 ? `${cash(n / 1e12, 2)}T` : n >= 1e9 ? `${cash(n / 1e9, 1)}B` : `${cash(n / 1e6, 0)}M`;
 let coinSection = 'top';
 let sections: { id: string; name: string }[] = [];
 let watchSet = new Set<string>(['BTC', 'ETH', 'SOL']);
@@ -433,9 +437,9 @@ async function fillCoinSelect(sel: HTMLSelectElement) {
 
 function ruleLabel(r: Rule) {
   const cross = (d: string) => (d === 'above' ? 'rises above' : 'falls below');
-  if (r.kind === 'price') return `${r.coin} ${cross(r.direction)} ${px(r.price!)}`;
+  if (r.kind === 'price') return `${r.coin} ${cross(r.direction)} ${pxUsd(r.price!)}`;
   if (r.kind === 'move') return `${r.coin} ${r.direction === 'up' ? 'rises' : r.direction === 'down' ? 'falls' : 'moves'} ${fmt(r.pct! * 100, 0, 2)}% in ${WINDOW_LABEL[r.window!]}`;
-  return `Buy ${money(r.usd!)} of ${r.coin} when it ${cross(r.direction)} ${px(r.price!)}`;
+  return `Buy ${moneyUsd(r.usd!)} of ${r.coin} when it ${cross(r.direction)} ${pxUsd(r.price!)}`;
 }
 
 async function updateRule(id: string, fields: Partial<Rule>) {
@@ -658,7 +662,7 @@ function alertHint() {
   const now = nowPx(coin);
   const hint = $('#alert-hint');
   syncCoinBtn('#alert-form', '#alert-coin-btn');
-  $('#alert-now').textContent = now ? `Now ${px(now)}` : '';
+  $('#alert-now').textContent = now ? `Now ${pxUsd(now)}` : '';
   hint.classList.remove('warn');
   const dir = field<HTMLSelectElement>('#alert-form', 'pdir');
   const level = Number(field('#alert-form', 'price').value);
@@ -709,17 +713,17 @@ async function renderAuto() {
 
 function triggerLabel(i: Trigger, now?: number) {
   const verb = i.side === 'buy' ? 'Buy' : 'Sell';
-  const amount = i.usd != null ? money(i.usd) + ' of ' + i.coin : `${qty(i.qty ?? 0)} ${i.coin}`;
+  const amount = i.usd != null ? moneyUsd(i.usd) + ' of ' + i.coin : `${qty(i.qty ?? 0)} ${i.coin}`;
   const way = now == null ? 'reaches' : i.price < now ? 'falls to' : 'rises to';
-  return `${verb} ${amount} when it ${way} ${px(i.price)}`; // "Buy $150.00 of BTC when it falls to $62,000.0" (i18n has each way)
+  return `${verb} ${amount} when it ${way} ${pxUsd(i.price)}`; // "Buy $150.00 of BTC when it falls to $62,000.0" (i18n has each way)
 }
 
 function autoLi(i: Trigger) {
   const now = nowPx(i.coin);
   let sub: string, cls = '';
-  if (i.status === 'done') { sub = i.fill ? `Bought ${qty(i.fill.qty)} ${i.coin} at ${px(i.fill.avgPx)}` : 'Done'; cls = 'done'; }
+  if (i.status === 'done') { sub = i.fill ? `Bought ${qty(i.fill.qty)} ${i.coin} at ${pxUsd(i.fill.avgPx)}` : 'Done'; cls = 'done'; }
   else if (i.status === 'failed') { sub = `Not bought: ${i.error ?? 'unknown error'}`; cls = 'failed'; }
-  else sub = now ? `Waiting · ${i.coin} now ${px(now)}, ${fmt(Math.abs((i.price / now - 1) * 100), 1)}% to go` : 'Waiting';
+  else sub = now ? `Waiting · ${i.coin} now ${pxUsd(now)}, ${fmt(Math.abs((i.price / now - 1) * 100), 1)}% to go` : 'Waiting';
   const extra: string[] = [];
   if (i.firedAt && i.status !== 'waiting') extra.push(` · ${when(i.firedAt)}`);
   if (i.native && !i.mine) extra.push(' · made in the OKX app');
@@ -775,10 +779,10 @@ function autoHint() {
   const now = nowPx(coin);
   const level = Number(field('#auto-form', 'price').value);
   syncCoinBtn('#auto-form', '#auto-coin-btn');
-  $('#auto-now').textContent = now ? `Now ${px(now)}` : '';
+  $('#auto-now').textContent = now ? `Now ${pxUsd(now)}` : '';
   const pct = now ? `${fmt(Math.abs((level / now - 1) * 100), 1)}%` : '';
   $('#auto-hint').textContent = !now || !(level > 0) ? ''
-    : level < now ? `It buys if the price falls ${pct} to ${px(level)}` : `It buys if the price rises ${pct} to ${px(level)}`;
+    : level < now ? `It buys if the price falls ${pct} to ${pxUsd(level)}` : `It buys if the price rises ${pct} to ${pxUsd(level)}`;
 }
 
 function autoBody() {
@@ -801,9 +805,9 @@ function reviewAuto() {
   const now = nowPx(b.coin);
   const way = now == null ? 'reaches' : b.price < now ? 'falls to' : 'rises to';
   // sentence by sentence, so each one translates on its own
-  $('#auto-summary').replaceChildren(h('span', {}, way === 'falls to' ? `When ${b.coin} falls to ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`
-    : way === 'rises to' ? `When ${b.coin} rises to ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.` : `When ${b.coin} reaches ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`),
-  ...(now ? [' ', h('span', {}, `Now ${px(now)}.`)] : []), ...(editingAuto ? [' ', h('span', {}, 'This replaces the order you are editing.')] : []));
+  $('#auto-summary').replaceChildren(h('span', {}, way === 'falls to' ? `When ${b.coin} falls to ${pxUsd(b.price)}, buy ${moneyUsd(b.usd)} of ${b.coin} at market, once.`
+    : way === 'rises to' ? `When ${b.coin} rises to ${pxUsd(b.price)}, buy ${moneyUsd(b.usd)} of ${b.coin} at market, once.` : `When ${b.coin} reaches ${pxUsd(b.price)}, buy ${moneyUsd(b.usd)} of ${b.coin} at market, once.`),
+  ...(now ? [' ', h('span', {}, `Now ${pxUsd(now)}.`)] : []), ...(editingAuto ? [' ', h('span', {}, 'This replaces the order you are editing.')] : []));
   void confirmAuto(); // straight to the server's preview: one confirm, on the sheet here or on the glasses
 }
 
@@ -929,20 +933,39 @@ function initTrade() {
 
 // ---------- settings: interface language and the language you speak to the glasses
 
-let settings: import('./bus').Settings = { lang: 'en', voice: 'app' };
+let settings: import('./bus').Settings = { lang: 'en', voice: 'app', currency: 'USD' };
+
+/** Voice: read as spoken (its own words) or translated to English by speech-to-text first (one grammar for the rest). */
+const VOICE_NATIVE = new Set(['en', 'pt', 'es', 'fr', 'it', 'de']);
 
 function renderSettings() {
-  document.querySelectorAll<HTMLElement>('#set-lang [data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === settings.lang)));
-  ($('#set-voice') as HTMLSelectElement).value = settings.voice;
+  const langSel = $('#set-lang') as HTMLSelectElement, curSel = $('#set-cur') as HTMLSelectElement, voiceSel = $('#set-voice') as HTMLSelectElement;
+  if (!langSel.options.length) langSel.replaceChildren(...LANGS.map((l) => h('option', { value: l }, LANG_NAMES[l])));
+  langSel.value = settings.lang;
+  // currency names in the interface language ("Real brasileiro", "Euro"); the code too, it is what people know
+  const names = (() => { try { return new Intl.DisplayNames([locale()], { type: 'currency' }); } catch { return null; } })();
+  curSel.replaceChildren(...currencies.map((c) => h('option', { value: c }, `${c} · ${names?.of(c) ?? c}`)));
+  curSel.value = settings.currency ?? 'USD';
+  voiceSel.replaceChildren(h('option', { value: 'app' }, 'Same as the app'), ...LANGS.map((l) => h('option', { value: l }, LANG_NAMES[l])));
+  voiceSel.value = settings.voice;
+  const v = settings.voice === 'app' ? settings.lang : settings.voice;
+  $('#set-voice-note').textContent = VOICE_NATIVE.has(v)
+    ? 'Commands in English, Portuguese and Spanish are understood too; this one is heard best.'
+    : 'Speech is translated to English first, then read: say it simply ("buy 50 dollars of bitcoin").';
 }
+let currencies: string[] = ['USD'];
 
 function initSettings() {
   const save = async (patch: Partial<import('./bus').Settings>) => {
     try { settings = await api<import('./bus').Settings>('/api/settings', patch); renderSettings(); }
     catch (e: any) { toast(e.message); }
   };
-  document.querySelectorAll<HTMLElement>('#set-lang [data-lang]').forEach((b) => b.addEventListener('click', () => void save({ lang: b.dataset.lang as any })));
-  $('#set-voice').addEventListener('change', (e) => void save({ voice: (e.target as HTMLSelectElement).value as any }));
+  $('#set-lang').addEventListener('change', (e) => void save({ lang: (e.target as HTMLSelectElement).value }));
+  $('#set-cur').addEventListener('change', (e) => void save({ currency: (e.target as HTMLSelectElement).value }));
+  $('#set-voice').addEventListener('change', (e) => void save({ voice: (e.target as HTMLSelectElement).value }));
+  void api<string[]>('/api/currencies').then((c) => { currencies = c; renderSettings(); }).catch(() => {});
+  // the display currency changed: every number on screen again
+  bus.on('fx', () => { renderPortfolio(); if (tab === 'chart') { void loadChart(); } if (tab === 'markets') void renderMarkets(); if (tab === 'trade') void renderTrade(); alertHint(); autoHint(); });
   bus.on('settings', (s) => {
     settings = s; renderSettings();
     // numbers already on screen were written in the old language: draw the open forms and tab again
@@ -956,13 +979,13 @@ function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
   const s = p.summary;
   if (s.kind === 'swap') {
     $('#sheet-title').textContent = `Trade ${qty(s.qty)} ${s.from} for ~${qty(s.get ?? 0)} ${s.to}`;
-    $('#sheet-detail').textContent = `~${money(s.usd)} · 1 ${s.from} = ${qty(s.rate ?? 0)} ${s.to} · ${s.route === 'convert' ? 'OKX Convert, price locked' : s.route === 'order' ? 'one market order' : 'two orders through USDT'}`;
+    $('#sheet-detail').textContent = `~${moneyUsd(s.usd)} · 1 ${s.from} = ${qty(s.rate ?? 0)} ${s.to} · ${s.route === 'convert' ? 'OKX Convert, price locked' : s.route === 'order' ? 'one market order' : 'two orders through USDT'}`;
   } else if (s.trigger) {
-    $('#sheet-title').textContent = `Auto-buy ${money(s.usd)} of ${s.coin}`;
-    $('#sheet-detail').textContent = `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${px(s.trigger)} · OKX trigger order`;
+    $('#sheet-title').textContent = `Auto-buy ${moneyUsd(s.usd)} of ${s.coin}`;
+    $('#sheet-detail').textContent = `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${pxUsd(s.trigger)} · OKX trigger order`;
   } else {
-    $('#sheet-title').textContent = s.byUsd ? `${s.side === 'buy' ? 'Buy' : 'Sell'} ${money(s.usd)} of ${s.coin}` : `${s.side === 'buy' ? 'Buy' : 'Sell'} ${qty(s.qty)} ${s.coin}`;
-    $('#sheet-detail').textContent = `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${px(s.price)} · fee ~${money(s.fee, 3)}`;
+    $('#sheet-title').textContent = s.byUsd ? `${s.side === 'buy' ? 'Buy' : 'Sell'} ${moneyUsd(s.usd)} of ${s.coin}` : `${s.side === 'buy' ? 'Buy' : 'Sell'} ${qty(s.qty)} ${s.coin}`;
+    $('#sheet-detail').textContent = `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${moneyUsd(s.usd)}`} at ${pxUsd(s.price)} · fee ~${moneyUsd(s.fee, 3)}`;
   }
   if ($('#sheet').hidden) { sheetOpener = document.activeElement as HTMLElement | null; $('#sheet').hidden = false; if (!matchMedia('(pointer: coarse)').matches) ($('#sheet-ok') as HTMLElement).focus(); }
   const tick = () => {
@@ -994,8 +1017,8 @@ function renderPad(a: import('./bus').Amount) {
   const shown = typed !== '' && Number(typed) === a.value ? typed : String(a.value);
   $('#pad-value').textContent = a.mode === 'pct' ? shown + '%' : '$' + shown;
   $('#pad-sub').textContent = a.side === 'buy'
-    ? `~${qty(coinQty)} ${a.coin} · you have ${money(a.cash)}`
-    : `~${qty(coinQty)} ${a.coin} · ~${money(usd)} · you hold ${qty(a.holdQty)}`;
+    ? `~${qty(coinQty)} ${a.coin} · you have ${moneyUsd(a.cash)}`
+    : `~${qty(coinQty)} ${a.coin} · ~${moneyUsd(usd)} · you hold ${qty(a.holdQty)}`;
   const allUsd = Math.floor(a.holdQty * a.price * 100) / 100;
   const chips: [string, number][] = a.mode === 'pct'
     ? [['25%', 25], ['50%', 50], ['75%', 75], ['All', 100]]

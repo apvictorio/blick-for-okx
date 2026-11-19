@@ -15,7 +15,10 @@
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, PICK_ROWS, type MenuItem } from './screens';
 import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
-import { setLang, savedLang, watchPage, usd, fmt, fmtSig } from './i18n';
+import { setLang, savedLang, watchPage, cash, cashUsd, fxRate, setFx, fmt as fmtAny, fmtSig as fmtSigAny, lensLocale } from './i18n';
+// numbers drawn on the lens: in a locale the G2 font can draw
+const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
+const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
@@ -31,11 +34,13 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 // ---------- formatting for a glance (glyphs the G2 font has: no "≈", no "−")
 // numbers and dollars the way the interface language writes them (i18n.ts)
-const money = (n: number) => usd() + fmt(n, n >= 10_000 ? 0 : 2);
+const money = (n: number) => { const v = n * fxRate(); return cash(n, v >= 10_000 ? 0 : 2, undefined, true); };  // display currency
+const moneyUsd = (n: number) => cashUsd(n, n >= 10_000 ? 0 : 2, undefined, true);                               // amounts you confirm
 // fixed decimals so the big number doesn't change width as the price moves
 // tiny prices (PEPE ~0.0000037) keep 3 significant digits instead of rounding to $0.0000
 const decimals = (n: number) => (n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2);
-const price = (n: number) => usd() + fmt(n, decimals(n));
+const price = (n: number) => cash(n, decimals(n * fxRate()), undefined, true);
+const priceUsd = (n: number) => cashUsd(n, decimals(n), undefined, true);
 const move = (r: number) => Math.abs(r) < 0.0005 ? `${fmt(0, 1)}%` : `${r > 0 ? '△' : '▽'} ${fmt(Math.abs(r) * 100, 1)}%`;
 const qty = (n: number) => fmtSig(n, 4);
 const bar = (left: number, total: number, width = 12) => { const n = Math.round((left / total) * width); return '█'.repeat(n) + '▒'.repeat(width - n); };
@@ -280,8 +285,8 @@ function actions() {
     ...(mine ? [{ label: `Trade ${ccy} for another coin`, run: () => tradeTo(ccy) }] : []),
     { label: watch.includes(ccy) ? `★  In your watchlist  ·  remove` : `☆  Add ${ccy} to your watchlist`, run: () => toggleWatch(ccy) },
     ...(p ? [
-      { label: `Alert me below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
-      { label: `Alert me above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
+      { label: `Alert me below ${priceUsd(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
+      { label: `Alert me above ${priceUsd(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
     ] : []),
   ]);
 }
@@ -335,7 +340,7 @@ const steps = (a: Amount) => {
 const usdOf = (a: Amount) => (a.mode === 'usd' ? a.value : (a.value / 100) * a.holdQty * a.price);
 const coinOf = (a: Amount) => (a.price ? usdOf(a) / a.price : 0);
 /** "$37", "$12.50", "$1,000": no ".00" on whole amounts. */
-const dollars = (n: number) => usd() + fmt(n, n % 1 ? 2 : 0, 2);
+const dollars = (n: number) => cashUsd(n, n % 1 ? 2 : 0, 2, true);
 const showAmount = (a: Amount) => (a.mode === 'pct' ? `${a.value}%` : dollars(a.value));
 
 let amountHero = '';
@@ -350,8 +355,8 @@ async function drawAmount(full = false) {
   await screens.show(L_AMOUNT, {
     label: `${a.side === 'buy' ? 'BUY' : 'SELL'}  ${a.coin}  ·  how much?`,
     sub: a.side === 'buy'
-      ? `~${qty(coinOf(a))} ${a.coin}   ·   you have ${money(a.cash)}`
-      : `~${qty(coinOf(a))} ${a.coin}   ·   ~${money(usdOf(a))}   ·   of ${qty(a.holdQty)}`,
+      ? `~${qty(coinOf(a))} ${a.coin}   ·   you have ${moneyUsd(a.cash)}`
+      : `~${qty(coinOf(a))} ${a.coin}   ·   ~${moneyUsd(usdOf(a))}   ·   of ${qty(a.holdQty)}`,
     steps: around.map((v) => { const t = a.mode === 'pct' ? `${v}%` : dollars(v); return v === a.value ? `[${t}]` : t; }).join('    '),
     foot: 'scroll: change   ·   tap: continue   ·   or type on phone',
   });
@@ -414,7 +419,7 @@ function drawConfirm() {
     const p = screens.show(L_CONFIRM, {
       frame: '',
       verb: `TRADE  ${s.from}  →  ${s.to}`,
-      detail: `for ~${qty(s.get ?? 0)} ${s.to}   (~${money(s.usd)})\n${s.route === 'convert' ? 'OKX Convert, price locked' : s.route === 'order' ? 'one market order' : 'two orders through USDT'}`,
+      detail: `for ~${qty(s.get ?? 0)} ${s.to}   (~${moneyUsd(s.usd)})\n${s.route === 'convert' ? 'OKX Convert, price locked' : s.route === 'order' ? 'one market order' : 'two orders through USDT'}`,
       bar: `${bar(left, pending.preview.expiresInMs)}   ${Math.ceil(left / 1000)}s`,
       foot: 'tap to confirm      double tap to cancel',
     });
@@ -425,12 +430,12 @@ function drawConfirm() {
     frame: '',
     verb: s.trigger ? `AUTO-BUY  ${s.coin}` : `${s.side === 'buy' ? 'BUY' : 'SELL'}  ${s.coin}`,
     detail: s.trigger
-      ? `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${price(s.trigger)}\nan OKX trigger order, it waits on OKX`
-      : `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${price(s.price)}\nFee ~${money(s.fee)}`,
+      ? `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${priceUsd(s.trigger)}\nan OKX trigger order, it waits on OKX`
+      : `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${moneyUsd(s.usd)}`} at ${priceUsd(s.price)}\nFee ~${moneyUsd(s.fee)}`,
     bar: `${bar(left, pending.preview.expiresInMs)}   ${Math.ceil(left / 1000)}s`,
     foot: 'tap to confirm      double tap to cancel',
   });
-  if (first) screens.image('hero', hero(s.byUsd ? money(s.usd) : `${qty(s.qty)} ${s.coin}`, 288, 80));
+  if (first) screens.image('hero', hero(s.byUsd ? moneyUsd(s.usd) : `${qty(s.qty)} ${s.coin}`, 288, 80));
   return p;
 }
 
@@ -608,12 +613,12 @@ async function confirm() {
   try {
     const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number; autobuy?: boolean; price?: number }>('/api/order/confirm', { id });
     if ((r as any).swapped) { const t = r as any; note = null; await loadPortfolio(); return void showNote(`Traded ${qty(t.gave)} ${t.from}\nfor ${qty(t.got)} ${t.to}`, '', 4000, undefined, 'done'); }
-    if (r.autobuy) { note = null; bus.emit('rules', null); return void showNote(`Auto-buy set\n${money(r.usd ?? 0)} of ${s.coin} at ${price(r.price ?? 0)}`, 'see it in the Auto-buy tab', 3500, undefined, 'done'); }
+    if (r.autobuy) { note = null; bus.emit('rules', null); return void showNote(`Auto-buy set\n${moneyUsd(r.usd ?? 0)} of ${s.coin} at ${priceUsd(r.price ?? 0)}`, 'see it in the Auto-buy tab', 3500, undefined, 'done'); }
     log('filled: ' + (r.filled ?? 'sent'));
     await loadPortfolio();
     if (coin) coin.from = rowOf(coin.ccy) ? 'ASSETS' : coin.from; // a coin you just bought now lives in your assets
     const done = r.qty && r.avgPx
-      ? `${s.side === 'buy' ? 'Bought' : 'Sold'} ${qty(r.qty)} ${s.coin}\n${money(r.usd ?? r.qty * r.avgPx)} at ${price(r.avgPx)}`
+      ? `${s.side === 'buy' ? 'Bought' : 'Sold'} ${qty(r.qty)} ${s.coin}\n${moneyUsd(r.usd ?? r.qty * r.avgPx)} at ${priceUsd(r.avgPx)}`
       : `Order sent\n${s.side === 'buy' ? 'Buy' : 'Sell'} ${s.coin}, waiting for the fill`;
     note = null;
     await showNote(done, '', 3500, undefined, 'done');
@@ -643,8 +648,8 @@ async function menuItem(id: number) {
     if (screen !== at) return;
     const on = [...trig.map((t) => ({ ...t, kind: 'buy' })), ...alerts.filter((a) => a.active && a.kind !== 'buy')];
     if (!on.length) return info('Alerts and auto-buys', ['None on. Set them on the phone.']);
-    return info('Alerts and auto-buys', on.slice(0, 6).map((a) => a.kind === 'buy' ? `· ${a.side === 'sell' ? 'Sell' : 'Buy'} ${a.usd != null ? dollars(a.usd) + ' ' : ''}${a.coin} at ${price(a.price)}`
-      : a.kind === 'price' ? `· ${a.coin} ${a.direction} ${price(a.price)}${a.repeat ? ' (repeats)' : ''}`
+    return info('Alerts and auto-buys', on.slice(0, 6).map((a) => a.kind === 'buy' ? `· ${a.side === 'sell' ? 'Sell' : 'Buy'} ${a.usd != null ? dollars(a.usd) + ' ' : ''}${a.coin} at ${priceUsd(a.price)}`
+      : a.kind === 'price' ? `· ${a.coin} ${a.direction} ${priceUsd(a.price)}${a.repeat ? ' (repeats)' : ''}`
       : `· ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${fmt(a.pct * 100, 0, 2)}% in ${a.window}`));
   }
 }
@@ -725,6 +730,7 @@ function onEvent(ev: EvenHubEvent) {
  * restarting behind the Vite proxy, a network drop on the phone), so this reconnects itself, and after a reconnect
  * or when the phone screen comes back it fetches everything again (events sent meanwhile were missed).
  */
+let fxCodeNow = 'USD';
 function listen() {
   let lastDraw = 0, retry = 1000, connectedOnce = false, heard = Date.now(), es: EventSource | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -738,9 +744,11 @@ function listen() {
     // after a backend restart: the page stayed "connected" and missed every update)
     for (const type of ['ping', 'tick', 'alerts', 'watchlist', 'order', 'alert']) mine.addEventListener(type, () => { heard = Date.now(); });
     mine.addEventListener('settings', (e) => bus.emit('settings', JSON.parse((e as MessageEvent).data)));
+    mine.addEventListener('fx', (e) => { const f = JSON.parse((e as MessageEvent).data); const changed = f.code !== fxCodeNow; fxCodeNow = f.code; setFx(f.code, f.rate); bus.emit('fx', f); if (changed) void resync(); });
     mine.addEventListener('hello', (e) => {
       const h = JSON.parse((e as MessageEvent).data ?? '{}');
       if (h.settings) bus.emit('settings', h.settings);
+      if (h.fx) { setFx(h.fx.code, h.fx.rate); bus.emit('fx', h.fx); }
       retry = 1000;
       if (connectedOnce) { log('server connection back'); void resync(); }
       connectedOnce = true;
@@ -763,7 +771,7 @@ function listen() {
       const text = a.kind === 'buy'
         ? (a.ok ? `● Auto-buy ${a.coin} done\nbought ${dollars(a.usd)} at ${price(a.avgPx)}` : `● Auto-buy ${a.coin} not done\n${a.error}`)
         : a.kind === 'price'
-          ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${price(a.level)}\nnow ${price(a.px)}${day}`
+          ? `● ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${priceUsd(a.level)}\nnow ${price(a.px)}${day}`
           : `● ${a.coin} ${move(a.change)} in ${a.minutes >= 60 ? `${a.minutes / 60} h` : `${a.minutes} min`}\nnow ${price(a.px)}${day}`;
       void showNote(text, `tap to open ${a.coin}`, 8000, () => void openCoin(a.coin, rowOf(a.coin) ? 'ASSETS' : 'MARKET'));
     });

@@ -287,7 +287,7 @@
         <div class="ph"><h1>Portfolio</h1><span id="mode" class="pill">…</span></div>
         <div class="grid">
           <div class="card">
-            <p class="label">Total balance (USD)</p>
+            <p class="label" id="total-label">Total balance (USD)</p>
             <div class="row"><span class="big num" id="total">—</span><span class="chip" id="total-chg"></span></div>
             <div class="row mut" style="margin-top:6px;font-size:13px">Unrealized P&amp;L <span id="upl" class="num"></span></div>
             <div class="alloc" id="alloc"></div>
@@ -436,19 +436,16 @@
         <div class="ph"><h1>Settings</h1></div>
         <div class="grid">
           <div class="card">
-            <p class="label">App language</p>
-            <div class="seg-group wide" id="set-lang"><button class="seg" data-lang="en">English</button><button class="seg" data-lang="pt">Português</button><button class="seg" data-lang="es">Español</button></div>
-            <p class="label" style="margin-top:16px">Language you speak to the glasses</p>
-            <select id="set-voice" class="field">
-              <option value="app">Same as the app</option>
-              <option value="en">English</option>
-              <option value="pt">Português</option>
-              <option value="es">Español</option>
-            </select>
-            <p class="mut small" style="margin-top:8px">Commands in the other two languages are understood too; this one is heard best.</p>
+            <div class="form">
+              <label class="fld"><span class="lab">App language</span><select id="set-lang" class="field" data-no-i18n></select></label>
+              <label class="fld"><span class="lab">Show values in</span><select id="set-cur" class="field"></select>
+                <small class="mut small" id="set-cur-note">Prices and balances. What you type and confirm stays in US dollars (OKX trades in USDT).</small></label>
+              <label class="fld"><span class="lab">Language you speak to the glasses</span><select id="set-voice" class="field"></select>
+                <small class="mut small" id="set-voice-note"></small></label>
+            </div>
           </div>
           <h2 class="sub">Glasses</h2>
-          <div class="lens-wrap" id="lens-wrap"><div id="lens"></div></div>
+          <div class="lens-wrap" id="lens-wrap"><div id="lens" data-no-i18n></div></div>
           <div class="card">
             <p class="label">Say it · hold to talk, or type</p>
             <button class="btn buy" id="mic" hidden style="width:100%;margin-bottom:10px;touch-action:none">Hold to talk</button>

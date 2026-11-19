@@ -258,3 +258,36 @@ test('a follow-up answer is only amounts, coins and small words; chatter is not 
   for (const p of ['50 dólares', 'no caso, US$150 em Bitcoin', 'solana', 'cem dólares', '100 dollars']) assert.ok(answerOnly(p), p);
   for (const p of ['tá 90 mil', 'peraí, 2 segundos', 'nope 100', 'vende 50', 'e aí']) assert.ok(!answerOnly(p), p);
 });
+
+test('French, Italian and German vocabularies: the common commands, negation, decimals', () => {
+  const run = (first, cases) => {
+    const langs = [first, ...['en', 'pt', 'es', 'fr', 'it', 'de'].filter((l) => l !== first)];
+    for (const [p, want] of Object.entries(cases)) { const { lang, ...o } = parseIntent(p, { langs }); assert.deepEqual(o, want, p); }
+  };
+  run('fr', {
+    'achète cinquante dollars de bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
+    'vends la moitié de mon ethereum': { action: 'sell', coin: 'ETH', fraction: 0.5 },
+    'préviens-moi si le bitcoin dépasse soixante-dix mille dollars': { action: 'alert', coin: 'BTC', price: 70000, direction: 'above' },
+    "achète 100 dollars de solana s'il tombe à 120": { action: 'autobuy', coin: 'SOL', usd: 100, price: 120 },
+    'Préviens-moi si le Bitcoin dépasse 70 000 dollars.': { action: 'alert', coin: 'BTC', price: 70000, direction: 'above' },
+    'ne vends pas mon bitcoin': { action: 'unknown', reason: 'side' },
+  });
+  run('it', {
+    'compra cinquanta dollari di bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
+    'Compraci in quanta dollari di Bitcoin.': { action: 'buy', coin: 'BTC', usd: 50 },
+    'vendi metà del mio ethereum': { action: 'sell', coin: 'ETH', fraction: 0.5 },
+    'avvisami se il bitcoin supera settantamila dollari': { action: 'alert', coin: 'BTC', price: 70000, direction: 'above' },
+    'compra 100 dollari di solana se scende a 120': { action: 'autobuy', coin: 'SOL', usd: 100, price: 120 },
+    'vendi 15 di solana': { action: 'unknown', reason: 'sell_unit', coin: 'SOL', n: 15, side: 'sell' },
+    'non comprare bitcoin': { action: 'unknown', reason: 'side' },
+  });
+  run('de', {
+    'kaufe 50 dollar bitcoin': { action: 'buy', coin: 'BTC', usd: 50 },
+    'verkaufe die hälfte meines ethereum': { action: 'sell', coin: 'ETH', fraction: 0.5 },
+    'kaufe 100 dollar solana wenn es auf 120 fällt': { action: 'autobuy', coin: 'SOL', usd: 100, price: 120 },
+    'verkaufe 1,250 bitcoin': { action: 'sell', coin: 'BTC', qty: 1.25 },
+    'kaufe nicht 50 dollar bitcoin': { action: 'unknown', reason: 'side' },
+  });
+  // and Portuguese with all of them loaded is unchanged
+  run('pt', { 'compra 50 dólares de bitcoin no diário': { action: 'buy', coin: 'BTC', usd: 50 }, 'me avisa se o bitcoin cair 5% em vinte e quatro horas': { action: 'move', coin: 'BTC', pct: 0.05, direction: 'down', window: '24h' } });
+});

@@ -9,7 +9,7 @@ export type Summary = {
   /** a trade between two coins: qty of `from` given, about `get` of `to` received */
   kind?: 'swap'; from?: string; to?: string; get?: number; rate?: number; route?: 'convert' | 'legs' | 'order';
 };
-export type Settings = { lang: 'en' | 'pt' | 'es'; voice: 'app' | 'en' | 'pt' | 'es' };
+export type Settings = { lang: string; voice: string; currency: string };
 export type Tick = { instId: string; last: number; open24h: number };
 export type Amount = { side: 'buy' | 'sell'; coin: string; mode: 'usd' | 'pct'; value: number; max: number; price: number; holdQty: number; cash: number };
 
@@ -27,6 +27,8 @@ export type Events = {
   log: string;
   /** interface + voice language (Settings), from the server */
   settings: Settings;
+  /** display currency: units per US dollar (from OKX) */
+  fx: { code: string; rate: number };
 };
 
 export type Actions = {

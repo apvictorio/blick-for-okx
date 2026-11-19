@@ -2,9 +2,11 @@
 // "70.500" / "70,500" / "70,5 mil" / "70 k" / "setenta mil e quinhentos" / "seventy five hundred" / "dos mil quinientos" / "meio".
 
 /** Digits -> number. "70.500" and "70,500" are thousands; "1,5" and "0.25" decimals; "1.234,56" / "1,234.56" both work. */
+/** Languages that write the decimal with a comma. */
+const COMMA_DECIMAL = new Set(['pt', 'es', 'fr', 'it', 'de', 'tr', 'ru', 'vi', 'id']);
 export function parseDigits(raw, lang = '') {
   // pt/es write "1,250" for one and a quarter (Whisper too); en writes it for twelve hundred fifty
-  if ((lang === 'pt' || lang === 'es') && /^\d{1,3},\d{3}$/.test(raw)) return Number(raw.replace(',', '.'));
+  if (COMMA_DECIMAL.has(lang) && /^\d{1,3},\d{3}$/.test(raw)) return Number(raw.replace(',', '.'));
   if (/^\d{1,3}([.,])\d{3}(\1\d{3})*$/.test(raw) && !/^0[.,]/.test(raw)) return Number(raw.replace(/[.,]/g, ''));
   if (/^\d{1,3}(\.\d{3})+,\d+$/.test(raw)) return Number(raw.replace(/\./g, '').replace(',', '.'));
   if (/^\d{1,3}(,\d{3})+\.\d+$/.test(raw)) return Number(raw.replace(/,/g, ''));

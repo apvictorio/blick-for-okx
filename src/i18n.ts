@@ -4,7 +4,28 @@
 // they are made. Keys are the English text; "{x}" marks a part that changes (it is translated again if it is text).
 // The G2 font has Latin-1, so pt/es accents show on the lens.
 
-export type Lang = 'en' | 'pt' | 'es';
+import zh from './i18n/zh';
+import fr from './i18n/fr';
+import it from './i18n/it';
+import de from './i18n/de';
+import tr_ from './i18n/tr';
+import ru from './i18n/ru';
+import vi from './i18n/vi';
+import id from './i18n/id';
+
+export type Lang = 'en' | 'pt' | 'es' | 'zh' | 'fr' | 'it' | 'de' | 'tr' | 'ru' | 'vi' | 'id';
+/** Each language in its own words (the Settings list). */
+export const LANG_NAMES: Record<Lang, string> = {
+  en: 'English', pt: 'Português', es: 'Español', zh: '中文', fr: 'Français', it: 'Italiano', de: 'Deutsch',
+  tr: 'Türkçe', ru: 'Русский', vi: 'Tiếng Việt', id: 'Bahasa Indonesia',
+};
+export const LANGS = Object.keys(LANG_NAMES) as Lang[];
+/**
+ * The G2 lens font has Latin-1 only. These draw as they are; tr and vi lose the letters it lacks (ğ ş ı, ư ơ ạ...)
+ * and are written without them; zh and ru can't be drawn at all, so the lens stays in English for them.
+ */
+const LENS_AS_IS = new Set<Lang>(['en', 'pt', 'es', 'fr', 'it', 'de', 'id']);
+const LENS_FOLDED = new Set<Lang>(['tr', 'vi']);
 type Dict = Record<string, string>;
 
 const pt: Dict = {
@@ -15,7 +36,7 @@ const pt: Dict = {
   'Commands in the other two languages are understood too; this one is heard best.': 'Comandos nos outros dois idiomas também são entendidos; este é o que ele ouve melhor.',
   'Demo trading only.': 'Só conta demo.', 'Nothing here is advice.': 'Nada aqui é recomendação.',
   // ---- portfolio
-  'Total balance (USD)': 'Saldo total (USD)', 'Unrealized P&L': 'L/P não realizado', 'P&L': 'L/P', Asset: 'Ativo', Value: 'Valor',
+  'Total balance (USD)': 'Saldo total (USD)', 'Total balance ({c})': 'Saldo total ({c})', 'Unrealized P&L': 'L/P não realizado', 'P&L': 'L/P', Asset: 'Ativo', Value: 'Valor',
   'Rehearsal · sample portfolio': 'Ensaio · carteira de exemplo', 'OKX demo account': 'Conta demo OKX', 'You hold': 'Você tem', 'avg cost': 'custo médio',
   'Your position': 'Sua posição', "You don't hold {c} yet.": 'Você ainda não tem {c}.',
   // ---- chart
@@ -152,6 +173,9 @@ const pt: Dict = {
   '{a} at {p} · fee ~{f}': '{a} a {p} · taxa ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: comprou {m} de {c} a {p}',
   ' · made in the OKX app': ' · criada no app da OKX', ' · last {w}': ' · última {w}', '{s} · {w}': '{s} · {w}',
   'Buy or sell? Say it again in one go': 'Comprar ou vender? Fale de novo, de uma vez',
+  'Show values in': 'Mostrar valores em', 'Prices and balances. What you type and confirm stays in US dollars (OKX trades in USDT).': 'Preços e saldos. O que você digita e confirma continua em dólar (a OKX negocia em USDT).',
+  'Commands in English, Portuguese and Spanish are understood too; this one is heard best.': 'Comandos em inglês, português e espanhol também são entendidos; este é o que ele ouve melhor.',
+  'Speech is translated to English first, then read: say it simply ("buy 50 dollars of bitcoin").': 'A fala é traduzida para o inglês e depois lida: fale de forma simples ("compra 50 dólares de bitcoin").',
   'Choose a coin': 'Escolha uma moeda', 'Search a coin or ticker': 'Buscar moeda ou ticker', 'Alert on which coin?': 'Alerta em qual moeda?',
   'Auto-buy which coin?': 'Comprar qual moeda?', 'Amount to buy': 'Quanto comprar', 'When the price reaches': 'Quando o preço chegar a',
   'When the price': 'Quando o preço', 'Rises above': 'Subir acima de', 'Falls below': 'Cair abaixo de', Price: 'Preço', 'When it': 'Quando',
@@ -171,6 +195,9 @@ const pt: Dict = {
 const es: Dict = {
   '{a} at {p} · fee ~{f}': '{a} a {p} · comisión ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: compró {m} de {c} a {p}',
   ' · made in the OKX app': ' · creada en la app de OKX', ' · last {w}': ' · última {w}',
+  'Show values in': 'Mostrar valores en', 'Prices and balances. What you type and confirm stays in US dollars (OKX trades in USDT).': 'Precios y saldos. Lo que escribes y confirmas sigue en dólares (OKX opera en USDT).',
+  'Commands in English, Portuguese and Spanish are understood too; this one is heard best.': 'También entiende comandos en inglés, portugués y español; este es el que mejor oye.',
+  'Speech is translated to English first, then read: say it simply ("buy 50 dollars of bitcoin").': 'La voz se traduce primero al inglés y luego se lee: dilo simple ("compra 50 dólares de bitcoin").',
   'Choose a coin': 'Elige una moneda', 'Search a coin or ticker': 'Buscar moneda o ticker', 'Alert on which coin?': '¿Alerta en qué moneda?',
   'Auto-buy which coin?': '¿Comprar qué moneda?', 'Amount to buy': 'Cuánto comprar', 'When the price reaches': 'Cuando el precio llegue a',
   'When the price': 'Cuando el precio', 'Rises above': 'Suba por encima de', 'Falls below': 'Baje por debajo de', Price: 'Precio', 'When it': 'Cuando',
@@ -190,7 +217,7 @@ const es: Dict = {
   'Language you speak to the glasses': 'Idioma en que hablas a las gafas', 'Same as the app': 'Igual que la app',
   'Commands in the other two languages are understood too; this one is heard best.': 'También entiende comandos en los otros dos idiomas; este es el que mejor oye.',
   'Demo trading only.': 'Solo cuenta demo.', 'Nothing here is advice.': 'Nada aquí es un consejo.',
-  'Total balance (USD)': 'Saldo total (USD)', 'Unrealized P&L': 'G/P no realizado', 'P&L': 'G/P', Asset: 'Activo', Value: 'Valor',
+  'Total balance (USD)': 'Saldo total (USD)', 'Total balance ({c})': 'Saldo total ({c})', 'Unrealized P&L': 'G/P no realizado', 'P&L': 'G/P', Asset: 'Activo', Value: 'Valor',
   'Rehearsal · sample portfolio': 'Ensayo · cartera de ejemplo', 'OKX demo account': 'Cuenta demo de OKX', 'You hold': 'Tienes', 'avg cost': 'costo medio',
   'Your position': 'Tu posición', "You don't hold {c} yet.": 'Todavía no tienes {c}.',
   'Chart reading · a description of the chart, not advice': 'Lectura del gráfico · una descripción, no un consejo',
@@ -317,7 +344,7 @@ const es: Dict = {
   'Resistance {a}-{b} · tested {n}×': 'Resistencia {a}-{b} · probada {n}×', 'Support {a}-{b} · tested {n}×': 'Soporte {a}-{b} · probado {n}×',
 };
 
-const DICTS: Record<Exclude<Lang, 'en'>, Dict> = { pt, es };
+const DICTS: Record<Exclude<Lang, 'en'>, Dict> = { pt, es, zh, fr, it, de, tr: tr_, ru, vi, id };
 
 let lang: Lang = 'en';
 let exact = new Map<string, string>();
@@ -340,22 +367,48 @@ function compile(d: Dict) {
 export function getLang(): Lang { return lang; }
 
 /** How numbers are written in the interface language: 1,970.04 (en) / 1.970,04 (pt, es). */
-export const locale = () => (lang === 'pt' ? 'pt-BR' : lang === 'es' ? 'es-ES' : 'en-US');
+const LOCALES: Record<Lang, string> = { en: 'en-US', pt: 'pt-BR', es: 'es-ES', zh: 'zh-CN', fr: 'fr-FR', it: 'it-IT', de: 'de-DE', tr: 'tr-TR', ru: 'ru-RU', vi: 'vi-VN', id: 'id-ID' };
+export const locale = () => LOCALES[lang] ?? 'en-US';
 /** The dollar sign: "$" in English; "US$ " in Portuguese and Spanish, where "$" alone reads as the local currency. */
 export const usd = () => (lang === 'en' ? '$' : 'US$ ');
 /** A number with fixed decimals, grouped the local way (always grouped, also 4-digit numbers in Spanish). */
-export function fmt(n: number, min = 0, max = min): string {
-  return n.toLocaleString(locale(), { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
+export function fmt(n: number, min = 0, max = min, loc = locale()): string {
+  return n.toLocaleString(loc, { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
 }
 /** A number with up to `sig` significant digits (coin amounts), the local way. */
-export const fmtSig = (n: number, sig: number) => Number(n.toPrecision(sig)).toLocaleString(locale(), { maximumFractionDigits: 12, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
+export const fmtSig = (n: number, sig: number, loc = locale()) => Number(n.toPrecision(sig)).toLocaleString(loc, { maximumFractionDigits: 12, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
+
+// ---------- money: the display currency (Settings) for what you look at; US dollars for what you type and confirm
+// (OKX trades in USDT, so an amount converted on the way would be a source of mistakes)
+
+let fx = { code: 'USD', rate: 1 };
+/** The display currency and how many of it one US dollar is worth (from the server, which asks OKX). */
+export function setFx(code: string, rate: number) { if (rate > 0 && /^[A-Z]{3}$/.test(code)) fx = { code, rate }; }
+export const fxRate = () => fx.rate;
+export const fxCode = () => fx.code;
+
+/** Latin-1 only: what the G2 lens font can draw ("€" can't: the code is written instead). */
+const LENS_OK = /^[\x20-\x7E\u00A0-\u00FF\u2212]*$/;
+function curFmt(n: number, code: string, min: number, max: number, lens: boolean): string {
+  const o = { style: 'currency', currency: code, minimumFractionDigits: min, maximumFractionDigits: Math.max(min, max), useGrouping: 'always' } as unknown as Intl.NumberFormatOptions;
+  const loc = lens ? lensLocale() : locale();
+  let s = n.toLocaleString(loc, o);
+  if (lens && !LENS_OK.test(s)) s = n.toLocaleString(loc, { ...o, currencyDisplay: 'code' } as Intl.NumberFormatOptions);
+  return s.replace(/[\u00A0\u202F]/g, ' ');
+}
+/** A dollar amount shown in the display currency ("R$ 1.972,10"). digits = decimals of the shown value. */
+export const cash = (usdValue: number, min = 2, max = min, lens = false) => curFmt(usdValue * fx.rate, fx.code, min, max, lens);
+/** Always US dollars: amounts you type or confirm, alert and auto-buy levels ("US$ 62.000,00"). */
+export const cashUsd = (n: number, min = 2, max = min, lens = false) => curFmt(n, 'USD', min, max, lens);
+/** Decimals that keep a price readable, for the value as shown (a PEPE price needs more than a BTC price). */
+export const priceDigits = (shown: number) => shown >= 1000 ? 1 : shown >= 1 ? 2 : shown > 0 ? Math.min(12, 2 - Math.floor(Math.log10(shown))) : 2;
 
 /** "$62,000.0" written by the server inside a sentence -> the local way ("US$ 62.000,0"). */
 function localMoney(v: string): string {
   const m = /^(~?)([−-]?)\$([\d,]+)(?:\.(\d+))?$/.exec(v);
   if (!m) return v;
   const n = Number(m[3].replace(/,/g, '') + (m[4] ? '.' + m[4] : ''));
-  return m[1] + m[2] + usd() + fmt(n, m[4]?.length ?? 0);
+  return m[1] + m[2] + cashUsd(n, m[4]?.length ?? 0); // server sentences are about orders and alerts: dollars
 }
 
 /** English text -> the interface language (unchanged when there is no translation). */
@@ -372,6 +425,25 @@ export function tr(s: string, depth = 0): string {
   if (s.includes('\n')) return s.split('\n').map((l) => tr(l, depth + 1)).join('\n');
   return s;
 }
+
+/** Turkish and Vietnamese letters the lens font lacks, written the closest way it has. */
+const FOLD: Record<string, string> = { 'ğ': 'g', 'Ğ': 'G', 'ş': 's', 'Ş': 'S', 'ı': 'i', 'İ': 'I', 'đ': 'd', 'Đ': 'D', 'œ': 'oe', 'Œ': 'OE' };
+function fold(s: string) {
+  return s.replace(/[ğĞşŞıİđĐœŒ]/g, (c) => FOLD[c])
+    // Vietnamese: letters with two marks or marks outside Latin-1 -> the base letter (á, ê, ô... stay)
+    .normalize('NFD').replace(/[\u0300-\u036f]+/g, (m, i, all) => {
+      const one = (all[i - 1] + m).normalize('NFC');
+      return one.length === 1 && one.charCodeAt(0) <= 0xff ? m : '';
+    }).normalize('NFC');
+}
+/** The text for the lens in the interface language, if the G2 font can draw it (else English). */
+export function trLens(s: string): string {
+  if (LENS_AS_IS.has(lang)) return tr(s);
+  if (LENS_FOLDED.has(lang)) return fold(tr(s));
+  return s;
+}
+/** Money on the lens follows the same rule: a Chinese or Russian reader sees the English (Latin) format. */
+export const lensLocale = () => (LENS_AS_IS.has(lang) || LENS_FOLDED.has(lang) ? locale() : 'en-US');
 
 // ---------- the phone page: every text node and label, now and as the app draws more
 
@@ -430,7 +502,8 @@ export function watchPage(root: HTMLElement = document.body) {
   observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
 
-export function setLang(l: Lang) {
+export function setLang(code: string) {
+  const l = (LANGS as string[]).includes(code) ? (code as Lang) : 'en';
   if (l === lang) return;
   lang = l;
   if (l !== 'en') compile(DICTS[l]);
@@ -441,6 +514,6 @@ export function setLang(l: Lang) {
 
 /** The last language used on this device, so the page doesn't flash English before the server answers. */
 export function savedLang(): Lang {
-  try { const l = localStorage.getItem('okx-g2-lang'); if (l === 'pt' || l === 'es' || l === 'en') return l; } catch { /* ignore */ }
+  try { const l = localStorage.getItem('okx-g2-lang'); if (l && (LANGS as string[]).includes(l)) return l as Lang; } catch { /* ignore */ }
   return 'en';
 }

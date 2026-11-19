@@ -19,6 +19,7 @@ import { fetchAnnouncements, relevant } from './announcements.mjs';
 import { analyze, ADVICE } from './analysis.mjs';
 import * as stt from './stt.mjs';
 import { icon } from './icons.mjs';
+import { Fx, CURRENCIES } from './fx.mjs';
 
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env: rehearsal mode */ }
 
@@ -27,6 +28,15 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 const okx = new Okx(credsFromEnv());
 const clients = new Set();
+// ---------- display currency (Settings): the rate from OKX, pushed to every open app, refreshed every minute
+const fx = new Fx({ okx });
+let fxNow = { code: 'USD', rate: 1 };
+async function pushFx() {
+  const code = settings.currency ?? 'USD';
+  try { fxNow = { code, rate: await fx.rate(code), at: Date.now() }; } catch (e) { log('fx', code, e.message); return; } // keep the last one
+  send('fx', fxNow);
+}
+setInterval(() => void pushFx(), 60_000).unref();
 const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
 
 // prices go to the app at most once per second per coin (the lens can't use more; the socket gives ~6/s)
@@ -140,21 +150,27 @@ async function refreshWatch() {
 
 // ---------- settings (phone: Settings): interface language and the language you speak to the glasses
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
-const LANGS_UI = ['en', 'pt', 'es'];
+const LANGS_UI = ['en', 'pt', 'es', 'zh', 'fr', 'it', 'de', 'tr', 'ru', 'vi', 'id'];
+/** Spoken languages the grammar has its own words for; the others are translated to English by Whisper first. */
+const GRAMMAR_LANGS = ['en', 'pt', 'es', 'fr', 'it', 'de'];
+/** Answers ("how much?") are written in en/pt/es on the server; any other interface language translates them on screen. */
+const SAY_LANGS = ['en', 'pt', 'es'];
 // first run: English interface; voice in the language set in .env (STT_LANG), else the interface's
-const DEFAULT_SETTINGS = { lang: 'en', voice: LANGS_UI.includes(stt.LANG_CODE) ? stt.LANG_CODE : 'app' };
+const DEFAULT_SETTINGS = { lang: 'en', voice: LANGS_UI.includes(stt.LANG_CODE) ? stt.LANG_CODE : 'app', currency: 'USD' };
 let settings = (() => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } })();
-const uiLang = () => settings.lang;
+const uiLang = () => (SAY_LANGS.includes(settings.lang) ? settings.lang : 'en');
 /** The language Whisper listens for and the grammar tries first ('app' = same as the interface). */
 const voiceLang = () => (settings.voice === 'app' ? settings.lang : settings.voice);
 function saveSettings(next) {
   const s = { ...settings };
   if (next.lang !== undefined) { if (!LANGS_UI.includes(next.lang)) throw new Error('Unknown language'); s.lang = next.lang; }
   if (next.voice !== undefined) { if (next.voice !== 'app' && !LANGS_UI.includes(next.voice)) throw new Error('Unknown voice language'); s.voice = next.voice; }
+  if (next.currency !== undefined) { if (!CURRENCIES.includes(next.currency)) throw new Error('Unknown currency'); s.currency = next.currency; }
   settings = s;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 1));
   send('settings', settings);
+  void pushFx();
   return settings;
 }
 let coinIndex = { at: 0, index: null };
@@ -184,7 +200,8 @@ let waiting = null; // { text, reason, at }
 
 async function understand(text, ctx) {
   // the spoken language first (its words win a tie), the others still understood
-  const langs = [voiceLang(), ...LANGS_UI.filter((l) => l !== voiceLang())];
+  const spoken = voiceLang(), native = GRAMMAR_LANGS.includes(spoken);
+  const langs = native ? [spoken, ...GRAMMAR_LANGS.filter((l) => l !== spoken)] : ['en', ...GRAMMAR_LANGS.filter((l) => l !== 'en')];
   const opts = { langs, coins: await coinsForSpeech(), coin: ctx.coin ? String(ctx.coin).toUpperCase() : undefined };
   let intent = parseIntent(text, opts), used = text;
   const answer = (intent.action === 'unknown' && intent.reason !== 'empty' || intent.action === 'price' && intent.bare) && answerOnly(text, opts);
@@ -318,6 +335,8 @@ const routes = {
   },
   'GET /api/status': async () => ({ mode: account.mode, alerts: alerts.list().length }),
   'GET /api/settings': async () => settings,
+  'GET /api/fx': async () => fxNow,
+  'GET /api/currencies': async () => CURRENCIES,
   'GET /api/swap/estimate': async (_, q) => swap.estimate({ from: q.get('from'), to: q.get('to'), qty: +q.get('qty') || undefined, fraction: +q.get('fraction') || undefined }),
   'POST /api/swap/preview': async (b) => swapPreview(b),
   'POST /api/settings': async (b) => saveSettings(b),
@@ -440,7 +459,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && path === '/api/events') {
     if (clients.size >= 20) { res.writeHead(503).end(); return; }
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    res.write(`event: hello\ndata: ${JSON.stringify({ mode: account.mode, settings })}\n\n`);
+    res.write(`event: hello\ndata: ${JSON.stringify({ mode: account.mode, settings, fx: fxNow })}\n\n`);
     clients.add(res);
     // a real event (not an SSE comment) so the app can tell a live link from a dead one: proxies and phone networks can
     // keep a connection looking open after the server is gone, and the browser never notices
@@ -464,7 +483,8 @@ const server = http.createServer(async (req, res) => {
       const pcm = Buffer.concat(parts);
       if (pcm.length < 16000) throw new Error('too short');
       const t0 = Date.now();
-      const { text, level } = await stt.transcribe(pcm, { lang: voiceLang() });
+      const spoken = voiceLang();
+      const { text, level } = await stt.transcribe(pcm, { lang: spoken, task: GRAMMAR_LANGS.includes(spoken) ? 'transcribe' : 'translate' });
       log('voice', `${(pcm.length / 32000).toFixed(1)}s audio, ${Date.now() - t0} ms, level ${JSON.stringify(level)} ->`, JSON.stringify(text));
       const coinOnScreen = new URL(req.url, 'http://x').searchParams.get('coin') ?? undefined;
       const result = text ? await command(text, { coin: coinOnScreen }).catch((e) => ({ kind: 'error', error: e.okxMsg ?? e.message })) : { kind: 'ask', lines: ["Didn't hear anything"] };
@@ -498,6 +518,7 @@ if (firstRun) { for (const c of held) alerts.add({ kind: 'move', coin: c, direct
 // load the speech model in the background (first run downloads it once)
 stt.warmUp().then(() => log(`speech model ready: ${stt.MODEL}`), (e) => log('speech model failed to load:', e.message));
 triggers.start();
+void pushFx();
 void catalog.warm(); // market caps and categories load in the background (cached on disk)
 server.listen(PORT, '127.0.0.1', () => log(`server on http://127.0.0.1:${PORT} · mode: ${account.mode}${account.mode === 'rehearsal' ? ' (no demo key in .env: sample portfolio, orders are not sent)' : ' (OKX demo trading)'}`));
 process.on('SIGINT', () => { market.close(); server.close(); process.exit(0); });

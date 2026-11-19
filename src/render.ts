@@ -1,5 +1,7 @@
 // Images for the lens: white on black, grey levels become green levels on the glasses.
-import { fmt, fmtSig } from './i18n';
+import { fmt as fmtAny, fmtSig as fmtSigAny, lensLocale } from './i18n';
+const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
+const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
 // Big shapes and flat fills are cheap to send; thin detail is expensive, so no grids, no axis labels.
 
 const FONT = 'FunnelSans';
