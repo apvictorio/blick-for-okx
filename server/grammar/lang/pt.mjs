@@ -16,6 +16,9 @@ export default {
     [/\bet(r|e)[a-z0-9]{1,5}\b/, 'ethereum'], // "etre1", "etreum", "eterio": how Whisper writes ethereum in pt
   ],
   words: {
+    swap: ['troca', 'trocar', 'troque', 'converte', 'converter', 'converta', 'conversao', 'permuta', 'permutar', 'swap'],
+    /** "por"/"em"/"para": the coin after it is the one you get */
+    into: ['por', 'em', 'para', 'pra', 'pro', 'pelo', 'pela'],
     buy: ['compra', 'comprar', 'compre', 'compramos', 'compram', 'quero comprar', 'adquire', 'adquirir'],
     sell: ['vende', 'vender', 'venda', 'vendemos', 'quero vender', 'desfaz', 'desfazer', 'realiza', 'realizar'],
     alert: ['avisa', 'me avisa', 'alerta', 'alertas', 'alertar', 'alarme', 'alarmes', 'notifica', 'notificar', 'me notifica',

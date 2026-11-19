@@ -5,6 +5,7 @@ import { LANGS } from './index.mjs';
 const T = {
   en: {
     coin: () => 'Which coin?',
+    swap_to: (c) => `Trade ${c} for which coin?`,
     amount: (c, o) => (o.usdOnly ? `How many dollars of ${c}?` : `How much ${c}?`),
     price: (c) => `At what price${c ? ` for ${c}` : ''}?`,
     autobuy_pct: () => 'Auto-buy needs a price. Try: buy 100 of bitcoin if it drops to 60k',
@@ -17,6 +18,7 @@ const T = {
   },
   pt: {
     coin: () => 'Qual moeda?',
+    swap_to: (c) => `Trocar ${c} por qual moeda?`,
     amount: (c, o) => (o.usdOnly ? `Quantos dólares de ${c}?` : `Quanto de ${c}?`),
     price: (c) => `Em que preço${c ? ` o ${c}` : ''}?`,
     autobuy_pct: () => 'Compra automática precisa de um preço. Ex.: compra 100 de bitcoin se cair pra 60 mil',
@@ -29,6 +31,7 @@ const T = {
   },
   es: {
     coin: () => '¿Qué moneda?',
+    swap_to: (c) => `¿Cambiar ${c} por qué moneda?`,
     amount: (c, o) => (o.usdOnly ? `¿Cuántos dólares de ${c}?` : `¿Cuánto ${c}?`),
     price: (c) => `¿A qué precio${c ? ` ${c}` : ''}?`,
     autobuy_pct: () => 'La compra automática necesita un precio. Ej.: compra 100 de bitcoin si baja a 60 mil',

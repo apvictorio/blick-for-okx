@@ -4,7 +4,12 @@
 export type Row = { ccy: string; qty: number; usd: number; upl: number; uplRatio: number; chg24h: number };
 export type Portfolio = { mode: string; total: number; chg24h: number; rows: Row[] };
 /** trigger + direction: an auto-buy said by voice (an OKX trigger order), confirmed like an order. */
-export type Summary = { side: 'buy' | 'sell'; coin: string; usd: number; qty: number; price: number; fee: number; byUsd: boolean; trigger?: number; direction?: 'above' | 'below' };
+export type Summary = {
+  side: 'buy' | 'sell'; coin: string; usd: number; qty: number; price: number; fee: number; byUsd: boolean; trigger?: number; direction?: 'above' | 'below';
+  /** a trade between two coins: qty of `from` given, about `get` of `to` received */
+  kind?: 'swap'; from?: string; to?: string; get?: number; rate?: number; route?: 'convert' | 'legs';
+};
+export type Settings = { lang: 'en' | 'pt' | 'es'; voice: 'app' | 'en' | 'pt' | 'es' };
 export type Tick = { instId: string; last: number; open24h: number };
 export type Amount = { side: 'buy' | 'sell'; coin: string; mode: 'usd' | 'pct'; value: number; max: number; price: number; holdQty: number; cash: number };
 
@@ -20,6 +25,8 @@ export type Events = {
   /** alerts or auto-buys changed on the server (added, edited, fired) */
   rules: null;
   log: string;
+  /** interface + voice language (Settings), from the server */
+  settings: Settings;
 };
 
 export type Actions = {
@@ -35,6 +42,8 @@ export type Actions = {
   submitAmount(): void;
   closeAmount(): void;
   amountFor(side: 'buy' | 'sell', ccy: string): void; // open the amount screen for a coin (from the phone chart)
+  /** a preview made on the phone (a trade): shown on the lens and the phone, confirmed on either */
+  showPreview(r: unknown): Promise<void>;
 };
 
 const target = new EventTarget();

@@ -5,6 +5,7 @@
 // -> find what kind of words are there (buy, alert, condition, direction...) -> find numbers and their units -> decide.
 //
 // Intents (what parseIntent returns; `lang` = the language the words came from):
+//   swap      { from, to, qty | usd | fraction }          trade one coin for another (OKX Convert, or two orders via USDT)
 //   buy       { coin, usd | qty }                         market buy (qty is converted to USD by the server)
 //   sell      { coin, usd | qty | fraction }
 //   autobuy   { coin, usd | qty, price }                  OKX trigger order: buy when the price gets there
@@ -29,7 +30,7 @@ export const LANGS = { pt, en, es };
 export const DEFAULT_LANGS = ['pt', 'en', 'es'];
 export { buildCoinIndex } from './coins.mjs';
 
-const CATEGORIES = ['buy', 'sell', 'alert', 'alertsNoun', 'create', 'remove', 'list', 'watch', 'add', 'condition', 'down', 'up',
+const CATEGORIES = ['swap', 'into', 'buy', 'sell', 'alert', 'alertsNoun', 'create', 'remove', 'list', 'watch', 'add', 'condition', 'down', 'up',
   'reach', 'move', 'half', 'all', 'vague', 'usd', 'pct', 'more', 'show', 'analysis', 'price', 'portfolio', 'home', 'market',
   'help', 'back', 'greet', 'token', 'it'];
 /** Small words between an amount and its coin ("50 DE bitcoin", "50 dollars OF bitcoin"). */
@@ -114,6 +115,28 @@ export function parseIntent(phrase, ctx = {}) {
   const buy = has('buy'), sell = has('sell');
 
   if (has('help')) return out({ action: 'help' });
+
+  // swap: "troca metade do eth por solana", "converte 100 dólares de bitcoin em ethereum", "swap 0.5 eth for sol"
+  if (has('swap') && (said || ctx.coin) && !(tf && !said)) {
+    const into = f.into.map((m) => m.start);
+    // the coin right after "por/for/into" is the one you get; the other one is what you give
+    const isTo = (c) => into.some((i) => c.start > i && c.start - i <= 2);
+    let to = coins.find(isTo)?.coin ?? null;
+    let from = coins.find((c) => c.coin !== to)?.coin ?? null;
+    if (!from && to) from = ctx.coin && ctx.coin !== to ? ctx.coin : null;
+    if (from && !to && coins.length >= 2) to = coins.find((c) => c.coin !== from).coin;
+    // "por usdt" / "for usdc": stablecoins are money words elsewhere ("compra 50 usdt de bitcoin"), here they are the target
+    const stable = !to && f.usd.find((m) => ['usdt', 'usdc'].includes(m.phrase) && into.some((i) => m.start > i && m.start - i <= 2));
+    if (stable) to = stable.phrase.toUpperCase();
+    if (!from) return ask('coin');
+    if (!to) return ask('swap_to', { coin: from });
+    const amount = plain[0];
+    const amt = has('half') ? { fraction: 0.5 } : pct ? { fraction: pct.value / 100 } : amount
+      ? (amount.unit === 'usd' ? { usd: amount.value } : { qty: amount.value })
+      : has('all') ? { fraction: 1 } : null;
+    if (!amt || amt.fraction > 1) return ask('amount', { coin: from });
+    return out({ action: 'swap', from, to, ...amt });
+  }
 
   // deleting and listing alerts
   if (has('alertsNoun') && has('remove')) return out({ action: 'unalert', ...(said ? { coin: said } : {}), all: has('all') || !said });

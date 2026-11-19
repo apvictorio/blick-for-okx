@@ -1,12 +1,12 @@
 // Screenshot of the phone panel as a phone sees it (headless Chrome, mobile emulation), plus a check that nothing
 // makes the page wider than the screen. Doesn't touch any open browser.
-// Usage: node tools/phone-shot.mjs <url> <out.png> [width=390] [height=1400]
+// Usage: node tools/phone-shot.mjs <url> <out.png> [width=390] [height=1400] [js to run first, e.g. clicks] [ms to wait after it]
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const [url, out, width = '390', height = '1400'] = process.argv.slice(2);
+const [url, out, width = '390', height = '1400', script = '', after = '1500'] = process.argv.slice(2);
 const port = 9300 + Math.floor(Math.random() * 400);
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-shot-'));
 const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
@@ -24,6 +24,7 @@ await cdp('Page.enable');
 await cdp('Page.navigate', { url });
 await sleep(6000);
 const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, returnByValue: true })).result?.result?.value;
+if (script) { await ev(script); await sleep(+after); }
 const wide = await ev(`JSON.stringify({ page: document.documentElement.scrollWidth, screen: innerWidth, culprits: [...document.querySelectorAll('body *')].filter((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest('.chips') && getComputedStyle(el).position !== 'fixed').slice(0, 5).map((el) => el.tagName + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '')) })`);
 const shot = await cdp('Page.captureScreenshot', { format: 'png' });
 fs.writeFileSync(out, Buffer.from(shot.result.data, 'base64'));

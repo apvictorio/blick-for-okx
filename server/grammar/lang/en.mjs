@@ -8,6 +8,9 @@ export default {
     [/\bsell the\b/, 'sell'], [/\bby (\d)/, 'buy $1'], [/^by\b/, 'buy'], [/^bye\b(?= \d| some| half)/, 'buy'],
   ],
   words: {
+    swap: ['swap', 'convert', 'exchange', 'trade', 'switch', 'turn'],
+    /** the coin after it is the one you get */
+    into: ['for', 'to', 'into', 'in'],
     buy: ['buy', 'purchase', 'get me', 'grab', 'pick up', 'acquire', 'long'],
     sell: ['sell', 'dump', 'offload', 'cash out', 'take profit', 'unload'],
     alert: ['alert', 'alerts', 'alarm', 'alarms', 'notify', 'notify me', 'tell me', 'let me know', 'ping me', 'warn me', 'remind me',

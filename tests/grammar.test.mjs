@@ -198,3 +198,22 @@ test('what l0ck said on the glasses (18/11, second round): any word order, past 
   assert.equal(parseIntent('solana').bare, true);
   assert.equal(parseIntent('quanto tá o solana').bare, undefined);
 });
+
+test('swap: one coin for another, by fraction, coin amount or dollars; the coin on screen gives', () => {
+  check({
+    'troca metade do eth por solana': { action: 'swap', from: 'ETH', to: 'SOL', fraction: 0.5 },
+    'converte 100 dólares de bitcoin em ethereum': { action: 'swap', from: 'BTC', to: 'ETH', usd: 100 },
+    'swap 0.5 eth for sol': { action: 'swap', from: 'ETH', to: 'SOL', qty: 0.5 },
+    'trade all my doge for bitcoin': { action: 'swap', from: 'DOGE', to: 'BTC', fraction: 1 },
+    'troca tudo de pepe por usdt': { action: 'swap', from: 'PEPE', to: 'USDT', fraction: 1 },
+    'cambia la mitad del ethereum por solana': { action: 'swap', from: 'ETH', to: 'SOL', fraction: 0.5 },
+    'troca pro diário': { action: 'timeframe', tf: '1D' }, // "troca" without coins is not a trade
+  });
+  check({
+    'troca metade por solana': { action: 'swap', from: 'BTC', to: 'SOL', fraction: 0.5 },
+    'troca 30% em ethereum': { action: 'swap', from: 'BTC', to: 'ETH', fraction: 0.3 },
+  }, { coin: 'BTC' });
+  assert.equal(parseIntent('troca o ethereum').reason, 'swap_to');
+  assert.equal(parseIntent('troca ethereum por solana').reason, 'amount');
+  assert.equal(parseIntent('compra 50 usdt de bitcoin').action, 'buy'); // USDT stays money outside a trade
+});

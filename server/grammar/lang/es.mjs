@@ -7,6 +7,9 @@ export default {
     [/\btolkiens?\b/, 'token'], [/\barbitro,? ?(uno|1)\b/, 'arbitrum'], [/\barbitrium\b/, 'arbitrum'],
   ],
   words: {
+    swap: ['cambia', 'cambiar', 'cambie', 'convierte', 'convertir', 'convierta', 'intercambia', 'intercambiar', 'swap'],
+    /** "por"/"en"/"a": the coin after it is the one you get */
+    into: ['por', 'en', 'a', 'para'],
     buy: ['compra', 'comprar', 'compre', 'compreme', 'comprame', 'quiero comprar', 'adquiere', 'adquirir'],
     sell: ['vende', 'vender', 'venda', 'vendeme', 'quiero vender', 'liquida', 'liquidar'],
     alert: ['avisa', 'avisame', 'alerta', 'alertas', 'alertar', 'alarma', 'alarmas', 'notifica', 'notificame', 'notificar',

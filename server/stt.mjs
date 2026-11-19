@@ -71,7 +71,8 @@ export function level(samples) {
 }
 
 /** PCM s16le bytes -> { text, level }. */
-export async function transcribe(pcm, { lang = LANG_CODE, prompt = USE_PROMPT ? sttPrompt(lang || 'en') : '' } = {}) {
+export async function transcribe(pcm, { lang = LANG_CODE, prompt } = {}) {
+  prompt ??= USE_PROMPT ? sttPrompt(lang || 'en') : '';
   const buf = Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm);
   const samples = new Float32Array(Math.floor(buf.length / 2));
   for (let i = 0; i < samples.length; i++) samples[i] = buf.readInt16LE(i * 2) / 32768;

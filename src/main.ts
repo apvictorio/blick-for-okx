@@ -20,7 +20,7 @@ import { api, bus, type Amount, type Portfolio, type Row, type Summary } from '.
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type Screen = 'HOME' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => void | Promise<void> };
@@ -264,12 +264,35 @@ function actions() {
     { label: `Chart reading  ·  support, resistance, trend`, run: () => openReading(ccy) },
     { label: `Buy ${ccy}  ·  choose the amount`, run: () => openAmount('buy') },
     ...(mine ? [{ label: `Sell ${ccy}  ·  amount or %`, run: () => openAmount('sell') }] : []),
+    ...(mine ? [{ label: `Trade ${ccy} for another coin`, run: () => tradeTo(ccy) }] : []),
     { label: watch.includes(ccy) ? `★  In your watchlist  ·  remove` : `☆  Add ${ccy} to your watchlist`, run: () => toggleWatch(ccy) },
     ...(p ? [
       { label: `Alert me below ${price(round(p * 0.95))}`, run: () => command(`alert ${ccy} below ${round(p * 0.95)}`) },
       { label: `Alert me above ${price(round(p * 1.05))}`, run: () => command(`alert ${ccy} above ${round(p * 1.05)}`) },
     ] : []),
   ]);
+}
+
+// ---------- 4c Trade: a coin you hold for another one (OKX Convert, or two orders via USDT), then the same confirm
+
+let tradeFrom = '';
+function tradeTo(from: string) {
+  tradeFrom = from;
+  const pool = ['USDT', ...(portfolio?.rows ?? []).map((r) => r.ccy), ...watch];
+  const targets = [...new Set(pool)].filter((c) => c !== from);
+  return showPick('TRADETO', `TRADE ${from} FOR`, targets.map((c) => ({ label: `${from}  →  ${c}`, run: () => tradeAmount(from, c) })));
+}
+
+function tradeAmount(from: string, to: string) {
+  const have = rowOf(from)?.qty ?? 0;
+  return showPick('TRADEAMT', `${from} → ${to}  ·  how much`, [0.25, 0.5, 0.75, 1].map((f) => ({
+    label: `${f === 1 ? 'All' : `${f * 100}%`}  ·  ${qty(have * f)} ${from}`,
+    run: async () => {
+      await showNote('Getting a quote from OKX...', '', 0, undefined, 'thinking');
+      try { await handleResult(await api<any>('/api/swap/preview', { from, to, fraction: f })); }
+      catch (e: any) { note = null; await showNote(`Can't trade\n${e.message}`, '', 4500, undefined, 'oops'); }
+    },
+  })));
 }
 
 // ---------- 4b Amount: ring steps on the glasses, keypad on the phone, same value
@@ -371,6 +394,17 @@ function drawConfirm() {
   const left = Math.max(0, pending.until - Date.now());
   bus.emit('preview', { summary: s, until: pending.until, total: pending.preview.expiresInMs });
   const first = !screens.showing('confirm');
+  if (s.kind === 'swap') {
+    const p = screens.show(L_CONFIRM, {
+      frame: '',
+      verb: `TRADE  ${s.from}  →  ${s.to}`,
+      detail: `for ~${qty(s.get ?? 0)} ${s.to}   (~${money(s.usd)})\n${s.route === 'convert' ? 'OKX Convert, price locked' : 'two orders through USDT'}`,
+      bar: `${bar(left, pending.preview.expiresInMs)}   ${Math.ceil(left / 1000)}s`,
+      foot: 'tap to confirm      double tap to cancel',
+    });
+    if (first) screens.image('hero', hero(`${qty(s.qty)} ${s.from}`, 288, 80));
+    return p;
+  }
   const p = screens.show(L_CONFIRM, {
     frame: '',
     verb: s.trigger ? `AUTO-BUY  ${s.coin}` : `${s.side === 'buy' ? 'BUY' : 'SELL'}  ${s.coin}`,
@@ -543,6 +577,7 @@ async function confirm() {
   await showNote('Sending to OKX...', '', 0, undefined, 'sending');
   try {
     const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number; autobuy?: boolean; price?: number }>('/api/order/confirm', { id });
+    if ((r as any).swapped) { const t = r as any; note = null; await loadPortfolio(); return void showNote(`Traded ${qty(t.gave)} ${t.from}\nfor ${qty(t.got)} ${t.to}`, '', 4000, undefined, 'done'); }
     if (r.autobuy) { note = null; bus.emit('rules', null); return void showNote(`Auto-buy set\n${money(r.usd ?? 0)} of ${s.coin} at ${price(r.price ?? 0)}`, 'see it in the Auto-buy tab', 3500, undefined, 'done'); }
     log('filled: ' + (r.filled ?? 'sent'));
     await loadPortfolio();
@@ -589,12 +624,13 @@ function gesture(g: Gesture, listIndex?: number) {
       if (g === 'tap') void assets();
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
-    case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS':
+    case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
       if (g === 'up' || g === 'down') {
         const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
         if (next !== sel) { sel = next; void drawPick(); }
       } else if (g === 'tap') { lastSel.set(pickKey, sel); void items[sel]?.run(); }
-      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? assets() : drawCoin());
+      else if (g === 'double') void (screen === 'ASSETS' ? home() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? assets()
+        : screen === 'TRADEAMT' ? tradeTo(tradeFrom) : screen === 'TRADETO' ? actions() : drawCoin());
       return;
     case 'COIN': {
       if (g === 'up' || g === 'down') {
@@ -663,7 +699,10 @@ function listen() {
     // the server pings every 5 s: 12 s of silence = a dead link the browser didn't notice (seen behind the Vite proxy
     // after a backend restart: the page stayed "connected" and missed every update)
     for (const type of ['ping', 'tick', 'alerts', 'watchlist', 'order', 'alert']) es.addEventListener(type, () => { heard = Date.now(); });
-    es.addEventListener('hello', () => {
+    es.addEventListener('settings', (e) => bus.emit('settings', JSON.parse((e as MessageEvent).data)));
+    es.addEventListener('hello', (e) => {
+      const h = JSON.parse((e as MessageEvent).data ?? '{}');
+      if (h.settings) bus.emit('settings', h.settings);
       retry = 1000;
       if (connectedOnce) { log('server connection back'); void resync(); }
       connectedOnce = true;
@@ -742,6 +781,7 @@ async function start() {
     listen: (on) => void (on ? startListening('phone') : stopListening()),
     hasMic: () => Boolean(bridge),
     setAmount, submitAmount: () => void submitAmount(), closeAmount,
+    showPreview: (r) => handleResult(r),
     amountFor: (side, ccy) => { coin = { ccy, from: rowOf(ccy) ? 'ASSETS' : 'MARKET' }; reading = null; void openAmount(side); },
     focusCoin: (ccy) => { if (screen === 'HOME' || screen === 'ASSETS' || screen === 'COIN') void openCoin(ccy, rowOf(ccy) ? 'ASSETS' : 'MARKET'); },
   };

@@ -14,7 +14,7 @@ type Rule = {
   price?: number; repeat?: boolean; pct?: number; window?: '15m' | '1h' | '24h'; usd?: number;
   firedAt?: number; status?: 'waiting' | 'running' | 'done' | 'failed'; result?: { usd: number; qty: number; avgPx: number }; error?: string;
 };
-type Tab = 'portfolio' | 'chart' | 'markets' | 'auto' | 'alerts' | 'glasses';
+type Tab = 'portfolio' | 'chart' | 'trade' | 'markets' | 'auto' | 'alerts' | 'settings';
 
 const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -68,13 +68,18 @@ const chgOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? l.la
 
 function setTab(t: Tab) {
   tab = t;
-  document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === t)));
+  // Alerts and Auto-buy are one tab in the bar with two segments inside
+  const nav = t === 'auto' ? 'alerts' : t;
+  document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === (b.closest('.tabs2') ? t : nav))));
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((v) => (v.hidden = v.dataset.view !== t));
   if (t === 'chart') void loadChart();
   // the coin list also brings current prices, which the hints and the "waiting" rows show
   if (t === 'alerts') { void renderAlerts(); void fillCoinSelect($('#alert-form [name=coin]')).then(() => { alertHint(); void renderAlerts(); }); }
   if (t === 'auto') { void renderAuto(); void fillCoinSelect($('#auto-form [name=coin]')).then(() => { autoHint(); void renderAuto(); }); }
   if (t === 'markets') void renderMarkets();
+  if (t === 'trade') void renderTrade();
+  if (t === 'settings') renderSettings();
+  window.scrollTo({ top: 0 });
 }
 
 function toast(text: string) {
@@ -666,11 +671,126 @@ function wireRules() {
   $('#auto-form').addEventListener('input', autoHint);
 }
 
+// ---------- trade: one coin for another (OKX Convert, or two orders via USDT); confirmed on the glasses or here
+
+const trade = { from: '', to: 'USDT', fraction: 0 as number, seq: 0 };
+let tradeTargets: string[] = [];
+
+async function renderTrade() {
+  if (!portfolio) { $('#t-note').textContent = 'Loading your portfolio...'; return; } // drawn again when it arrives
+  const rows = portfolio.rows.filter((r) => r.qty > 0);
+  if (!rows.length) { $('#t-note').textContent = 'Nothing to trade yet: your portfolio is empty.'; return; }
+  if (!trade.from || !rows.some((r) => r.ccy === trade.from)) {
+    // the biggest coin you hold (not a stablecoin) goes first
+    trade.from = [...rows].filter((r) => !['USDT', 'USDC'].includes(r.ccy)).sort((a, b) => b.usd - a.usd)[0]?.ccy ?? rows[0].ccy;
+  }
+  if (!tradeTargets.length) {
+    const top = await api<{ rows: CoinRow[] }>('/api/coins?cat=top&limit=100').catch(() => ({ rows: [] as CoinRow[] }));
+    tradeTargets = [...new Set(['USDT', 'USDC', ...watchSet, ...top.rows.map((c) => c.coin)])];
+  }
+  if (trade.to === trade.from) trade.to = trade.from === 'USDT' ? 'BTC' : 'USDT';
+  const fromSel = $('#t-from') as HTMLSelectElement, toSel = $('#t-to') as HTMLSelectElement;
+  fromSel.replaceChildren(...rows.map((r) => h('option', { value: r.ccy }, r.ccy)));
+  fromSel.value = trade.from;
+  const held = rows.map((r) => r.ccy).filter((c) => c !== trade.from);
+  const others = tradeTargets.filter((c) => c !== trade.from && !held.includes(c));
+  toSel.replaceChildren(
+    h('optgroup', { label: 'You hold' }, ...held.map((c) => h('option', { value: c }, c))),
+    h('optgroup', { label: 'Other coins' }, ...others.map((c) => h('option', { value: c }, c))),
+  );
+  if (![...toSel.options].some((o) => o.value === trade.to)) toSel.prepend(h('option', { value: trade.to }, trade.to));
+  toSel.value = trade.to;
+  $('#t-from-ic').replaceChildren(coinIcon(trade.from, 30));
+  $('#t-to-ic').replaceChildren(coinIcon(trade.to, 30));
+  const have = rows.find((r) => r.ccy === trade.from)?.qty ?? 0;
+  $('#t-have').textContent = `Balance ${qty(have)} ${trade.from}`;
+  $('#trade-route').textContent = portfolio?.mode === 'rehearsal' ? 'Rehearsal · simulated' : 'OKX Convert';
+  $('#t-note').textContent = 'You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.';
+  void estimateTrade();
+}
+
+function tradeAmount(): { qty?: number; fraction?: number } {
+  if (trade.fraction) return { fraction: trade.fraction };
+  const v = parseFloat(($('#t-amt') as HTMLInputElement).value.replace(',', '.'));
+  return v > 0 ? { qty: v } : {};
+}
+
+async function estimateTrade() {
+  const seq = ++trade.seq, amt = tradeAmount();
+  const go = $('#t-go') as HTMLButtonElement;
+  if (!amt.qty && !amt.fraction) { $('#t-get').textContent = '0'; $('#t-usd').textContent = ''; $('#t-rate').textContent = ''; go.disabled = true; return; }
+  const q = new URLSearchParams({ from: trade.from, to: trade.to, ...(amt.qty ? { qty: String(amt.qty) } : { fraction: String(amt.fraction) }) });
+  try {
+    const e = await api<{ qty: number; usd: number; get: number; rate: number }>(`/api/swap/estimate?${q}`);
+    if (seq !== trade.seq) return;
+    $('#t-get').textContent = qty(e.get);
+    $('#t-usd').textContent = `~${money(e.usd)}`;
+    $('#t-rate').textContent = `1 ${trade.from} ≈ ${qty(e.rate)} ${trade.to}`;
+    if (trade.fraction) ($('#t-amt') as HTMLInputElement).value = String(qty(e.qty));
+    go.disabled = false;
+    $('#t-note').textContent = 'You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.';
+  } catch (err: any) {
+    if (seq !== trade.seq) return;
+    $('#t-get').textContent = '0'; $('#t-rate').textContent = ''; go.disabled = true;
+    $('#t-note').textContent = err.message;
+  }
+}
+
+function initTrade() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const later = () => { clearTimeout(timer); timer = setTimeout(() => void estimateTrade(), 300); };
+  const pcts = () => document.querySelectorAll<HTMLElement>('#t-pcts [data-pct]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.pct) / 100 === trade.fraction)));
+  $('#t-amt').addEventListener('input', () => { trade.fraction = 0; pcts(); later(); });
+  document.querySelectorAll<HTMLElement>('#t-pcts [data-pct]').forEach((b) => b.addEventListener('click', () => { trade.fraction = Number(b.dataset.pct) / 100; pcts(); void estimateTrade(); }));
+  $('#t-have').addEventListener('click', () => { trade.fraction = 1; pcts(); void estimateTrade(); });
+  $('#t-from').addEventListener('change', (e) => { trade.from = (e.target as HTMLSelectElement).value; trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; pcts(); void renderTrade(); });
+  $('#t-to').addEventListener('change', (e) => { trade.to = (e.target as HTMLSelectElement).value; void renderTrade(); });
+  $('#t-flip').addEventListener('click', () => {
+    // you can only give what you hold: flipping to a coin you don't have keeps the sides
+    if (!(portfolio?.rows ?? []).some((r) => r.ccy === trade.to && r.qty > 0)) { toast(`You don't hold ${trade.to}`); return; }
+    [trade.from, trade.to] = [trade.to, trade.from];
+    trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; pcts();
+    void renderTrade();
+  });
+  $('#t-go').addEventListener('click', async () => {
+    const go = $('#t-go') as HTMLButtonElement;
+    go.disabled = true; go.textContent = 'Getting a quote...';
+    try { await bus.actions?.showPreview(await api('/api/swap/preview', { from: trade.from, to: trade.to, ...tradeAmount() })); }
+    catch (e: any) { toast(e.message); }
+    finally { go.disabled = false; go.textContent = 'Review trade'; }
+  });
+  let drawn = false;
+  bus.on('portfolio', (p) => { portfolio = p; if (tab === 'trade' && !drawn) { drawn = true; void renderTrade(); } });
+  bus.on('order', () => { if (tab === 'trade') { trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; void renderTrade(); } });
+}
+
+// ---------- settings: interface language and the language you speak to the glasses
+
+let settings: import('./bus').Settings = { lang: 'en', voice: 'app' };
+
+function renderSettings() {
+  document.querySelectorAll<HTMLElement>('#set-lang [data-lang]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === settings.lang)));
+  ($('#set-voice') as HTMLSelectElement).value = settings.voice;
+}
+
+function initSettings() {
+  const save = async (patch: Partial<import('./bus').Settings>) => {
+    try { settings = await api<import('./bus').Settings>('/api/settings', patch); renderSettings(); }
+    catch (e: any) { toast(e.message); }
+  };
+  document.querySelectorAll<HTMLElement>('#set-lang [data-lang]').forEach((b) => b.addEventListener('click', () => void save({ lang: b.dataset.lang as any })));
+  $('#set-voice').addEventListener('change', (e) => void save({ voice: (e.target as HTMLSelectElement).value as any }));
+  bus.on('settings', (s) => { settings = s; renderSettings(); });
+}
+
 // ---------- confirm sheet (mirrors the glasses confirmation)
 
 function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
   const s = p.summary;
-  if (s.trigger) {
+  if (s.kind === 'swap') {
+    $('#sheet-title').textContent = `Trade ${qty(s.qty)} ${s.from} for ~${qty(s.get ?? 0)} ${s.to}`;
+    $('#sheet-detail').textContent = `~${money(s.usd)} · 1 ${s.from} = ${qty(s.rate ?? 0)} ${s.to} · ${s.route === 'convert' ? 'OKX Convert, price locked' : 'two orders through USDT'}`;
+  } else if (s.trigger) {
     $('#sheet-title').textContent = `Auto-buy ${money(s.usd)} of ${s.coin}`;
     $('#sheet-detail').textContent = `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${px(s.trigger)} · OKX trigger order`;
   } else {
@@ -729,6 +849,8 @@ function key(k: string) {
 // ---------- init
 
 export function initPhone() {
+  initTrade();
+  initSettings();
   document.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab as Tab)));
   document.querySelectorAll<HTMLElement>('[data-bar]').forEach((b) => b.addEventListener('click', () => { bar = b.dataset.bar as typeof bar; void loadChart(); }));
   $('#reading-toggle').addEventListener('click', () => { readingOn = !readingOn; void applyReading(); });

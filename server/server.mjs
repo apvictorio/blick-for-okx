@@ -12,6 +12,7 @@ import { Alerts } from './alerts.mjs';
 import { MAX_ORDER_USD } from './orders.mjs';
 import { Catalog, CATEGORIES } from './catalog.mjs';
 import { Triggers } from './triggers.mjs';
+import { Swap } from './swap.mjs';
 import { parseIntent, buildCoinIndex, askLine, helpLines } from './intent.mjs';
 import { fmtUsd } from './orders.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
@@ -86,6 +87,17 @@ async function placeOrder(body) {
   return out;
 }
 const orders = new Orders({ market, account, place: placeOrder });
+const swap = new Swap({ okx, account, market, place: placeOrder, maxUsd: MAX_ORDER_USD, log });
+/** A trade previewed for the confirm screen (lens and phone): happens only on the tap, like an order. */
+async function swapPreview(spec) {
+  const { summary, run } = await swap.preview(spec);
+  return { kind: 'preview', ...orders.previewAction(summary, async () => {
+    const r = await run();
+    log('trade', JSON.stringify(r));
+    send('order', { coin: r.to });
+    return r;
+  }) };
+}
 const catalog = new Catalog({ log, file: path.join(DATA_DIR, 'catalog.json') });
 // auto-buys: OKX trigger orders in demo mode (they run on OKX), the local engine in rehearsal
 const triggers = new Triggers({
@@ -112,7 +124,25 @@ async function refreshWatch() {
 
 // ---------- voice and typed commands: the grammar (./grammar) turns words into an intent, this runs it
 
-const UI_LANG = 'en'; // interface language (the setting comes with the Settings tab)
+// ---------- settings (phone: Settings): interface language and the language you speak to the glasses
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const LANGS_UI = ['en', 'pt', 'es'];
+// first run: English interface; voice in the language set in .env (STT_LANG), else the interface's
+const DEFAULT_SETTINGS = { lang: 'en', voice: LANGS_UI.includes(stt.LANG_CODE) ? stt.LANG_CODE : 'app' };
+let settings = (() => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } })();
+const uiLang = () => settings.lang;
+/** The language Whisper listens for and the grammar tries first ('app' = same as the interface). */
+const voiceLang = () => (settings.voice === 'app' ? settings.lang : settings.voice);
+function saveSettings(next) {
+  const s = { ...settings };
+  if (next.lang !== undefined) { if (!LANGS_UI.includes(next.lang)) throw new Error('Unknown language'); s.lang = next.lang; }
+  if (next.voice !== undefined) { if (next.voice !== 'app' && !LANGS_UI.includes(next.voice)) throw new Error('Unknown voice language'); s.voice = next.voice; }
+  settings = s;
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 1));
+  send('settings', settings);
+  return settings;
+}
 let coinIndex = { at: 0, index: null };
 /** Every coin OKX trades + names from the catalog (Top 100), rebuilt every 5 min. */
 async function coinsForSpeech() {
@@ -135,11 +165,13 @@ const lastOf = async (coin) => (await market.ticker(`${coin}-USDT`)).last;
 // not a command of its own ("150 dólares", "solana", "no caso, US$150 em bitcoin"), is read together with the question's
 // phrase. A full new command replaces the question. Everything still goes through the grammar and the tap to confirm.
 const FOLLOW_UP_MS = 60_000;
-const QUESTIONS = new Set(['coin', 'amount', 'price', 'autobuy_pct']);
+const QUESTIONS = new Set(['coin', 'amount', 'price', 'autobuy_pct', 'swap_to']);
 let waiting = null; // { text, reason, at }
 
 async function understand(text, ctx) {
-  const opts = { coins: await coinsForSpeech(), coin: ctx.coin ? String(ctx.coin).toUpperCase() : undefined };
+  // the spoken language first (its words win a tie), the others still understood
+  const langs = [voiceLang(), ...LANGS_UI.filter((l) => l !== voiceLang())];
+  const opts = { langs, coins: await coinsForSpeech(), coin: ctx.coin ? String(ctx.coin).toUpperCase() : undefined };
   let intent = parseIntent(text, opts), used = text;
   const answer = intent.action === 'unknown' && intent.reason !== 'empty' || intent.action === 'price' && intent.bare;
   if (waiting && Date.now() - waiting.at < FOLLOW_UP_MS && answer) {
@@ -163,6 +195,7 @@ async function command(text, ctx = {}) {
       const i = intent.action === 'buy' && intent.qty ? { ...intent, usd: Math.round(intent.qty * (await market.ticker(`${coin}-USDT`)).ask * 100) / 100, qty: undefined } : intent;
       return { kind: 'preview', intent: i, ...(await orders.preview(i)) };
     }
+    case 'swap': return { intent, ...(await swapPreview(intent)) };
     case 'autobuy': {
       await mustBeTraded(coin);
       const last = await lastOf(coin);
@@ -213,11 +246,11 @@ async function command(text, ctx = {}) {
       return { kind: 'price', coin, last: t.last, chg24h: t.open24h ? t.last / t.open24h - 1 : 0 };
     }
     case 'portfolio': return { kind: 'portfolio', ...(await account.portfolio()) };
-    case 'help': return { kind: 'list', ...helpLines(intent.lang, UI_LANG) };
+    case 'help': return { kind: 'list', ...helpLines(intent.lang, uiLang()) };
     // navigation and chart reading: the app moves; the server only checks the coin exists
     case 'show': case 'analysis': if (coin) await mustBeTraded(coin); return { kind: intent.action, ...intent };
     case 'timeframe': case 'back': case 'view': return { kind: intent.action, ...intent };
-    default: return { kind: 'ask', lines: [askLine(intent, UI_LANG)], waiting: Boolean(waiting) };
+    default: return { kind: 'ask', lines: [askLine(intent, uiLang())], waiting: Boolean(waiting) };
   }
 }
 
@@ -270,6 +303,10 @@ const routes = {
     return { coin, bar, ...r };
   },
   'GET /api/status': async () => ({ mode: account.mode, alerts: alerts.list().length }),
+  'GET /api/settings': async () => settings,
+  'GET /api/swap/estimate': async (_, q) => swap.estimate({ from: q.get('from'), to: q.get('to'), qty: +q.get('qty') || undefined, fraction: +q.get('fraction') || undefined }),
+  'POST /api/swap/preview': async (b) => swapPreview(b),
+  'POST /api/settings': async (b) => saveSettings(b),
   'GET /api/portfolio': () => account.portfolio(),
   'POST /api/command': (b) => command(String(b.text ?? ''), { coin: b.coin }),
   'POST /api/order/confirm': (b) => orders.confirm(String(b.id)),
@@ -356,7 +393,7 @@ const server = http.createServer(async (req, res) => {
   const path = req.url.split('?')[0];
   if (req.method === 'GET' && path === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    res.write(`event: hello\ndata: ${JSON.stringify({ mode: account.mode })}\n\n`);
+    res.write(`event: hello\ndata: ${JSON.stringify({ mode: account.mode, settings })}\n\n`);
     clients.add(res);
     // a real event (not an SSE comment) so the app can tell a live link from a dead one: proxies and phone networks can
     // keep a connection looking open after the server is gone, and the browser never notices
@@ -378,7 +415,7 @@ const server = http.createServer(async (req, res) => {
       const pcm = Buffer.concat(parts);
       if (pcm.length < 16000) throw new Error('too short');
       const t0 = Date.now();
-      const { text, level } = await stt.transcribe(pcm);
+      const { text, level } = await stt.transcribe(pcm, { lang: voiceLang() });
       log('voice', `${(pcm.length / 32000).toFixed(1)}s audio, ${Date.now() - t0} ms, level ${JSON.stringify(level)} ->`, JSON.stringify(text));
       const coinOnScreen = new URL(req.url, 'http://x').searchParams.get('coin') ?? undefined;
       const result = text ? await command(text, { coin: coinOnScreen }).catch((e) => ({ kind: 'error', error: e.okxMsg ?? e.message })) : { kind: 'ask', lines: ["Didn't hear anything"] };

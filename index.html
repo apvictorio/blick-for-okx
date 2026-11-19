@@ -161,12 +161,50 @@
     #toasts { position: fixed; top: 16px; right: 16px; display: grid; gap: 8px; z-index: 60; }
     .toast { background: var(--ink); color: #000; padding: 11px 16px; border-radius: 99px; font-size: 13.5px; font-weight: 500; box-shadow: 0 8px 24px rgba(0,0,0,.5); max-width: 340px; }
 
+    /* Trade: the center of the bar */
+    .nav-trade .trade-ic { width: 17px; height: 17px; display: inline-grid; place-items: center; }
+    .nav-trade .trade-ic svg { width: 17px; height: 17px; }
+    .gear { display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 12px; border: 0; border-radius: 99px; background: none; cursor: pointer; font-weight: 500; color: var(--mut); margin-top: 4px; }
+    .gear svg { width: 17px; height: 17px; }
+    .gear:hover { color: var(--ink); background: var(--hover); }
+    .gear[aria-current="true"] { background: var(--raise); color: var(--ink); }
+    .tabs2 { margin: -6px 0 16px; }
+    .tabs2 .seg[aria-current="true"] { background: var(--ink); color: #000; }
+    .seg-group.wide { display: flex; } .seg-group.wide .seg { flex: 1; }
+    .field { width: 100%; height: 42px; border-radius: 12px; border: 1px solid var(--line2); background: var(--container); color: var(--ink); padding: 0 12px; font: inherit; }
+    h2.sub { font-size: 15px; color: var(--mut); margin: 10px 2px -4px; font-weight: 600; }
+    .small { font-size: 12.5px; }
+    .between { justify-content: space-between; }
+    .link { background: none; border: 0; color: var(--mut); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; }
+    .link:hover { color: var(--ink); }
+    .trade { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+    .trade .leg > * { min-width: 0; }
+    .btn:disabled { opacity: .35; cursor: default; }
+    .trade .leg { background: var(--container); border-radius: 16px; padding: 14px 14px 12px; display: grid; gap: 8px; }
+    .trade .label { margin: 0; }
+    .trade .pick { gap: 10px; align-items: center; }
+    .trade .coin-sel { width: auto; min-width: 0; flex: 0 1 140px; height: 40px; border-radius: 99px; background: var(--raise); border-color: transparent; font-weight: 600; }
+    .trade .amt { flex: 1; min-width: 0; text-align: right; font-size: 28px; font-weight: 600; background: none; border: 0; color: var(--ink); outline: none; padding: 0; }
+    .trade .amt::placeholder { color: var(--mut2); }
+    .trade .pcts { gap: 6px; } .trade .pcts .chip-btn { height: 28px; }
+    .trade .flip { justify-self: center; width: 40px; height: 40px; margin: -16px 0; z-index: 1; border-radius: 99px; border: 4px solid var(--surface); background: var(--raise); color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+    .trade .flip svg { width: 18px; height: 18px; transform: rotate(90deg); }
+    .btn.wide { width: 100%; height: 48px; font-size: 15px; margin-top: 6px; }
+
     @media (max-width: 860px) {
       .app { flex-direction: column; }
-      .side { position: fixed; bottom: 0; top: auto; left: 0; right: 0; width: auto; height: auto; flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); background: rgba(0,0,0,.92); backdrop-filter: blur(10px); z-index: 40; }
+      .side { position: fixed; bottom: 0; top: auto; left: 0; right: 0; width: auto; height: auto; flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); background: rgba(0,0,0,.96); z-index: 40; }
       .side .brand, .side .foot { display: none; }
       .nav { display: flex; width: 100%; }
       .nav button { flex-direction: column; height: auto; gap: 3px; padding: 7px 0; font-size: 11px; justify-content: center; align-items: center; border-radius: 12px; }
+      .nav .nav-trade { color: var(--ink); }
+      .nav .nav-trade .trade-ic { width: 50px; height: 50px; margin-top: -26px; border-radius: 99px; background: var(--lime); color: #000; box-shadow: 0 0 0 5px #000, 0 6px 18px rgba(188,255,47,.25); }
+      .nav .nav-trade .trade-ic svg { width: 22px; height: 22px; }
+      .nav .nav-trade[aria-current="true"] { background: none; }
+      .nav .nav-trade[aria-current="true"] svg { color: #000; }
+      .gear { position: fixed; top: 12px; right: 12px; width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); z-index: 41; margin: 0; }
+      .gear span { display: none; }
+      .ph { padding-right: 48px; flex-wrap: wrap; row-gap: 8px; }
       main { padding: 16px 16px 96px; }
       .big { font-size: 34px; }
       #chart { height: 300px; }
@@ -183,11 +221,11 @@
       <nav class="nav">
         <button data-tab="portfolio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M16 13h2M3 10h18"/></svg>Portfolio</button>
         <button data-tab="chart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/></svg>Chart</button>
+        <button data-tab="trade" class="nav-trade"><span class="trade-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg></span>Trade</button>
         <button data-tab="markets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Markets</button>
-        <button data-tab="auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Auto-buy</button>
         <button data-tab="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"/></svg>Alerts</button>
-        <button data-tab="glasses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4M3 13l2-6M21 13l-2-6"/></svg>Glasses</button>
       </nav>
+      <button class="gear" data-tab="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></button>
       <div class="foot mut">Demo trading only.<br />Nothing here is advice.</div>
     </aside>
 
@@ -261,7 +299,8 @@
 
       <!-- Auto-buy: a market buy the server places when the price crosses your level, once -->
       <section data-view="auto" hidden>
-        <div class="ph"><h1>Auto-buy</h1><span class="pill" id="auto-mode">Trigger orders on OKX</span></div>
+        <div class="ph"><h1>Alerts</h1><span class="pill" id="auto-mode">Trigger orders on OKX</span></div>
+        <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="alerts">Alerts</button><button class="seg" data-tab="auto">Auto-buy</button></div>
         <div class="grid">
           <div class="card">
             <p class="label" id="auto-title">New auto-buy</p>
@@ -296,6 +335,7 @@
 
       <section data-view="alerts" hidden>
         <div class="ph"><h1>Alerts</h1><span class="pill">Shown on your glasses</span></div>
+        <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="alerts">Alerts</button><button class="seg" data-tab="auto">Auto-buy</button></div>
         <div class="grid">
           <div class="card">
             <div class="row" style="justify-content:space-between">
@@ -322,9 +362,44 @@
       </section>
 
       <!-- Glasses -->
-      <section data-view="glasses" hidden>
-        <div class="ph"><h1>Glasses</h1><span class="pill">Live mirror</span></div>
+      <section data-view="trade" hidden>
+        <div class="ph"><h1>Trade</h1><span class="pill" id="trade-route">Convert on OKX</span></div>
         <div class="grid">
+          <div class="card trade">
+            <div class="leg">
+              <div class="row between"><p class="label">You give</p><button class="link num" id="t-have" type="button"></button></div>
+              <div class="row pick"><span id="t-from-ic"></span><select id="t-from" class="field coin-sel" aria-label="Coin you give"></select><input id="t-amt" class="amt num" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount you give" /></div>
+              <div class="row pcts" id="t-pcts"><button class="chip-btn" data-pct="25">25%</button><button class="chip-btn" data-pct="50">50%</button><button class="chip-btn" data-pct="75">75%</button><button class="chip-btn" data-pct="100">Max</button></div>
+              <div class="mut num small" id="t-usd"></div>
+            </div>
+            <button class="flip" id="t-flip" type="button" aria-label="Switch the two coins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg></button>
+            <div class="leg">
+              <p class="label">You get</p>
+              <div class="row pick"><span id="t-to-ic"></span><select id="t-to" class="field coin-sel" aria-label="Coin you get"></select><div class="amt num" id="t-get">0</div></div>
+              <div class="mut num small" id="t-rate"></div>
+            </div>
+            <button class="btn buy wide" id="t-go" type="button" disabled>Review trade</button>
+            <p class="mut small" id="t-note">You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.</p>
+          </div>
+        </div>
+      </section>
+
+      <section data-view="settings" hidden>
+        <div class="ph"><h1>Settings</h1></div>
+        <div class="grid">
+          <div class="card">
+            <p class="label">App language</p>
+            <div class="seg-group wide" id="set-lang"><button class="seg" data-lang="en">English</button><button class="seg" data-lang="pt">Português</button><button class="seg" data-lang="es">Español</button></div>
+            <p class="label" style="margin-top:16px">Language you speak to the glasses</p>
+            <select id="set-voice" class="field">
+              <option value="app">Same as the app</option>
+              <option value="en">English</option>
+              <option value="pt">Português</option>
+              <option value="es">Español</option>
+            </select>
+            <p class="mut small" style="margin-top:8px">Commands in the other two languages are understood too; this one is heard best.</p>
+          </div>
+          <h2 class="sub">Glasses</h2>
           <div class="lens-wrap" id="lens-wrap"><div id="lens"></div></div>
           <div class="card">
             <p class="label">Say it · hold to talk, or type</p>
