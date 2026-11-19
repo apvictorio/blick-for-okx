@@ -29,6 +29,7 @@ const wide = await ev(`JSON.stringify({ page: document.documentElement.scrollWid
 const shot = await cdp('Page.captureScreenshot', { format: 'png' });
 fs.writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
 console.log(wide);
+const note = await ev('window.__r ? window.__r.join(" | ") : ""'); if (note) console.log(note);
 ws.close();
 await new Promise((r) => { chrome.once('exit', r); chrome.kill(); });
 try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 3 }); } catch { /* chrome may leave a lock behind for a moment */ }

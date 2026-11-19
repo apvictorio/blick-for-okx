@@ -67,6 +67,8 @@ const chgOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? l.la
 // ---------- shell
 
 function setTab(t: Tab) {
+  // the amount keypad belongs to the screen it was opened on: leaving it closes it (here and on the lens)
+  if (padState) bus.actions?.closeAmount();
   tab = t;
   // Alerts and Auto-buy are one tab in the bar with two segments inside
   const nav = t === 'auto' ? 'alerts' : t;
@@ -278,6 +280,12 @@ function renderCoinPicker() {
     b.addEventListener('click', () => { chartCoin = c; bus.actions?.focusCoin(c); void loadChart(); });
     return b;
   }));
+  const row = $('#coin-picker');
+  const fade = () => row.classList.toggle('at-end', row.scrollLeft + row.clientWidth >= row.scrollWidth - 4);
+  row.onscroll = fade;
+  const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if (on) row.scrollTo({ left: Math.max(0, on.offsetLeft - row.offsetLeft - 24), behavior: 'smooth' });
+  requestAnimationFrame(fade);
   document.querySelectorAll<HTMLElement>('[data-bar]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.bar === bar)));
 }
 
@@ -901,13 +909,18 @@ export function initPhone() {
   }));
   $('#pad-go').addEventListener('click', () => bus.actions?.submitAmount());
   $('#pad-close').addEventListener('click', () => bus.actions?.closeAmount());
+  // a tap anywhere outside the keypad closes it (the button that opened it opens it again on its own click)
+  document.addEventListener('pointerdown', (e) => {
+    if (!padState || $('#pad').hidden) return;
+    if (!(e.target as HTMLElement).closest('#pad')) bus.actions?.closeAmount();
+  }, true);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   $('#coin-search').addEventListener('input', (e) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { searchTerm = (e.target as HTMLInputElement).value.trim(); coinsShown = 40; void renderMarkets(); }, 250);
   });
   $('#more-coins').addEventListener('click', () => { coinsShown += 40; void renderMarkets(); });
-  bus.on('watchlist', (list) => { watchSet = new Set(list); if (tab === 'markets') void renderMarkets(); });
+  bus.on('watchlist', (list) => { watchSet = new Set(list); if (tab === 'markets') void renderMarkets(); if (tab === 'chart') renderCoinPicker(); });
   bus.on('order', (o) => { if (tab === 'chart' && o.coin === chartCoin) void loadChart(); });
   bus.on('log', (s) => {
     const li = h('li', {}, `${new Date().toTimeString().slice(0, 8)}  ${s}`);

@@ -73,6 +73,13 @@
     #chart-coin { display: inline-flex; align-items: center; gap: 8px; }
 
     .seg-group { display: inline-flex; padding: 3px; border-radius: 99px; background: var(--raise); gap: 2px; }
+    /* Chart: the coins you hold + your watchlist; a swipe row as wide as the screen, never wider (with many favorites
+       it pushed the page past the screen and the Even app shrank everything to fit) */
+    #coin-picker { display: flex; flex: 1 1 100%; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+      scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(90deg, #000 88%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); }
+    #coin-picker::-webkit-scrollbar { display: none; }
+    #coin-picker .seg { flex: none; scroll-snap-align: start; }
+    #coin-picker.at-end { mask-image: none; -webkit-mask-image: none; }
     .seg { border: 0; background: none; padding: 6px 13px; border-radius: 99px; cursor: pointer; font-weight: 500; font-size: 13px; color: var(--mut); }
     .seg[aria-pressed="true"] { background: var(--ink); color: #000; }
     #chart { height: 400px; width: 100%; }
@@ -169,6 +176,7 @@
     .gear:hover { color: var(--ink); background: var(--hover); }
     .gear[aria-current="true"] { background: var(--raise); color: var(--ink); }
     .tabs2 { margin: -6px 0 16px; }
+    .chart-ph { flex-wrap: wrap; row-gap: 10px; }
     .tabs2 .seg[aria-current="true"] { background: var(--ink); color: #000; }
     .seg-group.wide { display: flex; } .seg-group.wide .seg { flex: 1; }
     .field { width: 100%; height: 42px; border-radius: 12px; border: 1px solid var(--line2); background: var(--container); color: var(--ink); padding: 0 12px; font: inherit; }
@@ -252,7 +260,7 @@
 
       <!-- Chart -->
       <section data-view="chart" hidden>
-        <div class="ph"><h1 id="chart-coin">Chart</h1><div class="seg-group" id="coin-picker"></div></div>
+        <div class="ph chart-ph"><h1 id="chart-coin">Chart</h1><div class="seg-group" id="coin-picker" role="tablist" aria-label="Coin"></div></div>
         <div class="grid">
           <div class="card">
             <div class="row" style="justify-content:space-between">
