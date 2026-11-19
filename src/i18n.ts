@@ -493,11 +493,11 @@ let templates: { re: RegExp; names: string[]; out: string }[] = [];
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Frames around a text on the lens lists: the marker stays, what is inside is translated. Least specific of all. */
-const FRAMES: Dict = { '{x}  ·  {y}': '{x}  ·  {y}', '{x}     {y}': '{x}     {y}', '{x} · {y}': '{x} · {y}' };
+const FRAMES: Dict = { '{x}  │  {y}': '{x}  │  {y}', '{x}  ·  {y}': '{x}  ·  {y}', '{x}     {y}': '{x}     {y}', '{x} · {y}': '{x} · {y}' };
 /** A marker in front of a list row ("●  ", "★  ", "+  "...): kept, and the text after it translated on its own. */
 const MARKER = /^([●○★☆+·▲▼↔]\s{1,2})(?=\S)/;
 /** Separators between the parts of a row or title: a template without the separator never spans one. */
-const SEPARATORS = ['  ·  ', '     ', ' · '];
+const SEPARATORS = ['  │  ', '  ·  ', '     ', ' · '];
 
 const FRAMES_OUT: Record<string, true> = Object.fromEntries(Object.values(FRAMES).map((v) => [v, true]));
 

@@ -432,8 +432,10 @@ function chooseCoin(title: string, done: (c: string) => unknown, back: () => unk
   const again = () => chooseCoin(title, done, back, o);
   return showPick('PICK', title, [
     ...pool.map((c) => {
-      const p = last(c);
-      return { label: `${rowOf(c) ? '●' : '○'}  ${c}${p && c !== 'USDT' ? `     ${price(p)}` : ''}`, run: () => done(c) };
+      // what you hold: ticker | quantity | worth; a coin you don't hold: ticker | price
+      const r = rowOf(c), p = last(c);
+      const label = r && r.qty > 0 ? `${c}  │  ${qty(r.qty)}  │  ${money(valueOf(r))}` : `${c}${p && c !== 'USDT' ? `  │  ${price(p)}` : ''}`;
+      return { label, run: () => done(c) };
     }),
     ...(o.heldOnly ? [] : [{ label: '+  All coins on OKX', run: () => chooseFromCats(title, done, again, o) }]),
   ], { back, memo: o.memo ?? `choose:${title}` });
@@ -674,9 +676,9 @@ function tradeTo(from: string, back: () => unknown = screen === 'ACTIONS' ? () =
 }
 
 function tradeAmount(from: string, to: string): Promise<void> {
-  const have = rowOf(from)?.qty ?? 0;
+  const row = rowOf(from), have = row?.qty ?? 0, worth = row ? valueOf(row) : 0;
   return showPick('TRADEAMT', `${from} → ${to}  ·  how much`, [0.1, 0.25, 0.5, 0.75, 1].map((f) => ({
-    label: `${f === 1 ? 'All' : `${f * 100}%`}  ·  ${qty(have * f)} ${from}`,
+    label: `${f === 1 ? 'All' : `${f * 100}%`}  │  ${qty(have * f)} ${from}  │  ${money(worth * f)}`,
     run: async () => {
       await showNote('Getting a quote from OKX...', '', 0, undefined, 'thinking');
       afterPreview = tradeBack;
