@@ -6,3 +6,6 @@ dist/
 !.env.example
 *.log
 .DS_Store
+
+# carregador pessoal (build Private do l0ck, aponta para o Legion pelo Tailscale): fora do repo público
+pacote/
