@@ -117,7 +117,7 @@ async function home(full = true) {
   };
   for (let i = 0; i < 4; i++) {
     const r = shown[i];
-    texts[`col${i}`] = r ? `${money(valueOf(r))}\n${qty(r.qty)} ${r.ccy}` : i === 3 && rest.length ? `${money(rest.reduce((a, x) => a + valueOf(x), 0))}\n${rest.length} more coins` : '';
+    texts[`col${i}`] = r ? `${money(valueOf(r))}\n${qty(r.qty)} ${r.ccy}` : i === 3 && rest.length ? `${money(rest.reduce((a, x) => a + valueOf(x), 0))}\n${rest.length} more coins` : ' ';
   }
   await screens.show(L_HOME(MENU), texts);
   if (screen !== 'HOME') return; // the screen changed while the text went out (e.g. a confirm opened): no images here
@@ -186,7 +186,9 @@ function loadLogos(coins: string[]): Promise<unknown> {
 }
 
 /** The portfolio as cards: one per coin you hold (logo, value, 24h, slice of the total); the selected one in words under them. */
-async function assets(fresh = true): Promise<void> {
+let assetsBack: () => unknown = () => mainMenu();
+async function assets(fresh = true, back?: () => unknown): Promise<void> {
+  if (back) assetsBack = back; else if (fresh && screen !== 'COIN' && screen !== 'INFO') assetsBack = () => mainMenu();
   const rows = [...(portfolio?.rows ?? [])].filter((r) => r.qty > 0).sort((a, b) => valueOf(b) - valueOf(a));
   if (fresh) await Promise.race([loadLogos(rows.map((r) => r.ccy)), new Promise((r) => setTimeout(r, 800))]);
   const { total } = totals();
@@ -207,7 +209,7 @@ async function assets(fresh = true): Promise<void> {
   const title = `PORTFOLIO  ·  ${money(total)}${pnlTitle()}`;
   // live: texts every tick, the cards (images) at most every 20 s
   if (!fresh && screen === 'ASSETS') { tiles = list; tilesTitle = title; tileSel = Math.min(tileSel, list.length - 1); return drawTiles(Date.now() - tilesImagesAt > 20_000); }
-  return showTiles(title, list, () => mainMenu(), 'assets', 'ASSETS');
+  return showTiles(title, list, assetsBack, 'assets', 'ASSETS');
 }
 
 /** Your watchlist: only the coins you saved (● = you also hold it). */
@@ -360,7 +362,7 @@ async function showTiles(title: string, list: TileItem[], back: () => unknown, m
   await drawTiles(true);
 }
 
-const MARK = '━━━━━';
+const MARK = '━━━━';
 let tilesImagesAt = 0;
 /** images: false = only the texts (moving the ring, live values between image refreshes). */
 async function drawTiles(images = true): Promise<void> {
@@ -374,7 +376,8 @@ async function drawTiles(images = true): Promise<void> {
       const page = Math.floor(tileSel / 4), pages = Math.ceil(tiles.length / 4);
       const dots = pages > 1 ? `  ·  ${Array.from({ length: pages }, (_, i) => (i === page ? '●' : '○')).join(' ')}` : '';
       const texts: Record<string, string> = { title: tilesTitle + dots, desc: tiles[tileSel].desc };
-      for (let i = 0; i < 4; i++) texts[`mark${i}`] = page * 4 + i === tileSel ? MARK : '';
+      // a space, not '': the glasses may ignore an empty update and leave the old mark where it was
+      for (let i = 0; i < 4; i++) texts[`mark${i}`] = page * 4 + i === tileSel ? MARK : ' ';
       await screens.show(L_TILES, texts);
       // the same PNG is never resent (Screens dedups per box): moving inside a page costs no image at all
       if (images || tilesDirtyImages || page !== tilesPage) {
@@ -1036,6 +1039,7 @@ function gesture(g: Gesture, listIndex?: number) {
   switch (screen) {
     case 'HOME':
       if (g === 'tap') void mainMenu();
+      else if (g === 'up' || g === 'down') void assets(true, () => home());
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
     case 'TILES': case 'ASSETS':

@@ -336,7 +336,8 @@ export const L_BUSY: Layout = { name: 'busy', boxes: [
 // and never resends an image (each one is ~0.3 s over Bluetooth).
 export const L_TILES: Layout = { name: 'tiles', boxes: [
   { id: 2, name: 'title', x: M, y: 4, w: 544, h: 34, brightness: 2 },
-  ...[0, 1, 2, 3].map((i): Box => ({ id: 3 + i, name: `mark${i}`, x: M + i * 136 + 10, y: 176, w: 120, h: 30 })),
+  // 4 x 20 px of '━' = 80 px, centred under the 136 px card
+  ...[0, 1, 2, 3].map((i): Box => ({ id: 3 + i, name: `mark${i}`, x: M + i * 136 + 28, y: 176, w: 88, h: 30 })),
   { id: 7, name: 'desc', x: M, y: 208, w: 544, h: 76, brightness: 3 },
 ], images: [0, 1, 2, 3].map((i) => ({ id: 8 + i, name: `tile${i}`, x: M + i * 136, y: 40, w: 136, h: 136 })) };
 
