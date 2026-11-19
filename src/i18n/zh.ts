@@ -446,5 +446,6 @@ const dict: Record<string, string> = {
   "Ask to open a coin, change the timeframe or read the chart": "打开币种、切换周期或解读图表",
   "Ask what you hold or what a coin is worth": "询问您的持仓或某个币种的价格",
   "Ask to add or remove coins you follow": "添加或移除自选币种",
+  "cash": "现金",
 };
 export default dict;

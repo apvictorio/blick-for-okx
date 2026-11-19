@@ -35,7 +35,11 @@ export type Layout = { name: string; boxes: Box[]; images?: Img[]; list?: List; 
 /** Glyphs the G2 firmware font has (community glyph table). Anything else renders as nothing on the lens. */
 const SAFE = /[\n\x20-\x7E -§©-®°-³¶-·¹-ÿ←-↙⇒⇔─-┃┌-╋═╞╡╪╭-╳▁-▏▒▔▕■□▣-▩▲△▶▷▼▽◀◁◆-◈◊○◌◎●◐◑◢-◥◯★☆☉☎☏☜☞♠♡♣♤♥♧†※™∞⁰⁴-⁹₀-₉⅛]/u;
 
+/** Characters the font lacks but that carry meaning: written with one it has (a dropped minus turns a loss into a gain). */
+const LENS_SUB: Record<string, string> = { '\u2212': '-', '\u2013': '-', '\u2014': '-', '\u2009': ' ', '\u202f': ' ', '\u2026': '...', '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"' };
+
 export function lensSafe(s: string): string {
+  s = s.replace(/[\u2212\u2013\u2014\u2009\u202f\u2026\u2018\u2019\u201c\u201d]/g, (c) => LENS_SUB[c]);
   let out = '';
   const dropped = new Set<string>();
   for (const ch of s) { if (SAFE.test(ch)) out += ch; else dropped.add(ch); }

@@ -257,6 +257,7 @@ const pt: Dict = {
   "Ask to open a coin, change the timeframe or read the chart": "Peça para abrir uma moeda, mudar o tempo gráfico ou ler o gráfico",
   "Ask what you hold or what a coin is worth": "Pergunte o que você tem ou quanto vale uma moeda",
   "Ask to add or remove coins you follow": "Peça para adicionar ou tirar moedas dos favoritos",
+  "cash": "saldo", "No coins yet": "Nenhuma moeda ainda", "buy one by voice or from Coins": "compre por voz ou em Ativos",
 };
 
 const es: Dict = {
@@ -476,6 +477,7 @@ const es: Dict = {
   "Ask to open a coin, change the timeframe or read the chart": "Pide abrir una moneda, cambiar la temporalidad o leer el gráfico",
   "Ask what you hold or what a coin is worth": "Pregunta qué tienes o cuánto vale una moneda",
   "Ask to add or remove coins you follow": "Pide agregar o quitar monedas de favoritos",
+  "cash": "efectivo", "No coins yet": "Aún no hay monedas", "buy one by voice or from Coins": "compra por voz o en Activos",
 };
 
 const DICTS: Record<Exclude<Lang, 'en'>, Dict> = { pt, es, zh, fr, it, de, tr: tr_, ru, vi, id };

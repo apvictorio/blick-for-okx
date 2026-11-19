@@ -127,3 +127,68 @@ export function drawTile(t: Tile | null, selected: boolean): HTMLCanvasElement {
   }
   return c;
 }
+
+/** The token logo in grey (the lens is one colour): brightest pixel -> white, dimmed when not selected. */
+function greyIcon(img: CanvasImageSource, size: number, level: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); ctx.clip();
+  ctx.drawImage(img, 0, 0, size, size);
+  // logos are a coloured disc with a light mark: stretch the disc's tone to black so only the mark shows, then a ring for the disc
+  const d = ctx.getImageData(0, 0, size, size);
+  const lum = (i: number) => (0.3 * d.data[i] + 0.59 * d.data[i + 1] + 0.11 * d.data[i + 2]) * d.data[i + 3] / 255;
+  const tones: number[] = [];
+  for (let i = 0; i < d.data.length; i += 4) if (d.data[i + 3] > 200) tones.push(lum(i));
+  tones.sort((a, b) => a - b);
+  const lo = tones[Math.floor(tones.length * 0.5)] ?? 0, hi = tones[tones.length - 1] ?? 255; // the disc is most of the logo
+  const flat = hi - lo < 40; // one-tone logo: keep it as it is
+  for (let i = 0; i < d.data.length; i += 4) {
+    const t = flat ? lum(i) / Math.max(1, hi) : Math.max(0, (lum(i) - lo) / (hi - lo));
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = Math.min(1, t) * 255 * level; d.data[i + 3] = 255;
+  }
+  ctx.putImageData(d, 0, 0);
+  if (!flat) {
+    ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2);
+    ctx.lineWidth = 2; const g = Math.round(255 * level * 0.7); ctx.strokeStyle = `rgb(${g},${g},${g})`; ctx.stroke();
+  }
+  return c;
+}
+
+export type CoinCard = { ccy: string; value: string; change: string; share: number; icon?: CanvasImageSource | null };
+
+/** A coin in the portfolio: logo + ticker, what it is worth, the 24h move, its slice of the portfolio as a bar. */
+export function drawCoinCard(k: CoinCard, selected: boolean): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = TILE; c.height = TILE;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, TILE, TILE);
+  const ink = selected ? '#ffffff' : '#4e4e4e', soft = selected ? '#a8a8a8' : '#3a3a3a';
+  ctx.beginPath(); ctx.roundRect(2, 2, TILE - 4, TILE - 4, 16);
+  ctx.lineWidth = selected ? 3 : 1.5; ctx.strokeStyle = selected ? ink : '#2c2c2c'; ctx.stroke();
+  const L = 14, W = TILE - 2 * L;
+  // logo (or the first letter in a ring) and the ticker
+  if (k.icon) ctx.drawImage(greyIcon(k.icon, 28, selected ? 1 : 0.32), L, 14);
+  else {
+    ctx.beginPath(); ctx.arc(L + 14, 28, 13, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = ink; ctx.stroke();
+    ctx.fillStyle = ink; ctx.font = `700 14px ${FONT}, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(k.ccy[0], L + 14, 29);
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = ink;
+  ctx.font = `700 18px ${FONT}, sans-serif`;
+  ctx.fillText(k.ccy.length > 6 ? k.ccy.slice(0, 6) : k.ccy, L + 36, 29);
+  // the value, as big as fits
+  let s = 22;
+  do { ctx.font = `700 ${s}px ${FONT}, sans-serif`; } while (ctx.measureText(k.value).width > W && --s > 13);
+  ctx.fillText(k.value, L, 68);
+  // 24h move on the left, share on the right
+  ctx.font = `500 15px ${FONT}, sans-serif`;
+  ctx.fillText(k.change, L, 95);
+  ctx.textAlign = 'right'; ctx.fillStyle = soft;
+  ctx.fillText(`${Math.round(k.share * 100)}%`, TILE - L, 95);
+  // the slice of the portfolio
+  ctx.fillStyle = selected ? '#3a3a3a' : '#1c1c1c';
+  ctx.beginPath(); ctx.roundRect(L, 112, W, 7, 3.5); ctx.fill();
+  ctx.fillStyle = ink;
+  ctx.beginPath(); ctx.roundRect(L, 112, Math.max(7, W * Math.min(1, k.share)), 7, 3.5); ctx.fill();
+  return c;
+}

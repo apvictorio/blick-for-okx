@@ -16,7 +16,7 @@ import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBr
 import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, L_TILES, PICK_ROWS, type MenuItem } from './screens';
 import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
 import { setLang, savedLang, watchPage, cash, cashUsd, fxRate, setFx, fmt as fmtAny, fmtSig as fmtSigAny, lensLocale, trLens } from './i18n';
-import { drawTile, type Glyph, type Tile } from './tiles';
+import { drawTile, drawCoinCard, type Glyph, type Tile } from './tiles';
 // numbers drawn on the lens: in a locale the G2 font can draw
 const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
 const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
@@ -161,16 +161,39 @@ async function drawPick() {
   } finally { picking = false; }
 }
 
-function assets(): Promise<void> {
+/** Token logos for the portfolio cards (null = none on OKX: the card draws the first letter). */
+const logos = new Map<string, HTMLImageElement | null>();
+function loadLogos(coins: string[]): Promise<unknown> {
+  return Promise.all(coins.filter((c) => !logos.has(c)).map((c) => new Promise<void>((done) => {
+    const img = new Image();
+    img.onload = () => { logos.set(c, img); done(); };
+    img.onerror = () => { logos.set(c, null); done(); };
+    img.src = `/api/icon/${c}`;
+  })));
+}
+
+/** The portfolio as cards: one per coin you hold (logo, value, 24h, slice of the total); the selected one in words under them. */
+async function assets(fresh = true): Promise<void> {
   const rows = [...(portfolio?.rows ?? [])].filter((r) => r.qty > 0).sort((a, b) => valueOf(b) - valueOf(a));
-  return showPick('ASSETS', `PORTFOLIO  ·  ${money(totals().total)}${pnlTitle()}`, [
-    ...rows.map((r) => ({
-      label: `${r.ccy}     ${money(valueOf(r))}${r.ccy === 'USDT' ? '' : `     ${move(chg(r.ccy, r.chg24h))}`}`,
-      run: (): Promise<void> => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
-    })),
-    { label: `★  Watchlist  ·  ${watch.length} coin${watch.length === 1 ? '' : 's'} you follow`, run: (): Promise<void> => openMarket() },
-    { label: '+  All coins on OKX', run: (): Promise<void> => openCats() },
-  ]);
+  if (fresh) await Promise.race([loadLogos(rows.map((r) => r.ccy)), new Promise((r) => setTimeout(r, 800))]);
+  const { total } = totals();
+  const list: TileItem[] = rows.map((r) => {
+    const v = valueOf(r), share = total ? v / total : 0, ch = r.ccy === 'USDT' ? null : chg(r.ccy, r.chg24h);
+    const p = last(r.ccy);
+    const pnl = r.ccy !== 'USDT' && r.upl ? `  ·  P&L ${r.upl >= 0 ? '+' : '−'}${money(Math.abs(r.upl))}` : '';
+    return {
+      name: r.ccy, glyph: 'coins',
+      desc: r.ccy === 'USDT'
+        ? `${qty(r.qty)} USDT  ·  ready to buy with`
+        : `${qty(r.qty)} ${r.ccy}${p ? `  ·  ${price(p)}` : ''}${pnl}`, // the share is on the card
+      draw: (on) => drawCoinCard({ ccy: r.ccy, value: money(v), change: ch === null ? trLens('cash') : move(ch), share, icon: logos.get(r.ccy) }, on),
+      run: () => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
+    };
+  });
+  if (!list.length) list.push({ name: 'Empty', glyph: 'wallet', desc: 'No coins yet  ·  buy one by voice or from Coins', run: () => openCats() });
+  const title = `PORTFOLIO  ·  ${money(total)}${pnlTitle()}`;
+  if (!fresh && screen === 'ASSETS') { tiles = list; tilesTitle = title; tileSel = Math.min(tileSel, list.length - 1); return drawTiles(); }
+  return showTiles(title, list, () => mainMenu(), 'assets', 'ASSETS');
 }
 
 /** Your watchlist: only the coins you saved (● = you also hold it). */
@@ -310,13 +333,13 @@ async function refreshCounts() {
 
 // ---------- tiles: the menu and "what can I say" as cards with an icon (like the hub's gallery), 4 per page
 
-type TileItem = Tile & { desc: string; run: () => unknown };
+type TileItem = Tile & { desc: string; run: () => unknown; /** a card drawn its own way (the portfolio's coins) */ draw?: (selected: boolean) => HTMLCanvasElement };
 let tiles: TileItem[] = [], tileSel = 0, tilesTitle = '', tilesKey = '';
 let tilesBack: () => unknown = () => home();
 let tilesDrawing = false, tilesDirty = false;
 
-async function showTiles(title: string, list: TileItem[], back: () => unknown, memo: string): Promise<void> {
-  screen = 'TILES';
+async function showTiles(title: string, list: TileItem[], back: () => unknown, memo: string, key: 'TILES' | 'ASSETS' = 'TILES'): Promise<void> {
+  screen = key;
   tiles = list; tilesTitle = title; tilesBack = back; tilesKey = memo;
   tileSel = Math.min(lastSel.get(memo) ?? 0, list.length - 1);
   await drawTiles();
@@ -329,14 +352,15 @@ async function drawTiles(): Promise<void> {
     await loadFont();
     do {
       tilesDirty = false;
-      if (screen !== 'TILES') break;
+      if (screen !== 'TILES' && screen !== 'ASSETS') break;
       const page = Math.floor(tileSel / 4), pages = Math.ceil(tiles.length / 4);
       const dots = pages > 1 ? `  ·  ${Array.from({ length: pages }, (_, i) => (i === page ? '●' : '○')).join(' ')}` : '';
       const t = tiles[tileSel];
       await screens.show(L_TILES, { title: tilesTitle + dots, desc: t.desc, foot: 'tap opens   ·   double tap goes back' });
       for (let i = 0; i < 4; i++) {
         const it = tiles[page * 4 + i];
-        screens.image(`tile${i}`, drawTile(it ? { glyph: it.glyph, badge: it.badge, name: trLens(it.name), sub: it.sub && trLens(it.sub) } : null, page * 4 + i === tileSel));
+        const on = page * 4 + i === tileSel;
+        screens.image(`tile${i}`, it?.draw ? it.draw(on) : drawTile(it ? { glyph: it.glyph, badge: it.badge, name: trLens(it.name), sub: it.sub && trLens(it.sub) } : null, on));
       }
     } while (tilesDirty);
   } finally { tilesDrawing = false; }
@@ -991,18 +1015,18 @@ function gesture(g: Gesture, listIndex?: number) {
       if (g === 'tap') void mainMenu();
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
-    case 'TILES':
+    case 'TILES': case 'ASSETS':
       if (g === 'up' || g === 'down') { const n = Math.max(0, Math.min(tiles.length - 1, tileSel + (g === 'down' ? 1 : -1))); if (n !== tileSel) { tileSel = n; void drawTiles(); } }
       else if (g === 'tap') { lastSel.set(tilesKey, tileSel); void tiles[tileSel]?.run(); }
       else if (g === 'double') void tilesBack();
       return;
-    case 'PICK': case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
+    case 'PICK': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
       if (g === 'up' || g === 'down') {
         const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
         if (next !== sel) { sel = next; void drawPick(); }
       } else if (g === 'tap') { lastSel.set(pickKey, sel); void items[sel]?.run(); }
       else if (g === 'double' && pickBack) void pickBack();
-      else if (g === 'double') void (screen === 'ASSETS' ? mainMenu() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? mainMenu()
+      else if (g === 'double') void (screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? mainMenu()
         : screen === 'TRADEAMT' ? tradeTo(tradeFrom) : screen === 'TRADETO' ? actions() : drawCoin());
       return;
     case 'COIN': {
@@ -1095,6 +1119,7 @@ function listen() {
       if (Date.now() - lastDraw < 1000) return;
       if (screen === 'HOME') { lastDraw = Date.now(); void home(false); }
       else if (screen === 'COIN' && t.instId === `${coin?.ccy}-USDT`) { lastDraw = Date.now(); void drawCoin(false); }
+      else if (screen === 'ASSETS' && rowOf(t.instId.split('-')[0])) { lastDraw = Date.now(); void assets(false); }
     });
     mine.addEventListener('alert', (e) => {
       const a = JSON.parse((e as MessageEvent).data);
