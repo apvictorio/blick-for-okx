@@ -5,6 +5,26 @@
 import { call, getToken, setToken } from './config';
 import { tr } from './i18n';
 import { MARK_SVG } from './mark';
+import qrcode from 'qrcode-generator';
+
+/**
+ * Under sign-in and sign-up in a browser: a QR of this very address, to open the app on the G2 through the Even app's
+ * developer mode (its QR is the plain URL). Inside the Even app it would point at itself, so it is not shown there.
+ */
+function glassesQr(): HTMLElement | null {
+  if ((window as any).flutter_inappwebview) return null;
+  const q = qrcode(0, 'M');
+  q.addData(location.origin + '/');
+  q.make();
+  const n = q.getModuleCount(), m = 4; // the quiet zone a reader needs around it
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  const code = h('div', { class: 'auth-qr-code' });
+  code.innerHTML = `<svg viewBox="${-m} ${-m} ${n + 2 * m} ${n + 2 * m}" shape-rendering="crispEdges" aria-hidden="true"><rect x="${-m}" y="${-m}" width="${n + 2 * m}" height="${n + 2 * m}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  return h('div', { class: 'auth-qr' }, code, h('div', {},
+    h('b', {}, 'On your G2 glasses'),
+    h('p', { class: 'mut' }, 'In the Even app, turn on developer mode and scan this code. Then sign in there with the same account.')));
+}
 
 type Reply = { ok: boolean; error?: string; retryInMs?: number; triesLeft?: number; token?: string; email?: string; mode?: string; connected?: boolean };
 const MIN = 8;
@@ -119,6 +139,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
       const em = emailField('auth-email', email), pw = secret('auth-pw', 'current-password');
       const { form, go, fb } = view('Sign in', 'Your OKX on G2 account.', [label('auth-email', 'Email'), em.field, label('auth-pw', 'Password'), pw.field], 'Sign in',
         [link('Create an account', () => { email = em.input.value.trim(); fb.stop(); signUp(); }), link('Forgot password?', () => { email = em.input.value.trim(); fb.stop(); forgot(); })]);
+      const qr = glassesQr(); if (qr) form.append(qr);
       form.onsubmit = async (e) => {
         e.preventDefault(); fb.say('');
         if (!EMAIL.test(em.input.value.trim())) { fb.say('Type a valid email'); return em.input.focus(); }
@@ -139,6 +160,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
         label('auth-pw', 'Password'), pw.field, h('small', { class: 'mut auth-note' }, 'At least 8 characters.'),
         label('auth-pw2', 'Repeat the password'), pw2.field,
       ], 'Create account', [link('I already have an account', () => { email = em.input.value.trim(); fb.stop(); signIn(); })]);
+      const qr = glassesQr(); if (qr) form.append(qr);
       form.onsubmit = async (e) => {
         e.preventDefault(); fb.say('');
         if (!EMAIL.test(em.input.value.trim())) { fb.say('Type a valid email'); return em.input.focus(); }
