@@ -4,10 +4,10 @@
 // - Session: 32 random bytes the app keeps and sends as "Authorization: Bearer ...". Not a cookie: the published app
 //   runs from the Even app's WebView and calls this server cross-origin, where cookies don't travel. The server keeps
 //   only the token's SHA-256, on disk, so a restart doesn't sign anyone out. 30 days.
-// - Wrong passwords: counted per email (known or not, so the answer never tells which emails have an account):
-//   5 free tries, then a wait that doubles (30 s, 60 s... up to 15 min).
+// - Sign-in says when there is no account with that email (sign-up already tells, hiding it here only confused
+//   people). Tries are counted per email, known or not: 5 free, then a wait that doubles (30 s, 60 s... up to 15 min).
 // - Forgot password: a 6-digit code to the account's email, 15 minutes, 5 tries; then a new password, and every
-//   session of that account ends. Asking for a code always answers the same, account or not.
+//   session of that account ends.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -91,6 +91,10 @@ export class Accounts {
     if (ok && uid) { this.locks.delete(email); return uid; }
     lock.fails++;
     this.locks.set(email, lock);
+    if (!uid) {
+      if (lock.fails > FREE_TRIES * 2) { lock.until = this.now() + 60_000; throw new AuthError('Too many tries', 429, { retryInMs: 60_000 }); }
+      throw new AuthError('There is no account with this email. Create one', 404);
+    }
     if (lock.fails >= FREE_TRIES) {
       const ms = Math.min(15 * 60_000, 30_000 * 2 ** (lock.fails - FREE_TRIES));
       lock.until = this.now() + ms;
@@ -150,10 +154,7 @@ export class Accounts {
     return e;
   }
 
-  /**
-   * A new code for `email`. Returns { code, email, uid } to send, or null when there is no such account (the caller
-   * answers the same either way). Limits per email: one a minute, five an hour; each code replaces the last.
-   */
+  /** A new code for `email`: { code, email, uid } to send. Limits per email: one a minute, five an hour; each code replaces the last. */
   startReset(email) {
     const e = normEmail(email);
     const now = this.now();
@@ -161,9 +162,9 @@ export class Accounts {
     const last = asked.at(-1) ?? 0;
     if (now - last < RESEND_GAP_MS) throw new AuthError('Wait a minute before asking for another code', 429, { retryInMs: RESEND_GAP_MS - (now - last) });
     if (asked.length >= 5) throw new AuthError('Too many codes. Try again later', 429, { retryInMs: asked[0] + 3_600_000 - now });
-    this.asked.set(e, [...asked, now]);
     const uid = this.uidOf(e);
-    if (!uid) return null;
+    if (!uid) throw new AuthError('There is no account with this email. Create one', 404);
+    this.asked.set(e, [...asked, now]);
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     this.data.users[uid].reset = { hash: sha(code), exp: now + CODE_MINUTES * 60_000, tries: 0 };
     this.#save();

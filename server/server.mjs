@@ -216,8 +216,9 @@ const server = http.createServer(async (req, res) => {
       if (path === '/api/auth/logout') { accounts.logout(token); return json(200, { ok: true }); }
       if (path === '/api/auth/forgot') {
         const r = accounts.startReset(b.email);
-        if (r) { await mail.code(r.email, r.code, b.lang); log(`[${r.uid.slice(0, 6)}] reset code sent`, mail.live ? '' : '(to this log: no mail key)'); }
-        return json(200, { ok: true }); // the same answer with or without an account
+        await mail.code(r.email, r.code, b.lang);
+        log(`[${r.uid.slice(0, 6)}] reset code sent`, mail.live ? '' : '(to this log: no mail key)');
+        return json(200, { ok: true });
       }
       if (path === '/api/auth/reset') {
         const r = await accounts.finishReset(b.email, b.code, b.password);

@@ -170,7 +170,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
       const code = plain('auth-code', { inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: '6', class: 'auth-code', placeholder: '000000' });
       const pw = secret('auth-pw', 'new-password'), pw2 = secret('auth-pw2', 'new-password');
       const again = link('Send a new code', () => void resend());
-      const { form, go, fb } = view('New password', justSent ? 'If there is an account with this email, the code is on its way. It works for 15 minutes.' : 'Type the code from the email and choose a new password.', [
+      const { form, go, fb } = view('New password', justSent ? 'The code is on its way to your email. It works for 15 minutes.' : 'Type the code from the email and choose a new password.', [
         label('auth-email', 'Email'), em.field,
         label('auth-code', 'Code from the email'), code.field,
         label('auth-pw', 'New password'), pw.field, label('auth-pw2', 'Repeat the password'), pw2.field,

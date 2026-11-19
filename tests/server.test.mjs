@@ -270,7 +270,7 @@ import path from 'node:path';
 import { Vault } from '../server/vault.mjs';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-auth-'));
 
-test('accounts: sign up by email, sign in, sessions per account, wrong tries lock per email without telling who exists', async () => {
+test('accounts: sign up by email, sign in, sessions per account, wrong tries lock per email, unknown email says so', async () => {
   const dir = tmp();
   let t = 1_000_000;
   const a = new Accounts({ dir, now: () => t });
@@ -289,7 +289,7 @@ test('accounts: sign up by email, sign in, sessions per account, wrong tries loc
   assert.equal(b.session(me.token), me.uid);
   // wrong password and unknown email answer the same
   await assert.rejects(b.login('me@example.com', 'nope nope'), (e) => e.status === 401 && e.message === 'Wrong email or password' && e.triesLeft === 4);
-  await assert.rejects(b.login('ghost@example.com', 'nope nope'), (e) => e.status === 401 && e.message === 'Wrong email or password' && e.triesLeft === 4);
+  await assert.rejects(b.login('ghost@example.com', 'nope nope'), (e) => e.status === 404 && /no account with this email/.test(e.message));
   for (let i = 0; i < 3; i++) await assert.rejects(b.login('me@example.com', 'nope nope'), (e) => e.status === 401);
   await assert.rejects(b.login('me@example.com', 'nope nope'), (e) => e.retryInMs === 30_000);
   await assert.rejects(b.login('me@example.com', 'correct horse'), (e) => e.status === 429);  // locked even with the right one
@@ -306,13 +306,13 @@ test('accounts: sign up by email, sign in, sessions per account, wrong tries loc
   fs.rmSync(dir, { recursive: true });
 });
 
-test('forgot password: code to the account email, same answer for unknown emails, new password ends that account\'s sessions', async () => {
+test('forgot password: code to the account email, unknown emails told, new password ends that account\'s sessions', async () => {
   const dir = tmp();
   let t = 5_000_000;
   const a = new Accounts({ dir, now: () => t });
   const me = await a.signup('lucas.test@example.com', 'first password');
   const you = await a.signup('you@example.com', 'battery staple');
-  assert.equal(a.startReset('ghost@example.com'), null);                                     // no account: nothing to send
+  assert.throws(() => a.startReset('ghost@example.com'), (e) => e.status === 404);          // no account: says so
   const r = a.startReset('Lucas.Test@example.com');
   assert.match(r.code, /^\d{6}$/); assert.equal(r.uid, me.uid);
   assert.ok(!fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8').includes(`"${r.code}"`));
