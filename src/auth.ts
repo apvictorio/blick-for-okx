@@ -210,7 +210,43 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
 export async function mountAccount(box: HTMLElement) {
   const [s, o] = await Promise.all([get('/api/auth/state'), get('/api/okx')]);
   const who = h('p', { class: 'small', id: 'acct-mail' }, 'Signed in as {e}'.replace('{e}', s?.email ?? ''));
-  box.replaceChildren(who, okxCard(Boolean(o?.connected)), emailForm(who));
+  box.replaceChildren(who, okxCard(Boolean(o?.connected)), await telegramCard(), emailForm(who));
+}
+
+/** Alerts on Telegram: the phone notifies, the glasses mirror it, with this app closed (server/telegram.mjs). */
+async function telegramCard(): Promise<HTMLElement> {
+  const box = h('div', { class: 'acct-okx' });
+  const draw = async () => {
+    const t = await get('/api/telegram') as (Reply & { available?: boolean; linked?: boolean }) | null;
+    const msg = h('p', { class: 'auth-msg', role: 'status', 'aria-live': 'polite' });
+    const head = (on: boolean, text: string) => h('p', { class: 'acct-status' }, h('span', { class: `dot ${on ? 'on' : ''}`, 'aria-hidden': 'true' }), text);
+    if (!t?.available) { box.replaceChildren(head(false, 'Alerts on Telegram'), h('p', { class: 'mut small' }, 'Not set up on this server yet.')); return; }
+    const note = h('p', { class: 'mut small' }, 'Your alerts and auto-buys also arrive as Telegram messages, so the glasses show them even with this app closed (turn on Telegram in the Even app notifications).');
+    if (t.linked) {
+      const off = h('button', { type: 'button', class: 'btn' }, 'Disconnect Telegram') as HTMLButtonElement;
+      off.onclick = async () => { off.disabled = true; await post('/api/telegram/unlink'); void draw(); };
+      box.replaceChildren(head(true, 'Alerts also go to Telegram'), note, off, msg);
+      return;
+    }
+    const go = h('button', { type: 'button', class: 'btn buy' }, 'Connect Telegram') as HTMLButtonElement;
+    go.onclick = async () => {
+      go.disabled = true;
+      const r = await post('/api/telegram/link') as Reply & { url?: string };
+      go.disabled = false;
+      if (!r.ok || !r.url) { msg.textContent = r.error ?? 'Something went wrong'; return; }
+      // the Even app's WebView may not open other apps: the link stays on screen to tap or copy
+      window.open(r.url, '_blank');
+      msg.replaceChildren(h('span', {}, 'In Telegram, tap Start. Link: '), h('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.url));
+      const until = Date.now() + 10 * 60_000;
+      const poll = setInterval(async () => {
+        const now = await get('/api/telegram') as (Reply & { linked?: boolean }) | null;
+        if (now?.linked || Date.now() > until || !box.isConnected) { clearInterval(poll); if (now?.linked) void draw(); }
+      }, 3000);
+    };
+    box.replaceChildren(head(false, 'Alerts on Telegram'), note, go, msg);
+  };
+  await draw();
+  return box;
 }
 
 function okxCard(connected: boolean): HTMLElement {

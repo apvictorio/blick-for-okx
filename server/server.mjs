@@ -23,6 +23,7 @@ import { Mail } from './mail.mjs';
 import { Vault } from './vault.mjs';
 import { createSpace } from './space.mjs';
 import { checkKey, keyField } from './okxkey.mjs';
+import { Telegram } from './telegram.mjs';
 
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env: development defaults */ }
 
@@ -35,6 +36,7 @@ const accounts = new Accounts({ dir: DATA_DIR });
 const mail = new Mail({ log: (...a) => log(...a) });
 const vault = new Vault({ dir: DATA_DIR, log });
 const userDir = (uid) => path.join(DATA_DIR, 'users', uid);
+const telegram = new Telegram({ dir: DATA_DIR, log });
 
 // ---------- shared by every account: public market data
 const publicOkx = new Okx(null);
@@ -94,7 +96,8 @@ function rewatch() {
   for (const s of spaces.values()) if (!(s instanceof Promise)) for (const i of s.wants()) all.add(i);
   market.watch([...all]);
 }
-const shared = { market, catalog, allCoins, liveCoins, coinsForSpeech, mustBeTraded, candlesOf, fx, publicOkx, rewatch };
+const shared = { market, catalog, allCoins, liveCoins, coinsForSpeech, mustBeTraded, candlesOf, fx, publicOkx, rewatch,
+  notify: (uid, text) => telegram.notify(uid, text) };
 
 /** The account's space, started on first use (its OKX key from the vault, or rehearsal). */
 async function spaceOf(uid) {
@@ -246,6 +249,10 @@ const server = http.createServer(async (req, res) => {
       const s = await spaceOf(uid);
       return json(200, { connected: s.mode !== 'rehearsal', mode: s.mode });
     }
+    // alerts on Telegram (server/telegram.mjs)
+    if (req.method === 'GET' && path === '/api/telegram') return json(200, { available: telegram.on, linked: telegram.linked(uid), bot: telegram.username });
+    if (req.method === 'POST' && path === '/api/telegram/link') return json(200, { url: telegram.link(uid) });
+    if (req.method === 'POST' && path === '/api/telegram/unlink') return json(200, { unlinked: telegram.unlink(uid) });
     if (req.method === 'POST' && path === '/api/okx/connect') {
       const b = await readBody(req, 2_000);
       const creds = { key: keyField(b.key, 'API key'), secret: keyField(b.secret, 'secret key'), passphrase: keyField(b.passphrase, 'passphrase') };
@@ -284,9 +291,10 @@ const server = http.createServer(async (req, res) => {
 for (const uid of accounts.ids()) await spaceOf(uid).catch((e) => log(`[${uid.slice(0, 6)}] could not start:`, e.message));
 rewatch();
 if (fs.existsSync(path.join(DATA_DIR, 'auth.json'))) log('Old single-user data found in', DATA_DIR, '- after signing up, run: node tools/import-legacy.mjs <your email>');
+void telegram.start();
 stt.warmUp().then(() => log(`speech model ready: ${stt.MODEL}`), (e) => log('speech model failed to load:', e.message));
 void catalog.warm();
 server.listen(PORT, HOST, () => log(`server on http://${HOST}:${PORT} · ${accounts.ids().length} account(s) · mail ${mail.live ? 'on' : 'to the log'}`));
-process.on('SIGINT', () => { market.close(); server.close(); process.exit(0); });
+process.on('SIGINT', () => { market.close(); telegram.stop(); server.close(); process.exit(0); });
 process.on('unhandledRejection', (e) => log('unhandled', e?.message ?? e));
 process.on('uncaughtException', (e) => log('uncaught', e?.message ?? e));

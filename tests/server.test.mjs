@@ -379,3 +379,38 @@ test('news: OKX items normalized (coins with sentiment, unknown sentiment = neut
   assert.equal(n.url, ''); assert.equal(n.title, 'BTC news'); assert.equal(n.importance, 'high'); assert.equal(n.time, 1795090569000);
   assert.equal(normNews({ title: 't', sourceUrl: 'https://x.y/z' }).url, 'https://x.y/z');
 });
+
+import { Telegram } from '../server/telegram.mjs';
+test('telegram: one-use link code ties a chat to an account, /stop unties, alerts go only to the linked chat', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-tg-'));
+  const sent = [];
+  const fetchFn = async (url, o) => {
+    const method = url.split('/').pop(), body = JSON.parse(o.body);
+    if (method === 'getMe') return { json: async () => ({ ok: true, result: { username: 'okxg2_bot' } }) };
+    if (method === 'sendMessage') { sent.push(body); return { json: async () => ({ ok: true, result: {} }) }; }
+    return { json: async () => ({ ok: true, result: [] }) };
+  };
+  const tg = new Telegram({ token: 't', dir, fetchFn });
+  assert.throws(() => tg.link('u1'), /not set up/);
+  tg.username = 'okxg2_bot'; // as start() would (without its polling loop)
+  const url = tg.link('u1');
+  assert.match(url, /^https:\/\/t\.me\/okxg2_bot\?start=[A-Za-z0-9_-]+$/);
+  const code = url.split('=')[1];
+  await tg.handle({ chat: { id: 42, type: 'group' }, text: `/start ${code}` });         // groups: ignored
+  assert.equal(tg.linked('u1'), false);
+  await tg.handle({ chat: { id: 42, type: 'private' }, text: `/start ${code}` });
+  assert.equal(tg.linked('u1'), true);
+  await tg.handle({ chat: { id: 7, type: 'private' }, text: `/start ${code}` });         // one use
+  assert.match(sent.at(-1).text, /expired/);
+  await tg.notify('u1', 'BTC rose above $70,000');
+  await tg.notify('u2', 'not linked: nothing sent');
+  assert.deepEqual(sent.filter((m) => /BTC|not linked/.test(m.text)).map((m) => m.chat_id), [42]);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'telegram.json'), 'utf8')).links.u1 === 42);
+  // the same chat linking another account moves it (one account per chat)
+  const code2 = tg.link('u2').split('=')[1];
+  await tg.handle({ chat: { id: 42, type: 'private' }, text: `/start ${code2}` });
+  assert.equal(tg.linked('u1'), false); assert.equal(tg.linked('u2'), true);
+  await tg.handle({ chat: { id: 42, type: 'private' }, text: '/stop' });
+  assert.equal(tg.linked('u2'), false);
+  fs.rmSync(dir, { recursive: true });
+});

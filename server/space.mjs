@@ -119,6 +119,12 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
   }
 
   // ---------- alerts (local engine) and auto-buys (OKX trigger orders; the local engine in rehearsal)
+  // the same alert as a Telegram message (server.mjs: shared.notify), so it reaches the glasses with the app closed
+  const pxTxt = (n) => fmtUsd(n, n < 1 ? 6 : 2);
+  const notify = (text) => void shared.notify?.(uid, text);
+  const alertMessage = (a) => a.kind === 'price'
+    ? `🔔 ${a.coin} ${a.direction === 'above' ? 'rose above' : 'fell below'} ${pxTxt(a.level)}\nNow ${pxTxt(a.px)}`
+    : `🔔 ${a.coin} ${a.change > 0 ? '+' : ''}${(a.change * 100).toFixed(1)}% in ${a.window}\nNow ${pxTxt(a.px)}`;
   const ALERTS_FILE = path.join(dir, 'alerts.json');
   const alerts = new Alerts({
     maxUsd: MAX_ORDER_USD,
@@ -126,7 +132,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       log('alert', a.text);
       if (a.kind === 'buy' && account.mode !== 'rehearsal') { alerts.update(a.rule.id ?? a.id, { active: false }); return; } // a rehearsal rule: OKX triggers rule now
       if (a.kind === 'buy') void autoBuy(a);
-      else send('alert', a);
+      else { send('alert', a); notify(alertMessage(a)); }
       send('alerts', null);
     },
     save: (rules) => fs.writeFileSync(ALERTS_FILE, JSON.stringify(rules, null, 1)),
@@ -142,10 +148,12 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       const result = { usd: out.usd ?? a.usd, qty: out.qty, avgPx: out.avgPx, ordId: out.ordId };
       alerts.finish(a.rule, { ok: true, result });
       send('alert', { ...a, ok: true, ...result, text: `Auto-buy: bought $${result.usd.toFixed(2)} of ${a.coin} at ${result.avgPx}` });
+      notify(`✅ Auto-buy ${a.coin} done\nBought ${fmtUsd(result.usd)} at ${pxTxt(result.avgPx)}`);
     } catch (e) {
       const error = e.okxMsg ?? e.message;
       alerts.finish(a.rule, { ok: false, error });
       send('alert', { ...a, ok: false, error, text: `Auto-buy ${a.coin} failed: ${error}` });
+      notify(`⚠️ Auto-buy ${a.coin} not done\n${error}`);
     }
     send('alerts', null);
   }
@@ -160,6 +168,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
         text: ok ? `Auto-buy: bought $${usd.toFixed(2)} of ${i.coin}` : `Auto-buy ${i.coin} failed: ${i.error}` });
       send('order', { coin: i.coin });
       send('alerts', null);
+      notify(ok ? `✅ Auto-buy ${i.coin} done\nBought ${fmtUsd(usd)}${i.fill?.avgPx ? ` at ${pxTxt(i.fill.avgPx)}` : ''}` : `⚠️ Auto-buy ${i.coin} not done\n${i.error}`);
     },
   });
 
