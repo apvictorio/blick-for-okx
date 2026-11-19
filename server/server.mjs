@@ -141,7 +141,9 @@ const triggers = new Triggers({
 /** What the socket should follow: everything held + everything with an alert. */
 async function refreshWatch() {
   const h = await account.holdings().catch(() => ({}));
-  const coins = Object.keys(h).filter((c) => !['USDT', 'USDC'].includes(c) && h[c] > 0);
+  // only what has a COIN-USDT pair: a fiat balance (the demo account starts with BRL) made OKX refuse "BRL-USDT"
+  const traded = new Set((await allCoins().catch(() => [])).map((c) => c.coin));
+  const coins = Object.keys(h).filter((c) => !['USDT', 'USDC'].includes(c) && h[c] > 0 && (!traded.size || traded.has(c)));
   market.watch([...new Set([...coins.map((c) => `${c}-USDT`), ...alerts.instIds()])]);
   return coins;
 }
