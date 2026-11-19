@@ -1,4 +1,5 @@
 // Images for the lens: white on black, grey levels become green levels on the glasses.
+import { fmt, fmtSig } from './i18n';
 // Big shapes and flat fills are cheap to send; thin detail is expensive, so no grids, no axis labels.
 
 const FONT = 'FunnelSans';
@@ -66,7 +67,7 @@ export function candleChart(rows: Candle[], w = 576, h = 144, livePrice?: number
     const span = hi - lo || hi * 0.01;
     lo -= span * 0.06; hi += span * 0.06;
     const y = (v: number) => pad + (1 - (v - lo) / (hi - lo)) * (h - pad * 2);
-    const label = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 1 ? v.toFixed(2) : v.toPrecision(3));
+    const label = (v: number) => (v >= 1000 ? fmt(Math.round(v)) : v >= 1 ? fmt(v, 2) : fmtSig(v, 3));
     const lastV = data.at(-1)!.close, ly = y(lastV);
     const levels = niceLevels(lo, hi, 4).map((v) => ({ v, gy: Math.round(y(v)) + 0.5 })).filter((l) => l.gy > pad + 4 && l.gy < h - pad - 2);
 

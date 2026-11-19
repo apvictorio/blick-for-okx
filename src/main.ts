@@ -15,7 +15,7 @@
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, PICK_ROWS, type MenuItem } from './screens';
 import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
-import { setLang, savedLang, watchPage } from './i18n';
+import { setLang, savedLang, watchPage, usd, fmt, fmtSig } from './i18n';
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
@@ -30,13 +30,14 @@ type MarketCoin = { coin: string; last: number; chg24h: number };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 // ---------- formatting for a glance (glyphs the G2 font has: no "≈", no "−")
-const money = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: n >= 10_000 ? 0 : 2, maximumFractionDigits: n >= 10_000 ? 0 : 2 });
+// numbers and dollars the way the interface language writes them (i18n.ts)
+const money = (n: number) => usd() + fmt(n, n >= 10_000 ? 0 : 2);
 // fixed decimals so the big number doesn't change width as the price moves
 // tiny prices (PEPE ~0.0000037) keep 3 significant digits instead of rounding to $0.0000
 const decimals = (n: number) => (n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2);
-const price = (n: number) => { const d = decimals(n); return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
-const move = (r: number) => Math.abs(r) < 0.0005 ? '0.0%' : `${r > 0 ? '△' : '▽'} ${(Math.abs(r) * 100).toFixed(1)}%`;
-const qty = (n: number) => String(Number(n.toPrecision(4)));
+const price = (n: number) => usd() + fmt(n, decimals(n));
+const move = (r: number) => Math.abs(r) < 0.0005 ? `${fmt(0, 1)}%` : `${r > 0 ? '△' : '▽'} ${fmt(Math.abs(r) * 100, 1)}%`;
+const qty = (n: number) => fmtSig(n, 4);
 const bar = (left: number, total: number, width = 12) => { const n = Math.round((left / total) * width); return '█'.repeat(n) + '▒'.repeat(width - n); };
 const NAMES: Record<string, string> = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE: 'Dogecoin', OKB: 'OKB', TON: 'Toncoin', ADA: 'Cardano', USDT: 'Tether' };
 const log = (s: string) => bus.emit('log', s);
@@ -164,7 +165,9 @@ function assets(): Promise<void> {
 
 /** Your watchlist: only the coins you saved (● = you also hold it). */
 async function openMarket(): Promise<void> {
+  const at = screen;
   market = await api<MarketCoin[]>('/api/watchlist').catch(() => market);
+  if (screen !== at) return; // you moved on while it loaded
   watch = market.map((m) => m.coin);
   return showPick('MARKET', 'PORTFOLIO  /  WATCHLIST', market.length
     ? market.map((m) => ({ label: `${rowOf(m.coin) ? '●' : '○'}  ${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
@@ -175,7 +178,9 @@ async function openMarket(): Promise<void> {
 const PAGE = 17;
 /** All coins, by catalog: Top 100 by market cap, then categories (Layer 1, Meme, AI...), then everything. */
 async function openCats(): Promise<void> {
+  const at = screen;
   const r = await api<{ sections: { id: string; name: string }[] }>('/api/catalog').catch(() => ({ sections: [{ id: 'all', name: 'All' }] }));
+  if (screen !== at) return;
   return showPick('CATS', 'ALL COINS  ·  by market cap', r.sections.map((c) => ({
     label: c.id === 'top' ? 'Top 100' : c.id === 'all' ? 'Every coin on OKX' : c.name,
     run: (): Promise<void> => { allCat = c; return openAllCoins(0); },
@@ -183,10 +188,12 @@ async function openCats(): Promise<void> {
 }
 
 async function openAllCoins(offset: number): Promise<void> {
+  const atAll = screen;
   allOffset = offset;
   let err = '';
   const r = await api<{ total: number; rows: (MarketCoin & { fav: boolean })[] }>(`/api/coins?cat=${allCat.id}&offset=${offset}&limit=${PAGE}`)
     .catch((e) => { err = e.message; return { total: 0, rows: [] }; });
+  if (screen !== atAll) return;
   if (err) return showNote(`${allCat.name}\n${err}`, '', 3500); // back to the list of sections
   for (const c of r.rows) if (!market.some((m) => m.coin === c.coin)) market.push(c); // prices for the coin screen
   const pages = Math.max(1, Math.ceil(r.total / PAGE)), page = Math.floor(offset / PAGE) + 1;
@@ -199,8 +206,9 @@ async function openAllCoins(offset: number): Promise<void> {
 
 async function toggleWatch(ccy: string) {
   const on = !watch.includes(ccy);
-  const rows = await api<MarketCoin[]>('/api/watchlist', { coin: ccy, on }).catch((e) => { void showNote(`Can't do that\n${e.message}`, '', 3500); return null; });
-  if (!rows) return;
+  const at = screen;
+  const rows = await api<MarketCoin[]>('/api/watchlist', { coin: ccy, on }).catch((e) => { if (screen === at) void showNote(`Can't do that\n${e.message}`, '', 3500); return null; });
+  if (!rows || screen !== at) { if (rows) { market = rows; watch = rows.map((m) => m.coin); bus.emit('watchlist', watch); } return; }
   market = rows; watch = rows.map((m) => m.coin);
   bus.emit('watchlist', watch);
   await showNote(on ? `★ ${ccy} added to your watchlist` : `${ccy} removed from your watchlist`, '', 2500);
@@ -327,7 +335,7 @@ const steps = (a: Amount) => {
 const usdOf = (a: Amount) => (a.mode === 'usd' ? a.value : (a.value / 100) * a.holdQty * a.price);
 const coinOf = (a: Amount) => (a.price ? usdOf(a) / a.price : 0);
 /** "$37", "$12.50", "$1,000": no ".00" on whole amounts. */
-const dollars = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const dollars = (n: number) => usd() + fmt(n, n % 1 ? 2 : 0, 2);
 const showAmount = (a: Amount) => (a.mode === 'pct' ? `${a.value}%` : dollars(a.value));
 
 let amountHero = '';
@@ -484,6 +492,9 @@ async function command(text: string) {
 }
 
 /** One place for what a command (typed, list, phone or voice) turns into. */
+/** What you said, cut to fit one line of the busy card (the answer needs the other two). */
+const clip = (t: string) => (t.length > 34 ? t.slice(0, 33).trimEnd() + '...' : t);
+
 async function handleResult(r: any, heard?: string) {
   if (amount) { amount = null; bus.emit('amount', null); } // a new command replaces an amount being chosen
   {
@@ -523,8 +534,8 @@ async function handleResult(r: any, heard?: string) {
     else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500, undefined, 'oops');
     // 'ask' = didn't get it, or needs one more thing (how much?): the alien with a question mark
     // a question waits for the answer (the server reads it together with this phrase): longer on screen, "hold to answer"
-    else if (r.kind === 'ask' && r.waiting) await showNote(heard ? `"${heard}"\n${r.lines[0]}` : r.lines[0], 'hold to answer', 12000, undefined, 'oops');
-    else await showNote(heard ? `"${heard}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500, undefined, r.kind === 'ask' ? 'oops' : undefined);
+    else if (r.kind === 'ask' && r.waiting) await showNote(heard ? `"${clip(heard)}"\n${r.lines[0]}` : r.lines[0], 'hold to answer', 12000, undefined, 'oops');
+    else await showNote(heard ? `"${clip(heard)}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500, undefined, r.kind === 'ask' ? 'oops' : undefined);
   }
 }
 
@@ -634,7 +645,7 @@ async function menuItem(id: number) {
     if (!on.length) return info('Alerts and auto-buys', ['None on. Set them on the phone.']);
     return info('Alerts and auto-buys', on.slice(0, 6).map((a) => a.kind === 'buy' ? `· ${a.side === 'sell' ? 'Sell' : 'Buy'} ${a.usd != null ? dollars(a.usd) + ' ' : ''}${a.coin} at ${price(a.price)}`
       : a.kind === 'price' ? `· ${a.coin} ${a.direction} ${price(a.price)}${a.repeat ? ' (repeats)' : ''}`
-      : `· ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${+(a.pct * 100).toFixed(2)}% in ${a.window}`));
+      : `· ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${fmt(a.pct * 100, 0, 2)}% in ${a.window}`));
   }
 }
 
@@ -800,7 +811,7 @@ async function start() {
   // interface language: the last one used here at once, then whatever the server says (Settings)
   watchPage();
   setLang(savedLang());
-  bus.on('settings', (s) => setLang(s.lang));
+  bus.on('settings', (s) => { const was = document.documentElement.lang; setLang(s.lang); if (was && was !== s.lang) void resync(); });
   bridge = await connectBridge();
   screens = new Screens(bridge, $('lens'));
   screens.onError = (m) => log('glasses: ' + m);

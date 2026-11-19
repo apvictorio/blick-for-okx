@@ -1,5 +1,6 @@
 // Phone surface: a small trading dashboard (Portfolio, Chart, Markets, Auto-buy, Alerts, Glasses).
 // Charts use TradingView Lightweight Charts (Apache-2.0); the attribution logo stays on, as its license asks.
+import { usd, fmt, fmtSig, locale } from './i18n';
 import {
   CandlestickSeries, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
@@ -34,12 +35,13 @@ function coinIcon(ccy: string, size = 32): HTMLElement {
   img.src = `/api/icon/${encodeURIComponent(ccy)}`;
   return box;
 }
-const money = (n: number, d = 2) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+// numbers and dollars the way the interface language writes them (i18n.ts)
+const money = (n: number, d = 2) => usd() + fmt(n, d);
 // tiny prices (PEPE ~0.0000037) keep 3 significant digits
-const px = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
-const pct = (r: number) => `${r >= 0 ? '+' : '−'}${(Math.abs(r) * 100).toFixed(2)}%`;
+const px = (n: number) => { const d = n >= 1000 ? 1 : n >= 1 ? 2 : n > 0 ? Math.min(12, 2 - Math.floor(Math.log10(n))) : 2; return usd() + fmt(n, d); };
+const pct = (r: number) => `${r >= 0 ? '+' : '−'}${fmt(Math.abs(r) * 100, 2)}%`;
 const tone = (r: number) => (Math.abs(r) < 0.00005 ? 'flat' : r > 0 ? 'up' : 'down');
-const qty = (n: number) => String(Number(n.toPrecision(5)));
+const qty = (n: number) => fmtSig(n, 5);
 
 let portfolio: Portfolio | null = null;
 const live = new Map<string, { last: number; open24h: number }>();
@@ -115,13 +117,13 @@ function renderPortfolio() {
   // allocation bar
   const alloc = $('#alloc');
   alloc.replaceChildren(...portfolio.rows.map((r, i) => {
-    const seg = h('span', { title: `${r.ccy} ${((valueOf(r) / total) * 100).toFixed(1)}%` });
+    const seg = h('span', { title: `${r.ccy} ${fmt((valueOf(r) / total) * 100, 1)}%` });
     seg.style.flexGrow = String(valueOf(r));
     seg.style.background = `var(--c${i % 5})`;
     return seg;
   }));
   $('#alloc-legend').replaceChildren(...portfolio.rows.map((r, i) =>
-    h('span', {}, h('i', { style: `background:var(--c${i % 5})` }), `${r.ccy} ${((valueOf(r) / total) * 100).toFixed(0)}%`)));
+    h('span', {}, h('i', { style: `background:var(--c${i % 5})` }), `${r.ccy} ${fmt((valueOf(r) / total) * 100, 0)}%`)));
 
   const tbody = $('#holdings');
   tbody.replaceChildren(...portfolio.rows.map((r) => {
@@ -236,7 +238,7 @@ async function loadChart() {
   const precision = ref >= 1000 ? 1 : ref >= 1 ? 2 : 6;
   candles.applyOptions({ priceFormat: { type: 'price', precision, minMove: 1 / 10 ** precision } });
   // axis like "64,000" rather than "64000.0"
-  chart?.applyOptions({ localization: { priceFormatter: (p: number) => p.toLocaleString('en-US', { maximumFractionDigits: precision }) } });
+  chart?.applyOptions({ localization: { locale: locale(), priceFormatter: (p: number) => fmt(p, 0, precision) } });
   bars = rows; fillsCache = fills; noOlder = false;
   paint();
 
@@ -341,7 +343,7 @@ function liveCandle(last: number) {
 // ---------- markets: your watchlist + every coin on OKX (search, ☆ to follow)
 
 type CoinRow = { coin: string; last: number; chg24h: number; fav?: boolean; rank?: number | null; mcap?: number | null };
-const cap = (n: number) => n >= 1e12 ? `$${(n / 1e12).toFixed(2)}T` : n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : `$${(n / 1e6).toFixed(0)}M`;
+const cap = (n: number) => n >= 1e12 ? `${usd()}${fmt(n / 1e12, 2)}T` : n >= 1e9 ? `${usd()}${fmt(n / 1e9, 1)}B` : `${usd()}${fmt(n / 1e6, 0)}M`;
 let coinSection = 'top';
 let sections: { id: string; name: string }[] = [];
 let watchSet = new Set<string>(['BTC', 'ETH', 'SOL']);
@@ -372,7 +374,7 @@ function renderSections() {
   const bar = $('#coin-cats');
   bar.classList.toggle('dim', Boolean(searchTerm));
   bar.replaceChildren(...sections.map((c) => {
-    const b = h('button', { class: 'chip-btn', role: 'tab', 'aria-pressed': String(c.id === coinSection) }, c.name);
+    const b = h('button', { class: 'chip-btn', 'aria-pressed': String(c.id === coinSection) }, c.name);
     b.addEventListener('click', () => { coinSection = c.id; coinsShown = 40; void renderMarkets(); });
     return b;
   }));
@@ -384,15 +386,16 @@ function renderSections() {
   requestAnimationFrame(fade);
 }
 
+let marketsSeq = 0;
 async function renderMarkets() {
-  const term = searchTerm;
+  const term = searchTerm, seq = ++marketsSeq;
   const [watch, all] = await Promise.all([
     api<CoinRow[]>('/api/watchlist').catch(() => []),
     api<{ total: number; rows: CoinRow[] }>(`/api/coins?cat=${coinSection}&q=${encodeURIComponent(term)}&limit=${coinsShown}`)
       .catch((e) => { toast(e.message); return { total: 0, rows: [] as CoinRow[] }; }),
     sections.length ? null : api<{ sections: typeof sections }>('/api/catalog').then((r) => { sections = r.sections; }).catch(() => {}),
   ]);
-  if (term !== searchTerm) return;
+  if (term !== searchTerm || seq !== marketsSeq) return; // a newer section, search or page is on its way
   renderSections();
   watchSet = new Set(watch.map((r) => r.coin));
   $('#watch-list').replaceChildren(...(watch.length ? watch.map(coinLi) : [h('li', { class: 'mut' }, 'Nothing saved yet. Tap ☆ on any coin below.')]));
@@ -408,7 +411,7 @@ const when = (t: number) => new Date(t).toLocaleString([], { day: 'numeric', mon
 const lastPx = new Map<string, number>();
 const nowPx = (c: string) => live.get(`${c}-USDT`)?.last ?? lastPx.get(c);
 /** "4.2% below now" */
-const away = (level: number, now: number) => `${Math.abs((level / now - 1) * 100).toFixed(1)}% ${level >= now ? 'above' : 'below'} now`;
+const away = (level: number, now: number) => `${fmt(Math.abs((level / now - 1) * 100), 1)}% ${level >= now ? 'above' : 'below'} now`;
 const field = <T extends HTMLElement = HTMLInputElement>(form: string, name: string) => $<T>(`${form} [name=${name}]`);
 
 async function fillCoinSelect(sel: HTMLSelectElement) {
@@ -431,7 +434,7 @@ async function fillCoinSelect(sel: HTMLSelectElement) {
 function ruleLabel(r: Rule) {
   const cross = (d: string) => (d === 'above' ? 'rises above' : 'falls below');
   if (r.kind === 'price') return `${r.coin} ${cross(r.direction)} ${px(r.price!)}`;
-  if (r.kind === 'move') return `${r.coin} ${r.direction === 'up' ? 'rises' : r.direction === 'down' ? 'falls' : 'moves'} ${+(r.pct! * 100).toFixed(2)}% in ${WINDOW_LABEL[r.window!]}`;
+  if (r.kind === 'move') return `${r.coin} ${r.direction === 'up' ? 'rises' : r.direction === 'down' ? 'falls' : 'moves'} ${fmt(r.pct! * 100, 0, 2)}% in ${WINDOW_LABEL[r.window!]}`;
   return `Buy ${money(r.usd!)} of ${r.coin} when it ${cross(r.direction)} ${px(r.price!)}`;
 }
 
@@ -463,6 +466,7 @@ let pickDone: ((c: string | null) => void) | null = null;
 
 function pickCoin(o: PickOpts): Promise<string | null> {
   pickDone?.(null);
+  const opener = document.activeElement as HTMLElement | null;
   $('#picker-title').textContent = o.title;
   const q = $('#picker-q') as HTMLInputElement;
   q.value = '';
@@ -480,7 +484,7 @@ function pickCoin(o: PickOpts): Promise<string | null> {
     (rows.find((b) => b.querySelector('b')?.textContent === want) ?? rows[0])?.click();
   };
   setTimeout(() => q.focus(), 50);
-  return new Promise((done) => { pickDone = (c) => { pickDone = null; $('#picker').hidden = true; done(c); }; });
+  return new Promise((done) => { pickDone = (c) => { pickDone = null; $('#picker').hidden = true; opener?.focus?.(); done(c); }; });
 }
 
 let pickSeq = 0;
@@ -535,7 +539,16 @@ function initPicker() {
   new MutationObserver(() => { if (wrap.hidden) wrap.classList.remove('kb'); }).observe(wrap, { attributes: true, attributeFilter: ['hidden'] });
   $('#picker-close').addEventListener('click', () => pickDone?.(null));
   $('#picker').addEventListener('pointerdown', (e) => { if (e.target === $('#picker')) pickDone?.(null); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pickDone) pickDone(null); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pickDone) pickDone(null);
+    // Tab stays inside the open picker
+    if (e.key === 'Tab' && pickDone) {
+      const f = [...$('#picker').querySelectorAll<HTMLElement>('button, input')].filter((x) => x.offsetParent);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1)!.focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    }
+  });
 }
 
 /** What a coin button shows: icon, ticker, the price now, a chevron. */
@@ -706,7 +719,7 @@ function autoLi(i: Trigger) {
   let sub: string, cls = '';
   if (i.status === 'done') { sub = i.fill ? `Bought ${qty(i.fill.qty)} ${i.coin} at ${px(i.fill.avgPx)}` : 'Done'; cls = 'done'; }
   else if (i.status === 'failed') { sub = `Not bought: ${i.error ?? 'unknown error'}`; cls = 'failed'; }
-  else sub = now ? `Waiting · ${i.coin} now ${px(now)}, ${Math.abs((i.price / now - 1) * 100).toFixed(1)}% to go` : 'Waiting';
+  else sub = now ? `Waiting · ${i.coin} now ${px(now)}, ${fmt(Math.abs((i.price / now - 1) * 100), 1)}% to go` : 'Waiting';
   const extra: string[] = [];
   if (i.firedAt && i.status !== 'waiting') extra.push(` · ${when(i.firedAt)}`);
   if (i.native && !i.mine) extra.push(' · made in the OKX app');
@@ -763,7 +776,7 @@ function autoHint() {
   const level = Number(field('#auto-form', 'price').value);
   syncCoinBtn('#auto-form', '#auto-coin-btn');
   $('#auto-now').textContent = now ? `Now ${px(now)}` : '';
-  const pct = now ? `${Math.abs((level / now - 1) * 100).toFixed(1)}%` : '';
+  const pct = now ? `${fmt(Math.abs((level / now - 1) * 100), 1)}%` : '';
   $('#auto-hint').textContent = !now || !(level > 0) ? ''
     : level < now ? `It buys if the price falls ${pct} to ${px(level)}` : `It buys if the price rises ${pct} to ${px(level)}`;
 }
@@ -845,7 +858,7 @@ async function renderTrade() {
   paintCoinBtn($('#t-from'), trade.from, false);
   paintCoinBtn($('#t-to'), trade.to, false);
   const have = rows.find((r) => r.ccy === trade.from)?.qty ?? 0;
-  $('#t-have').textContent = `Balance ${qtyDown(have)} ${trade.from}`;
+  $('#t-have').textContent = `Balance ${fmtSig(qtyDown(have), 6)} ${trade.from}`;
   $('#trade-route').textContent = portfolio?.mode === 'rehearsal' ? 'Rehearsal · simulated' : 'OKX Convert';
   $('#t-note').textContent = 'You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.';
   void estimateTrade();
@@ -868,7 +881,7 @@ async function estimateTrade() {
     $('#t-get').textContent = qty(e.get);
     $('#t-usd').textContent = `~${money(e.usd)}`;
     $('#t-rate').textContent = `1 ${trade.from} ≈ ${qty(e.rate)} ${trade.to}`;
-    if (trade.fraction) ($('#t-amt') as HTMLInputElement).value = String(qtyDown(e.qty));
+    if (trade.fraction) ($('#t-amt') as HTMLInputElement).value = String(qtyDown(e.qty)); // a plain number: the field reads it back
     go.disabled = false;
     $('#t-note').textContent = 'You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.';
   } catch (err: any) {
@@ -930,7 +943,11 @@ function initSettings() {
   };
   document.querySelectorAll<HTMLElement>('#set-lang [data-lang]').forEach((b) => b.addEventListener('click', () => void save({ lang: b.dataset.lang as any })));
   $('#set-voice').addEventListener('change', (e) => void save({ voice: (e.target as HTMLSelectElement).value as any }));
-  bus.on('settings', (s) => { settings = s; renderSettings(); });
+  bus.on('settings', (s) => {
+    settings = s; renderSettings();
+    // numbers already on screen were written in the old language: draw the open forms and tab again
+    setTimeout(() => { alertHint(); autoHint(); if (tab === 'trade') void renderTrade(); if (tab === 'markets') void renderMarkets(); if (tab === 'chart') { renderChartHeader(); renderPosition(); } }, 0);
+  });
 }
 
 // ---------- confirm sheet (mirrors the glasses confirmation)
@@ -947,7 +964,7 @@ function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
     $('#sheet-title').textContent = s.byUsd ? `${s.side === 'buy' ? 'Buy' : 'Sell'} ${money(s.usd)} of ${s.coin}` : `${s.side === 'buy' ? 'Buy' : 'Sell'} ${qty(s.qty)} ${s.coin}`;
     $('#sheet-detail').textContent = `${s.byUsd ? `~${qty(s.qty)} ${s.coin}` : `~${money(s.usd)}`} at ${px(s.price)} · fee ~${money(s.fee, 3)}`;
   }
-  $('#sheet').hidden = false;
+  if ($('#sheet').hidden) { sheetOpener = document.activeElement as HTMLElement | null; $('#sheet').hidden = false; if (!matchMedia('(pointer: coarse)').matches) ($('#sheet-ok') as HTMLElement).focus(); }
   const tick = () => {
     const left = Math.max(0, p.until - Date.now());
     $('#sheet-bar').style.width = `${(left / p.total) * 100}%`;
@@ -955,7 +972,12 @@ function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
   };
   tick(); clearInterval(sheetTimer); sheetTimer = setInterval(tick, 250);
 }
-function hideSheet() { $('#sheet').hidden = true; clearInterval(sheetTimer); }
+let sheetOpener: HTMLElement | null = null;
+function hideSheet() {
+  $('#sheet').hidden = true; clearInterval(sheetTimer);
+  if (sheetOpener && document.activeElement && $('#sheet').contains(document.activeElement)) sheetOpener.focus?.();
+  sheetOpener = null;
+}
 
 // ---------- amount keypad (mirrors the glasses: what you type shows on the lens as you type)
 

@@ -68,11 +68,11 @@ const pt: Dict = {
   '{c} now {p} · it buys if the price falls {n}': '{c} agora {p} · compra se o preço cair {n}', '{c} now {p} · it buys if the price rises {n}': '{c} agora {p} · compra se o preço subir {n}',
   'when the price rises to {p} · OKX trigger order': 'quando o preço subir para {p} · ordem de gatilho da OKX',
   'when the price falls to {p} · OKX trigger order': 'quando o preço cair para {p} · ordem de gatilho da OKX',
-  'Type a price': 'Digite um preço', 'Type how many dollars to buy': 'Digite quantos dólares comprar', 'Auto-buys are capped at $1,000': 'Compras automáticas têm limite de $1,000',
+  'Type a price': 'Digite um preço', 'Type how many dollars to buy': 'Digite quantos dólares comprar', 'Auto-buys are capped at US$ 1.000': 'Compras automáticas têm limite de US$ 1.000',
   'A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here. Up to $1,000.':
-    'Uma ordem de gatilho na sua conta demo da OKX: quando o preço chega no seu nível, a OKX compra a mercado, uma vez. Ela fica na OKX, então funciona com este app e o óculos desligados, e aparece também no app da OKX. Ordens de gatilho feitas no app da OKX aparecem aqui. Até $1,000.',
+    'Uma ordem de gatilho na sua conta demo da OKX: quando o preço chega no seu nível, a OKX compra a mercado, uma vez. Ela fica na OKX, então funciona com este app e o óculos desligados, e aparece também no app da OKX. Ordens de gatilho feitas no app da OKX aparecem aqui. Até US$ 1.000.',
   'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off. Up to $1,000.':
-    'Modo ensaio (sem chave da OKX): as compras automáticas são simuladas por este app e precisam dele rodando. Com uma chave demo no .env elas viram ordens de gatilho na OKX, que funcionam com o app e o óculos desligados. Até $1,000.',
+    'Modo ensaio (sem chave da OKX): as compras automáticas são simuladas por este app e precisam dele rodando. Com uma chave demo no .env elas viram ordens de gatilho na OKX, que funcionam com o app e o óculos desligados. Até US$ 1.000.',
   // ---- confirm sheet, keypad, glasses section
   'Confirm on glasses or here': 'Confirme no óculos ou aqui', Confirm: 'Confirmar', Cancel: 'Cancelar', Continue: 'Continuar', Review: 'Revisar',
   Close: 'Fechar', Back: 'Voltar', Send: 'Enviar', 'Hold to talk': 'Segure para falar', 'Listening... release to send': 'Ouvindo... solte para enviar',
@@ -239,11 +239,11 @@ const es: Dict = {
   '{c} now {p} · it buys if the price falls {n}': '{c} ahora {p} · compra si el precio baja {n}', '{c} now {p} · it buys if the price rises {n}': '{c} ahora {p} · compra si el precio sube {n}',
   'when the price rises to {p} · OKX trigger order': 'cuando el precio suba a {p} · orden de activación de OKX',
   'when the price falls to {p} · OKX trigger order': 'cuando el precio baje a {p} · orden de activación de OKX',
-  'Type a price': 'Escribe un precio', 'Type how many dollars to buy': 'Escribe cuántos dólares comprar', 'Auto-buys are capped at $1,000': 'Las compras automáticas tienen un límite de $1,000',
+  'Type a price': 'Escribe un precio', 'Type how many dollars to buy': 'Escribe cuántos dólares comprar', 'Auto-buys are capped at US$ 1.000': 'Las compras automáticas tienen un límite de US$ 1.000',
   'A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here. Up to $1,000.':
-    'Una orden de activación en tu cuenta demo de OKX: cuando el precio llega a tu nivel, OKX compra a mercado, una vez. Espera en OKX, así que funciona con esta app y las gafas apagadas, y también la ves en la app de OKX. Las órdenes de activación que hagas en la app de OKX aparecen aquí. Hasta $1,000.',
+    'Una orden de activación en tu cuenta demo de OKX: cuando el precio llega a tu nivel, OKX compra a mercado, una vez. Espera en OKX, así que funciona con esta app y las gafas apagadas, y también la ves en la app de OKX. Las órdenes de activación que hagas en la app de OKX aparecen aquí. Hasta US$ 1.000.',
   'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off. Up to $1,000.':
-    'Modo ensayo (sin clave de OKX): las compras automáticas las simula esta app y necesitan que esté abierta. Con una clave demo en .env pasan a ser órdenes de activación en OKX, que funcionan con la app y las gafas apagadas. Hasta $1,000.',
+    'Modo ensayo (sin clave de OKX): las compras automáticas las simula esta app y necesitan que esté abierta. Con una clave demo en .env pasan a ser órdenes de activación en OKX, que funcionan con la app y las gafas apagadas. Hasta US$ 1.000.',
   'Confirm on glasses or here': 'Confirma en las gafas o aquí', Confirm: 'Confirmar', Cancel: 'Cancelar', Continue: 'Continuar', Review: 'Revisar',
   Close: 'Cerrar', Back: 'Volver', Send: 'Enviar', 'Hold to talk': 'Mantén para hablar', 'Listening... release to send': 'Escuchando... suelta para enviar',
   'Say it · hold to talk, or type': 'Dilo · mantén para hablar, o escribe', 'buy 50 dollars of bitcoin': 'compra 50 dólares de bitcoin',
@@ -339,6 +339,25 @@ function compile(d: Dict) {
 
 export function getLang(): Lang { return lang; }
 
+/** How numbers are written in the interface language: 1,970.04 (en) / 1.970,04 (pt, es). */
+export const locale = () => (lang === 'pt' ? 'pt-BR' : lang === 'es' ? 'es-ES' : 'en-US');
+/** The dollar sign: "$" in English; "US$ " in Portuguese and Spanish, where "$" alone reads as the local currency. */
+export const usd = () => (lang === 'en' ? '$' : 'US$ ');
+/** A number with fixed decimals, grouped the local way (always grouped, also 4-digit numbers in Spanish). */
+export function fmt(n: number, min = 0, max = min): string {
+  return n.toLocaleString(locale(), { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
+}
+/** A number with up to `sig` significant digits (coin amounts), the local way. */
+export const fmtSig = (n: number, sig: number) => Number(n.toPrecision(sig)).toLocaleString(locale(), { maximumFractionDigits: 12, useGrouping: 'always' } as unknown as Intl.NumberFormatOptions);
+
+/** "$62,000.0" written by the server inside a sentence -> the local way ("US$ 62.000,0"). */
+function localMoney(v: string): string {
+  const m = /^(~?)([−-]?)\$([\d,]+)(?:\.(\d+))?$/.exec(v);
+  if (!m) return v;
+  const n = Number(m[3].replace(/,/g, '') + (m[4] ? '.' + m[4] : ''));
+  return m[1] + m[2] + usd() + fmt(n, m[4]?.length ?? 0);
+}
+
 /** English text -> the interface language (unchanged when there is no translation). */
 export function tr(s: string, depth = 0): string {
   if (lang === 'en' || !s || !/[A-Za-z]/.test(s)) return s;
@@ -348,7 +367,7 @@ export function tr(s: string, depth = 0): string {
   if (core !== s) { const c = exact.get(core); if (c !== undefined) return s.replace(core, c); }
   for (const t of templates) {
     const m = t.re.exec(s);
-    if (m) return t.out.replace(/\{(\w+)\}/g, (_, n) => { const v = m[1 + t.names.indexOf(n)] ?? ''; return depth < 3 ? tr(v, depth + 1) : v; });
+    if (m) return t.out.replace(/\{(\w+)\}/g, (_, n) => { const v = m[1 + t.names.indexOf(n)] ?? ''; return localMoney(depth < 3 ? tr(v, depth + 1) : v); });
   }
   if (s.includes('\n')) return s.split('\n').map((l) => tr(l, depth + 1)).join('\n');
   return s;

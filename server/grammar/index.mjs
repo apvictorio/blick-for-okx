@@ -240,11 +240,13 @@ export function parseIntent(phrase, ctx = {}) {
     if (!amount || !(amount.value > 0)) return ask('amount', { coin });
     const n = amount.value;
     if (amount.unit === 'usd') return out({ action: side, coin, usd: n });
+    // "compra um milhão de shiba": a big round number with "de/of" is usually tokens, not dollars. Ask, never guess
+    if (amount.scaled && amount.unit !== 'coin') return ask('sell_unit', { coin, n, side });
     if (amount.unit === 'coin') return out({ action: side, coin, qty: n });
     // "compra 50 de bitcoin" = 50 dollars; "vende 0,5 de ethereum" = half an ether; a bare number: dollars to buy, coins to sell
     if (side === 'buy') return n >= 1 ? out({ action: 'buy', coin, usd: n }) : amount.unit === 'of' ? out({ action: 'buy', coin, qty: n }) : ask('amount', { coin, usdOnly: true });
     // "vende 15 de solana": 15 dollars or 15 SOL? Below 1 it is clearly coins; otherwise ask, never guess
-    if (amount.unit === 'of') return n < 1 ? out({ action: 'sell', coin, qty: n }) : ask('sell_unit', { coin, n });
+    if (amount.unit === 'of') return n < 1 ? out({ action: 'sell', coin, qty: n }) : ask('sell_unit', { coin, n, side: 'sell' });
     return out({ action: 'sell', coin, qty: n });
   }
 

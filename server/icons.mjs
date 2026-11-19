@@ -8,6 +8,8 @@ const CDN = 'https://static.okx.com/cdn/oksupport/asset/currency/icon/';
 const DIR = process.env.ICON_DIR || path.join(os.homedir(), '.cache', 'okx-g2', 'icons');
 const MISSING_TTL_MS = 7 * 24 * 60 * 60_000;
 const inflight = new Map();
+const MISSES_PER_MIN = 200; // the first Top 100 alone asks for ~60
+let window0 = 0, lookups = 0;
 
 /** PNG bytes of a coin's icon, or null when OKX has none. */
 export function icon(coin, { fetchFn = globalThis.fetch, dir = DIR } = {}) {
@@ -17,6 +19,9 @@ export function icon(coin, { fetchFn = globalThis.fetch, dir = DIR } = {}) {
   try { return Promise.resolve(fs.readFileSync(file)); } catch { /* not cached yet */ }
   try { if (Date.now() - fs.statSync(none).mtimeMs < MISSING_TTL_MS) return Promise.resolve(null); } catch { /* never missed */ }
   if (inflight.has(c)) return inflight.get(c);
+  // a flood of made-up tickers must not turn into a flood of CDN calls and files: past the limit, no icon (not remembered)
+  if (Date.now() - window0 > 60_000) { window0 = Date.now(); lookups = 0; }
+  if (++lookups > MISSES_PER_MIN) return Promise.resolve(null);
   const p = (async () => {
     try {
       const r = await fetchFn(CDN + c.toLowerCase() + '.png', { signal: AbortSignal.timeout(8000) });

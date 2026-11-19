@@ -7,7 +7,7 @@ const T = {
     coin: () => 'Which coin?',
     side: () => 'Buy or sell? Say it again in one go',
     currency: () => 'Only dollars for now. Say it in dollars',
-    sell_unit: (c, o) => `Dollars or ${c}? Say "sell ${o.n} dollars of ${c}" or "sell ${o.n} ${c}"`,
+    sell_unit: (c, o) => { const v = o.side === 'buy' ? 'buy' : 'sell'; return `Dollars or ${c}? Say "${v} ${num(o.n, o.ui)} dollars of ${c}" or "${v} ${num(o.n, o.ui)} ${c}"`; },
     swap_to: (c) => `Trade ${c} for which coin?`,
     amount: (c, o) => (o.usdOnly ? `How many dollars of ${c}?` : `How much ${c}?`),
     price: (c) => `At what price${c ? ` for ${c}` : ''}?`,
@@ -23,7 +23,7 @@ const T = {
     coin: () => 'Qual moeda?',
     side: () => 'Comprar ou vender? Fale de novo, de uma vez',
     currency: () => 'Por enquanto só em dólares. Fale o valor em dólares',
-    sell_unit: (c, o) => `Dólares ou ${c}? Diga "vende ${o.n} dólares de ${c}" ou "vende ${o.n} ${c}"`,
+    sell_unit: (c, o) => { const v = o.side === 'buy' ? 'compra' : 'vende'; return `Dólares ou ${c}? Diga "${v} ${num(o.n, o.ui)} dólares de ${c}" ou "${v} ${num(o.n, o.ui)} ${c}"`; },
     swap_to: (c) => `Trocar ${c} por qual moeda?`,
     amount: (c, o) => (o.usdOnly ? `Quantos dólares de ${c}?` : `Quanto de ${c}?`),
     price: (c) => `Em que preço${c ? ` o ${c}` : ''}?`,
@@ -39,7 +39,7 @@ const T = {
     coin: () => '¿Qué moneda?',
     side: () => '¿Comprar o vender? Dilo de nuevo, de una vez',
     currency: () => 'Por ahora solo en dólares. Dilo en dólares',
-    sell_unit: (c, o) => `¿Dólares o ${c}? Di "vende ${o.n} dólares de ${c}" o "vende ${o.n} ${c}"`,
+    sell_unit: (c, o) => { const v = o.side === 'buy' ? 'compra' : 'vende'; return `¿Dólares o ${c}? Di "${v} ${num(o.n, o.ui)} dólares de ${c}" o "${v} ${num(o.n, o.ui)} ${c}"`; },
     swap_to: (c) => `¿Cambiar ${c} por qué moneda?`,
     amount: (c, o) => (o.usdOnly ? `¿Cuántos dólares de ${c}?` : `¿Cuánto ${c}?`),
     price: (c) => `¿A qué precio${c ? ` ${c}` : ''}?`,
@@ -54,12 +54,14 @@ const T = {
 };
 
 const examples = (lang) => (LANGS[lang] ?? LANGS.en).examples;
+/** A number the way the interface language writes it (1,000,000 / 1.000.000). */
+const num = (n, ui = 'en') => Number(n).toLocaleString(ui === 'pt' ? 'pt-BR' : ui === 'es' ? 'es-ES' : 'en-US', { useGrouping: 'always' });
 
 /** An 'unknown' intent -> the line for the lens, in the interface language, with an example in the spoken one. */
 export function askLine(intent, ui = 'en') {
   const t = T[ui] ?? T.en;
   const f = t[intent.reason] ?? t['not understood'];
-  const line = f(intent.coin, intent);
+  const line = f(intent.coin, { ...intent, ui });
   if (['not understood', 'greet'].includes(intent.reason)) return `${line}. ${t.try}: ${examples(intent.lang ?? ui)[0]}`;
   return line;
 }

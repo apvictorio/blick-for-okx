@@ -103,5 +103,5 @@ function readNumber(tokens, i, lex, unitAt) {
   if (!any) return null;
   // a connector at the end is not part of the number
   while (j > i && kind(tokens[j - 1], lex)?.t === 'conn') j--;
-  return { value: total + cur, start: i, end: j };
+  return { value: total + cur, start: i, end: j, scaled: sc > 0 }; // scaled: said with mil/thousand/million
 }
