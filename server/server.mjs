@@ -55,6 +55,24 @@ async function allCoins() {
   }
   return tickersCache.rows;
 }
+let liveCache = { at: 0, rows: [] };
+/**
+ * The REAL market's spot tickers (public, no key, no demo header), most traded first. Everything else follows OKX's
+ * demo market, where the account trades; "what moved the most" is a question about the real market, and the demo
+ * market's thin coins swing thousands of percent on nothing.
+ */
+async function liveCoins() {
+  if (Date.now() - liveCache.at > 60_000) {
+    const r = await fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT', { signal: AbortSignal.timeout(10_000) });
+    const j = await r.json();
+    if (j.code !== '0') throw new Error(`OKX ${j.code}: ${j.msg}`);
+    liveCache = { at: Date.now(), rows: j.data
+      .filter((t) => t.instId.endsWith('-USDT') && !STABLES.has(t.instId.split('-')[0]) && +t.open24h > 0)
+      .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.last / +t.open24h - 1, vol: +t.volCcy24h || 0 }))
+      .sort((a, b) => b.vol - a.vol) };
+  }
+  return liveCache.rows;
+}
 async function mustBeTraded(coin) {
   const c = String(coin ?? '').toUpperCase();
   if (!(await allCoins()).some((x) => x.coin === c)) throw new Error(`${c || 'That coin'} is not traded against USDT on OKX`);
@@ -76,7 +94,7 @@ function rewatch() {
   for (const s of spaces.values()) if (!(s instanceof Promise)) for (const i of s.wants()) all.add(i);
   market.watch([...all]);
 }
-const shared = { market, catalog, allCoins, coinsForSpeech, mustBeTraded, candlesOf, fx, publicOkx, rewatch };
+const shared = { market, catalog, allCoins, liveCoins, coinsForSpeech, mustBeTraded, candlesOf, fx, publicOkx, rewatch };
 
 /** The account's space, started on first use (its OKX key from the vault, or rehearsal). */
 async function spaceOf(uid) {

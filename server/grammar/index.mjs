@@ -16,6 +16,11 @@
 //   watch     { coin, on }                                watchlist add / remove
 //   view      { view: home|watchlist|market|alerts }
 //   show      { coin, tf? }   analysis { coin?, tf? }   timeframe { tf }   price { coin, bare? }   portfolio   back   help
+//   questions (answered with OKX numbers, never advice):
+//   perf      { order: best|worst|both, days }           your coins ranked by price change over the days
+//   movers    { order: best|worst|both }                 the market's biggest moves, last 24h
+//   pnl       { days }                                   what your portfolio gained or lost over the days
+//   news      { coin? }   sentiment { coin }   holding { coin }
 //   unknown   { reason, ask? }                            reason: empty|coin|amount|price|greet|autosell|not understood
 //
 // ctx: { langs: ['pt','en','es'], coins: index from buildCoinIndex, coin: the coin on screen (used when none is said) }
@@ -35,10 +40,14 @@ export { buildCoinIndex } from './coins.mjs';
 
 const CATEGORIES = ['otherMoney', 'negation', 'swap', 'into', 'buy', 'sell', 'alert', 'alertsNoun', 'create', 'remove', 'list', 'watch', 'add', 'condition', 'down', 'up',
   'reach', 'move', 'half', 'all', 'vague', 'usd', 'pct', 'more', 'show', 'analysis', 'price', 'portfolio', 'home', 'market',
-  'help', 'back', 'greet', 'token', 'it'];
+  'help', 'back', 'greet', 'token', 'it', 'best', 'worst', 'perf', 'gain', 'loss', 'news', 'sentiment', 'days', 'weeks', 'months', 'have', 'mine'];
 /** Small words between an amount and its coin ("50 DE bitcoin", "50 dollars OF bitcoin"). */
 const OF = new Set(['de', 'do', 'da', 'dos', 'das', 'of', 'del', 'em', 'in', 'worth', 'en', 'no', 'na',
   'du', 'des', 'd', 'di', 'della', 'dello', 'dei', 'degli', 'delle', 'in', 'von', 'vom', 'an']);
+
+/** Portfolio words that mean the coins one by one, not the whole ("how did my coins do" ranks them). */
+const COIN_WORDS = new Set(['minhas moedas', 'meus ativos', 'ativos', 'posicoes', 'my coins', 'my assets', 'assets', 'positions', 'holdings',
+  'mis monedas', 'mis activos', 'activos', 'posiciones']);
 
 const cache = new Map();
 function grammar(codes) {
@@ -147,6 +156,31 @@ export function parseIntent(phrase, ctx = {}) {
     // right after the verb too ("kaufe nicht", "compra pas"), but not pt "no" ("compra no diário" = in the)
     || (n.phrase !== 'no' && n.start >= v.end && n.start - v.end <= 1)));
   if ((buy && sell) || negated) return ask('side');
+
+  // ---- questions: only when nothing in the sentence buys, sells, trades or sets an alert (a question never becomes an order)
+  // ("se" inside "se saíram" is not an "if")
+  const realCondition = f.condition.some((c) => !f.perf.some((pf) => c.start >= pf.start && c.start < pf.end));
+  const question = !buy && !sell && !has('swap') && !has('alert') && !has('alertsNoun') && !realCondition && !has('create') && !has('remove');
+  if (question) {
+    // "últimos 6 dias", "last 2 weeks", "no mês"; a timeframe word ("hoje", "semana") counts too
+    const unitAfter = (sp) => (f.days.some((m) => m.start === sp.end) ? 1 : f.weeks.some((m) => m.start === sp.end) ? 7 : f.months.some((m) => m.start === sp.end) ? 30 : 0);
+    const counted = spans.find((sp) => unitAfter(sp));
+    let days = counted ? counted.value * unitAfter(counted) : has('months') ? 30 : has('weeks') ? 7 : tf === '1D' ? 1 : tf === '1W' ? 7 : null;
+    if (days != null) days = Math.max(1, Math.min(365, Math.round(days)));
+    const otherNumbers = spans.filter((sp) => sp !== counted).length;
+    const mine = has('mine') || has('portfolio') || has('have');
+    if (has('news')) return out({ action: 'news', ...(said ? { coin: said } : {}) });
+    if (has('sentiment')) return coin ? out({ action: 'sentiment', coin }) : ask('coin');
+    const order = has('best') && !has('worst') ? 'best' : has('worst') && !has('best') ? 'worst' : 'both';
+    // best / worst: a ranking. "my" (or "portfolio", "assets") = your coins; without it = the market's movers
+    if ((has('best') || has('worst')) && !otherNumbers) return mine ? out({ action: 'perf', order, days: days ?? 7 }) : out({ action: 'movers', order });
+    // grew / lost / performed + portfolio: the portfolio as a whole ("carteira", "portfolio"; "my coins" are the coins)
+    const whole = f.portfolio.some((m) => !COIN_WORDS.has(m.phrase));
+    if ((has('gain') || has('loss') || has('perf')) && whole && !said && !otherNumbers) return out({ action: 'pnl', days: days ?? 7 });
+    // "how did my coins do": all of yours, ranked
+    if (has('perf') && mine && !said && !otherNumbers) return out({ action: 'perf', order: 'both', days: days ?? 7 });
+    if (has('have') && said && !otherNumbers) return out({ action: 'holding', coin: said });
+  }
 
   // the coin next to the amount wins over a coin said elsewhere ("good night, buy 50 dollars OF BITCOIN")
   const coinNear = (s) => s && coins.find((c) => c.start >= s.end && c.start - s.end <= 3)?.coin;

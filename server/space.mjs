@@ -280,8 +280,95 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       // navigation and chart reading: the app moves; the server only checks the coin exists
       case 'show': case 'analysis': if (coin) await mustBeTraded(coin); return { kind: intent.action, ...intent };
       case 'timeframe': case 'back': case 'view': return { kind: intent.action, ...intent };
+      case 'perf': return perfAnswer(intent);
+      case 'pnl': return pnlAnswer(intent.days);
+      case 'movers': return moversAnswer(intent.order);
+      case 'news': return newsAnswer(intent.coin);
+      case 'sentiment': return sentimentAnswer(intent.coin);
+      case 'holding': return holdingAnswer(intent.coin);
       default: return { kind: 'ask', lines: [askLine(intent, uiLang())], waiting: Boolean(waiting) };
     }
+  }
+
+  // ---------- questions by voice: numbers from OKX, said plainly, never advice
+  const CASH = new Set(['USDT', 'USDC', 'BRL', 'EUR', 'USD', 'TRY', 'AUD', 'AED', 'PLN', 'GBP', 'JPY', 'CNY']);
+  const pctTxt = (r) => `${r >= 0 ? '+' : '-'}${Math.abs(r * 100).toFixed(2)}%`;
+  const usdTxt = (n) => `${n < 0 ? '-' : ''}${fmtUsd(Math.abs(n), Math.abs(n) < 1 ? 4 : 2)}`;
+  /** The price `days` ago: hourly candles up to 10 days, daily after. null when OKX has no candles for it. */
+  async function priceAgo(coin, days) {
+    const hourly = days <= 10;
+    const c = await shared.candlesOf(coin, hourly ? '1H' : '1D', hourly ? days * 24 + 1 : Math.min(300, days + 1)).catch(() => []);
+    return c[0]?.open ?? null;
+  }
+  const nowPx = async (coin) => (await market.ticker(`${coin}-USDT`).catch(() => null))?.last ?? null;
+  async function heldCoins() {
+    const p = await account.portfolio();
+    return { p, rows: p.rows.filter((r) => !CASH.has(r.ccy) && r.qty > 0) };
+  }
+
+  async function perfAnswer({ order, days }) {
+    const { rows } = await heldCoins();
+    if (!rows.length) return { kind: 'info', lines: ['You hold no coins yet'] };
+    const ranked = (await Promise.all(rows.map(async (r) => {
+      const [then, now] = await Promise.all([priceAgo(r.ccy, days), nowPx(r.ccy)]);
+      return then && now ? { coin: r.ccy, chg: now / then - 1 } : null;
+    }))).filter(Boolean).sort((a, b) => b.chg - a.chg);
+    if (!ranked.length) return { kind: 'info', lines: ['No price history for your coins now'] };
+    const pick = order === 'best' ? ranked.slice(0, 3) : order === 'worst' ? ranked.slice(-3).reverse() : ranked.slice(0, 8);
+    const title = order === 'best' ? `Your best coins, last ${days} days` : order === 'worst' ? `Your worst coins, last ${days} days` : `Your coins, last ${days} days`;
+    return { kind: 'list', title, lines: pick.map((x) => `${x.coin}   ${pctTxt(x.chg)}`) };
+  }
+
+  /** The portfolio now against the same holdings priced `days` ago (trades in between are not counted: said so). */
+  async function pnlAnswer(days) {
+    const { p } = await heldCoins();
+    let then = 0, now = 0;
+    for (const r of p.rows) {
+      if (CASH.has(r.ccy)) { then += r.usd; now += r.usd; continue; }
+      const [a, b] = await Promise.all([priceAgo(r.ccy, days), nowPx(r.ccy)]);
+      const px = b ?? r.usd / (r.qty || 1);
+      now += r.qty * px; then += r.qty * (a ?? px);
+    }
+    if (!(then > 0)) return { kind: 'info', lines: ['Your portfolio is empty'] };
+    return { kind: 'list', title: `Your portfolio, last ${days} days`, lines: [
+      `Now ${usdTxt(now)}`, `${days} days ago ${usdTxt(then)}`, `Change ${usdTxt(now - then)} (${pctTxt(now / then - 1)})`, 'With what you hold today',
+    ] };
+  }
+
+  /** The real market's biggest 24h moves among its 100 most traded coins (thin coins swing on nothing). */
+  async function moversAnswer(order) {
+    const top = (await shared.liveCoins()).slice(0, 100).sort((a, b) => b.chg24h - a.chg24h);
+    const line = (c) => `${c.coin}   ${pctTxt(c.chg24h)}`;
+    if (order === 'best') return { kind: 'list', title: 'Biggest gainers, 24h', lines: top.slice(0, 5).map(line) };
+    if (order === 'worst') return { kind: 'list', title: 'Biggest losers, 24h', lines: top.slice(-5).reverse().map(line) };
+    return { kind: 'list', title: 'Biggest moves, 24h', lines: [...top.slice(0, 3), ...top.slice(-3).reverse()].map(line) };
+  }
+
+  async function newsAnswer(coin) {
+    const held = (await heldCoins()).rows.map((r) => r.ccy);
+    const items = okx.hasKey
+      ? (coin ? await news(okx, { coin, limit: 6 }) : await newsFor(okx, [...new Set([...held, ...watchlist])]))
+      : relevant(await fetchAnnouncements(shared.publicOkx, 3), coin ? [coin] : [...new Set([...held, ...watchlist])]).map((a) => ({ title: a.title, coins: [] }));
+    if (!items.length) return { kind: 'info', lines: [coin ? `No recent news on ${coin}` : 'No recent news on your coins'] };
+    const mark = (n) => (n.coins ?? []).slice(0, 2).map((c) => `${c.ccy}${c.sentiment === 'bullish' ? ' ▲' : c.sentiment === 'bearish' ? ' ▼' : ''}`).join(' ');
+    return { kind: 'list', title: coin ? `News on ${coin}` : 'News on your coins',
+      lines: items.slice(0, 3).map((n) => { const l = `${mark(n)}  ${n.title}`.trim(); return l.length > 90 ? l.slice(0, 89) + '...' : l; }) };
+  }
+
+  async function sentimentAnswer(coin) {
+    if (!okx.hasKey) return { kind: 'info', lines: ['Connect your OKX account to see OKX sentiment'] };
+    const st = await sentiment(okx, coin).catch(() => null);
+    if (!st) return { kind: 'info', lines: [`OKX has no sentiment on ${coin} now`] };
+    return { kind: 'list', title: `OKX sentiment on ${coin}`, lines: [
+      `Mostly ${st.label}`, `${Math.round(st.bullish * 100)}% bullish, ${Math.round(st.bearish * 100)}% bearish`, `${st.mentions} mentions`,
+    ] };
+  }
+
+  async function holdingAnswer(coin) {
+    const r = (await account.portfolio()).rows.find((x) => x.ccy === coin);
+    if (!r || !(r.qty > 0)) return { kind: 'info', lines: [`You don't hold ${coin} yet.`] };
+    const qty = Number(r.qty.toPrecision(6));
+    return { kind: 'info', lines: [`You hold ${qty} ${coin}  ·  ${usdTxt(r.usd)}  ·  P&L ${usdTxt(r.upl ?? 0)}`] };
   }
 
   // ---------- this account's routes (server.mjs adds the shared ones and the sign-in)

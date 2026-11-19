@@ -296,13 +296,43 @@ test('French, Italian and German vocabularies: the common commands, negation, de
 test('help guide phrases parse to their operation', async () => {
   const { LANGS } = await import('../server/grammar/index.mjs');
   const want = { trade: ['buy', 'sell'], swap: ['swap'], alerts: ['alert', 'move', 'alerts'], auto: ['autobuy'], charts: ['show', 'analysis'],
-    portfolio: ['portfolio', 'price'], watch: ['watch'] };
+    portfolio: ['portfolio', 'price'], watch: ['watch'], ask: ['perf', 'pnl', 'news', 'movers', 'sentiment', 'holding'] };
   for (const code of ['pt', 'en', 'es', 'fr', 'it', 'de']) {
     const g = LANGS[code].guide;
-    assert.deepEqual(Object.keys(g), Object.keys(want), code);
+    // questions ("ask") have words in pt/en/es so far; the other languages list the operations only
+    assert.deepEqual(Object.keys(g).filter((k) => k !== 'ask'), Object.keys(want).filter((k) => k !== 'ask'), code);
+    if (['pt', 'en', 'es'].includes(code)) assert.ok(g.ask?.length, `${code} has questions`);
     for (const [k, phrases] of Object.entries(g)) for (const p of phrases) {
       const r = parseIntent(p, { langs: [code, ...['en', 'pt', 'es', 'fr', 'it', 'de'].filter((l) => l !== code)] });
       assert.ok(want[k].includes(r.action), `${code} ${k}: "${p}" -> ${JSON.stringify(r)}`);
     }
+  }
+});
+
+test('questions: answered, never turned into orders or alerts', () => {
+  const L = { langs: ['pt', 'en', 'es'] };
+  const cases = {
+    'quais dos meus ativos performaram melhor nos últimos 6 dias': { action: 'perf', order: 'best', days: 6 },
+    'quais dos meus ativos foram pior na semana': { action: 'perf', order: 'worst', days: 7 },
+    'como minhas moedas se saíram na semana': { action: 'perf', order: 'both', days: 7 },
+    'qual foi o crescimento da minha carteira nos últimos 3 dias': { action: 'pnl', days: 3 },
+    'quanto minha carteira perdeu no mês': { action: 'pnl', days: 30 },
+    'which of my coins did best in the last 6 days': { action: 'perf', order: 'best', days: 6 },
+    'how much did my portfolio grow this week': { action: 'pnl', days: 7 },
+    'cuánto creció mi cartera esta semana': { action: 'pnl', days: 7 },
+    'o que mais subiu no mercado hoje': { action: 'movers', order: 'best' },
+    'biggest losers today': { action: 'movers', order: 'worst' },
+    'notícias do bitcoin': { action: 'news', coin: 'BTC' },
+    'news': { action: 'news' },
+    'sentimento do ethereum': { action: 'sentiment', coin: 'ETH' },
+    'quanto eu tenho de solana': { action: 'holding', coin: 'SOL' },
+    // still orders and alerts, even with question words around
+    'compra 50 dólares do que mais caiu': { action: 'unknown' },
+    'me avisa se o bitcoin cair 5% na semana': { action: 'move' },
+    'vende o pior': { action: 'unknown' },
+  };
+  for (const [p, want] of Object.entries(cases)) {
+    const r = parseIntent(p, L);
+    for (const [k, v] of Object.entries(want)) assert.equal(r[k], v, `"${p}" -> ${JSON.stringify(r)}`);
   }
 });

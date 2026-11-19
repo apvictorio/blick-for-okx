@@ -8,6 +8,19 @@ export default {
     [/\bsell the\b/, 'sell'], [/\bby (\d)/, 'buy $1'], [/^by\b/, 'buy'], [/^bye\b(?= \d| some| half)/, 'buy'],
   ],
   words: {
+    // questions, not orders (answered with numbers from OKX; never advice)
+    best: ['best', 'most up', 'rose the most', 'gained the most', 'went up the most', 'biggest gainers', 'gainers', 'winners'],
+    worst: ['worst', 'fell the most', 'dropped the most', 'lost the most', 'went down the most', 'biggest losers', 'losers'],
+    perf: ['performed', 'performance', 'perform', 'did', 'doing'],
+    gain: ['grow', 'grew', 'growth', 'gain', 'gained', 'gains', 'profit', 'made', 'up by'],
+    loss: ['lose', 'lost', 'loss', 'losses', 'down by'],
+    news: ['news', 'headline', 'headlines', 'happening', 'happened'],
+    sentiment: ['sentiment', 'mood', 'feeling', 'bullish or bearish'],
+    days: ['day', 'days'],
+    weeks: ['week', 'weeks'],
+    months: ['month', 'months'],
+    have: ['do i have', 'i have', 'i own', 'do i own', 'i hold', 'do i hold'],
+    mine: ['my', 'mine'],
     /** money that is not dollars: refused, never read as USD */
     otherMoney: ['reais', 'real', 'brl', 'euro', 'euros', 'eur', 'pound', 'pounds', 'gbp', 'peso', 'pesos', 'yen', 'yuan'],
     /** right before a buy/sell word: the sentence is a correction or a "don't" */
@@ -77,6 +90,7 @@ export default {
     'buy 100 of solana if it drops to 120', 'add OKB to my watchlist', 'show bitcoin daily', 'chart reading'],
   // "what can I say", by kind of operation (each phrase is checked in tests/grammar.test.mjs)
   guide: {
+    ask: ["which of my coins did best in the last 6 days", "how much did my portfolio grow this week", "news on bitcoin", "what went up the most in the market today"],
     trade: ["buy 50 dollars of bitcoin", "sell half of my ethereum"],
     swap: ["swap half of my ethereum for solana"],
     alerts: ["tell me if bitcoin goes above 70k", "warn me if solana drops 5% in an hour", "what are my alerts"],

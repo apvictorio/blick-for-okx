@@ -7,6 +7,19 @@ export default {
     [/\btolkiens?\b/, 'token'], [/\barbitro,? ?(uno|1)\b/, 'arbitrum'], [/\barbitrium\b/, 'arbitrum'],
   ],
   words: {
+    // questions, not orders (answered with numbers from OKX; never advice)
+    best: ['mejor', 'mejores', 'subio mas', 'subieron mas', 'gano mas', 'mas subio', 'mas subieron', 'mas gano', 'mas ganaron', 'mayores subidas'],
+    worst: ['peor', 'peores', 'cayo mas', 'cayeron mas', 'perdio mas', 'mas cayo', 'mas cayeron', 'mas perdio', 'mas perdieron', 'mayores caidas'],
+    perf: ['rindio', 'rindieron', 'rendimiento', 'desempeno', 'les fue', 'le fue'],
+    gain: ['crecio', 'crecimiento', 'gane', 'ganancia', 'ganancias', 'subio', 'vario', 'variacion', 'resultado'],
+    loss: ['perdi', 'perdio', 'perdida', 'perdidas', 'cayo'],
+    news: ['noticia', 'noticias', 'novedades', 'titulares', 'paso', 'pasando'],
+    sentiment: ['sentimiento', 'animo', 'clima'],
+    days: ['dia', 'dias'],
+    weeks: ['semana', 'semanas'],
+    months: ['mes', 'meses'],
+    have: ['tengo', 'poseo', 'yo tengo'],
+    mine: ['mi', 'mis'],
     /** money that is not dollars: refused, never read as USD */
     otherMoney: ['reales', 'real', 'brl', 'euro', 'euros', 'eur', 'libra', 'libras', 'gbp', 'peso', 'pesos', 'yen'],
     /** right before a buy/sell word: the sentence is a correction or a "don't" */
@@ -81,6 +94,7 @@ export default {
     'compra 100 de solana si baja a 120', 'agrega OKB a favoritos', 'muestra bitcoin diario', 'análisis del gráfico'],
   // "what can I say", by kind of operation (each phrase is checked in tests/grammar.test.mjs)
   guide: {
+    ask: ["cuáles de mis activos rindieron mejor en los últimos 6 días", "cuánto creció mi cartera esta semana", "noticias de bitcoin", "qué subió más en el mercado hoy"],
     trade: ["compra 50 dólares de bitcoin", "vende la mitad del ethereum"],
     swap: ["cambia la mitad del ethereum por solana"],
     alerts: ["avísame si el bitcoin pasa de 70 mil", "avísame si solana baja 5% en una hora", "cuáles son mis alertas"],

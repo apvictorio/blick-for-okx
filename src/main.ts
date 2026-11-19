@@ -657,12 +657,13 @@ const HELP: { key: string; name: string; glyph: Glyph; desc: string }[] = [
   { key: 'charts', name: 'Charts', glyph: 'candles', desc: 'Ask to open a coin, change the timeframe or read the chart' },
   { key: 'portfolio', name: 'Portfolio', glyph: 'wallet', desc: 'Ask what you hold or what a coin is worth' },
   { key: 'watch', name: 'Watchlist', glyph: 'star', desc: 'Ask to add or remove coins you follow' },
+  { key: 'ask', name: 'Questions', glyph: 'news', desc: 'Ask how your coins did, what moved the most, news and OKX sentiment' },
 ];
 async function helpScreen(): Promise<void> {
   const r = await api<{ guide?: Record<string, string[]> }>('/api/help').catch(() => null);
   if (!r?.guide) return;
   const guide = r.guide;
-  return showTiles('WHAT CAN I SAY', HELP.map((h) => ({
+  return showTiles('WHAT CAN I SAY', HELP.filter((h) => guide[h.key]?.length).map((h) => ({
     name: h.name, glyph: h.glyph, desc: h.desc,
     run: async () => {
       await info(h.name, ['Hold to talk, then say:', ...(guide[h.key] ?? []).map((p) => `"${p}"`)]);

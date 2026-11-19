@@ -16,6 +16,19 @@ export default {
     [/\bet(r|e)[a-z0-9]{1,5}\b/, 'ethereum'], // "etre1", "etreum", "eterio": how Whisper writes ethereum in pt
   ],
   words: {
+    // questions, not orders (answered with numbers from OKX; never advice)
+    best: ['melhor', 'melhores', 'subiu mais', 'subiram mais', 'ganhou mais', 'mais subiu', 'mais subiram', 'mais valorizou', 'mais valorizaram', 'mais ganhou', 'mais ganharam', 'mais rendeu', 'mais renderam', 'maiores altas', 'altas'],
+    worst: ['pior', 'piores', 'caiu mais', 'cairam mais', 'perdeu mais', 'mais caiu', 'mais cairam', 'mais desvalorizou', 'mais perdeu', 'mais perderam', 'maiores quedas', 'maiores baixas', 'quedas', 'baixas'],
+    perf: ['performou', 'performaram', 'performance', 'desempenho', 'desempenharam', 'rendeu', 'renderam', 'rendimento', 'foram', 'se sairam', 'se saiu'],
+    gain: ['cresceu', 'crescimento', 'ganhei', 'ganho', 'ganhos', 'lucrei', 'lucro', 'valorizou', 'subiu', 'rendeu', 'variou', 'variacao', 'evolucao', 'resultado'],
+    loss: ['perdi', 'perdeu', 'perda', 'perdas', 'prejuizo', 'desvalorizou', 'caiu'],
+    news: ['noticia', 'noticias', 'novidade', 'novidades', 'manchete', 'manchetes', 'aconteceu', 'acontecendo'],
+    sentiment: ['sentimento', 'humor', 'clima', 'otimismo', 'pessimismo', 'o mercado acha', 'o pessoal acha'],
+    days: ['dia', 'dias'],
+    weeks: ['semana', 'semanas'],
+    months: ['mes', 'meses'],
+    have: ['tenho', 'possuo', 'eu tenho', 'tenho de', 'tenho em'],
+    mine: ['meu', 'meus', 'minha', 'minhas'],
     /** money that is not dollars: refused, never read as USD */
     otherMoney: ['reais', 'real', 'brl', 'euro', 'euros', 'eur', 'libra', 'libras', 'gbp', 'peso', 'pesos', 'iene', 'ienes'],
     /** right before a buy/sell word: the sentence is a correction or a "don't" */
@@ -96,6 +109,7 @@ export default {
     'compra 100 de solana se cair pra 120', 'adiciona o OKB aos favoritos', 'mostra o bitcoin no diário', 'análise do gráfico'],
   // "what can I say", by kind of operation (each phrase is checked in tests/grammar.test.mjs)
   guide: {
+    ask: ["quais dos meus ativos foram melhor nos últimos 6 dias", "quanto minha carteira cresceu na semana", "notícias do bitcoin", "o que mais subiu no mercado hoje"],
     trade: ["compra 50 dólares de bitcoin", "vende metade do ethereum"],
     swap: ["troca metade do ethereum por solana"],
     alerts: ["me avisa se o bitcoin passar de 70 mil", "me avisa se a solana cair 5% em uma hora", "quais são meus alertas"],
