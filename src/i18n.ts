@@ -45,6 +45,7 @@ const pt: Dict = {
   'Wrong password': 'Senha errada', 'Too many tries': 'Muitas tentativas', 'Something went wrong': 'Algo deu errado',
   // ---- accounts (src/auth.ts, server/auth.mjs, server/server.mjs)
   'OKX news on your coins, with OKX sentiment': 'Notícias da OKX das suas moedas, com o sentimento da OKX',
+  'Link copied. Open it in your browser': 'Link copiado. Abra no seu navegador', 'Source · {x}': 'Fonte · {x}',
   News: 'Notícias', 'OKX announcements': 'Anúncios da OKX', 'My coins': 'Minhas moedas', Important: 'Importante', Source: 'Fonte',
   'Loading news...': 'Carregando notícias...', "Couldn't load the news: {x}": 'Não deu para carregar as notícias: {x}',
   'No recent news on your coins. See All.': 'Sem notícias recentes das suas moedas. Veja Todas.', 'No news right now.': 'Sem notícias agora.',
@@ -368,6 +369,7 @@ const es: Dict = {
   'Wrong password': 'Contraseña incorrecta', 'Too many tries': 'Demasiados intentos', 'Something went wrong': 'Algo salió mal',
   // ---- accounts (src/auth.ts, server/auth.mjs, server/server.mjs)
   'OKX news on your coins, with OKX sentiment': 'Noticias de OKX de tus monedas, con el sentimiento de OKX',
+  'Link copied. Open it in your browser': 'Enlace copiado. Ábrelo en tu navegador', 'Source · {x}': 'Fuente · {x}',
   News: 'Noticias', 'OKX announcements': 'Anuncios de OKX', 'My coins': 'Mis monedas', Important: 'Importante', Source: 'Fuente',
   'Loading news...': 'Cargando noticias...', "Couldn't load the news: {x}": 'No se pudieron cargar las noticias: {x}',
   'No recent news on your coins. See All.': 'Sin noticias recientes de tus monedas. Mira Todas.', 'No news right now.': 'Sin noticias ahora.',

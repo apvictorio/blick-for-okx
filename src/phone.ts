@@ -1095,12 +1095,43 @@ async function renderNews() {
     for (const c of n.coins.slice(0, 4)) meta.append(h('span', { class: `tag ${c.sentiment}`, title: c.sentiment }, `${c.ccy}${c.sentiment === 'bullish' ? ' ▲' : c.sentiment === 'bearish' ? ' ▼' : ''}`));
     const li = h('li', {}, meta, h('h3', {}, n.title));
     if (n.summary && n.summary !== n.title) li.append(h('p', {}, n.summary));
-    if (n.url) li.append(h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, 'Source'));
+    if (n.url) { let host = ''; try { host = new URL(n.url).hostname.replace(/^www\./, ''); } catch { /* shown without it */ }
+      li.append(h('a', { href: n.url, target: '_blank', rel: 'noopener noreferrer' }, host ? `Source · ${host}` : 'Source')); }
     return li;
   }));
 }
 
+/**
+ * Links that leave the app. Inside the Even app's WebView a link replaces this page with the site and there is no
+ * way back (no back button, no new window); the only exit was closing the app. So there, a link out copies the
+ * address instead (open it in a browser). In a normal browser links work as usual.
+ */
+function guardLinksOut() {
+  if (!(window as any).flutter_inappwebview) return;
+  document.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!a) return;
+    let u: URL;
+    try { u = new URL(a.href, location.href); } catch { return; }
+    if (u.origin === location.origin) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void copyText(u.href).then((ok) => toast(ok ? 'Link copied. Open it in your browser' : u.href));
+  }, true);
+}
+async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* older WebViews: the textarea way */ }
+  const t = document.createElement('textarea');
+  t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;opacity:0;top:0';
+  document.body.append(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
+  t.remove();
+  return ok;
+}
+
 export function initPhone() {
+  guardLinksOut();
   $('#sign-out').onclick = () => void signOut();
   document.querySelectorAll<HTMLElement>('#news-scope [data-scope]').forEach((b) => (b.onclick = () => { newsScope = b.dataset.scope as 'mine' | 'all'; void renderNews(); }));
   $('#sample-connect').onclick = () => { setTab('settings'); requestAnimationFrame(() => $('#acct').scrollIntoView({ block: 'start' })); };

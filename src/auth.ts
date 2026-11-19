@@ -234,8 +234,9 @@ async function telegramCard(): Promise<HTMLElement> {
       const r = await post('/api/telegram/link') as Reply & { url?: string };
       go.disabled = false;
       if (!r.ok || !r.url) { msg.textContent = r.error ?? 'Something went wrong'; return; }
-      // the Even app's WebView may not open other apps: the link stays on screen to tap or copy
-      window.open(r.url, '_blank');
+      // inside the Even app a link out replaces the app with no way back (phone.ts guardLinksOut): copy it there instead
+      if ((window as any).flutter_inappwebview) await navigator.clipboard?.writeText(r.url).catch(() => {});
+      else window.open(r.url, '_blank');
       msg.replaceChildren(h('span', {}, 'In Telegram, tap Start. Link: '), h('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.url));
       const until = Date.now() + 10 * 60_000;
       const poll = setInterval(async () => {
