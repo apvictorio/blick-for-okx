@@ -10,6 +10,7 @@
 // ~1.5% under the market. This app only talks to demo, so a Convert preview would end in an error on the tap. When on,
 // it is tried first and a pair without it falls back to legs. Rehearsal mode simulates legs locally.
 import crypto from 'node:crypto';
+import { checkLimit } from './orders.mjs';
 
 export const SLIPPAGE_MAX = 0.01;
 const floorTo = (q, step) => {
@@ -22,7 +23,7 @@ const LEG_CASH = 'USDT';
 
 export class Swap {
   /** okx: client; account: holdings()/rehearse()/mode; market: ticker()/rules(); place(body): sends one spot order. */
-  constructor({ okx, account, market, place, maxUsd = 1000, convert = false, log = () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  constructor({ okx, account, market, place, maxUsd = null, convert = false, log = () => {}, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     Object.assign(this, { okx, account, market, place, maxUsd, convert, log, now, sleep });
     this.lastQuote = new Map(); // pair -> time of the last Convert quote (rate limit)
     this.quoting = new Map();   // pair -> the quote in progress (quotes for a pair go one at a time)
@@ -50,7 +51,7 @@ export class Swap {
     if (qty > have * 1.000001) throw new Error(`You have only ${+have.toPrecision(8)} ${from}`);
     qty = Math.min(qty, have);
     const usd = qty * px;
-    if (usd > this.maxUsd) throw new Error(`Trades are capped at $${this.maxUsd.toLocaleString('en-US')}`);
+    checkLimit(usd, this.maxUsd);
     if (!STABLE.has(to)) await this.usdPx(to); // throws if OKX doesn't trade it
     return { from, to, qty, usd };
   }

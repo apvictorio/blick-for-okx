@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Okx } from './okx.mjs';
 import { Account } from './account.mjs';
-import { Orders, MAX_ORDER_USD, fmtUsd } from './orders.mjs';
+import { Orders, fmtUsd } from './orders.mjs';
 import { Alerts } from './alerts.mjs';
 import { Triggers } from './triggers.mjs';
 import { Swap } from './swap.mjs';
@@ -50,7 +50,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
 
   // ---------- settings: interface language, the language spoken to the glasses, display currency
   const SETTINGS_FILE = path.join(dir, 'settings.json');
-  const DEFAULT_SETTINGS = { lang: 'en', voice: LANGS_UI.includes(stt.LANG_CODE) ? stt.LANG_CODE : 'app', currency: 'USD' };
+  const DEFAULT_SETTINGS = { lang: 'en', voice: LANGS_UI.includes(stt.LANG_CODE) ? stt.LANG_CODE : 'app', currency: 'USD', maxOrderUsd: null };
   let settings = (() => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } })();
   const uiLang = () => (SAY_LANGS.includes(settings.lang) ? settings.lang : 'en');
   const voiceLang = () => (settings.voice === 'app' ? settings.lang : settings.voice);
@@ -66,6 +66,13 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     if (next.lang !== undefined) { if (!LANGS_UI.includes(next.lang)) throw new Error('Unknown language'); s.lang = next.lang; }
     if (next.voice !== undefined) { if (next.voice !== 'app' && !LANGS_UI.includes(next.voice)) throw new Error('Unknown voice language'); s.voice = next.voice; }
     if (next.currency !== undefined) { if (!CURRENCIES.includes(next.currency)) throw new Error('Unknown currency'); s.currency = next.currency; }
+    if (next.maxOrderUsd !== undefined) {
+      // limit per trade (buy, sell, swap, auto-buy) in US$; empty or 0: no limit
+      const v = next.maxOrderUsd === null || next.maxOrderUsd === '' ? 0 : Number(next.maxOrderUsd);
+      if (!Number.isFinite(v) || v < 0 || v > 1e9) throw new Error('Type a limit in dollars, or leave it empty');
+      if (v > 0 && v < 1) throw new Error('The limit is at least $1');
+      s.maxOrderUsd = v > 0 ? Math.round(v * 100) / 100 : null;
+    }
     settings = s;
     fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 1));
     send('settings', settings);
@@ -102,12 +109,13 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     send('order', out);
     return out;
   }
-  const orders = new Orders({ market, account, place: placeOrder });
+  const limit = () => settings.maxOrderUsd ?? null; // Settings > Limit per trade
+  const orders = new Orders({ market, account, place: placeOrder, limit });
   // Without an OKX key the portfolio is a sample to look at: prices, charts, alerts and the watchlist work, nothing
   // that buys, sells or trades does (the app says why and where to connect).
   const SAMPLE_ONLY = 'Connect your OKX account to trade. What you see is a sample (Settings > Account)';
   const needsOkx = () => { if (account.mode === 'rehearsal') throw Object.assign(new Error(SAMPLE_ONLY), { status: 403 }); };
-  const swap = new Swap({ okx, account, market, place: placeOrder, maxUsd: MAX_ORDER_USD, convert: process.env.OKX_CONVERT === '1', log });
+  const swap = new Swap({ okx, account, market, place: placeOrder, maxUsd: limit, convert: process.env.OKX_CONVERT === '1', log });
   async function swapPreview(spec) {
     const { summary, run } = await swap.preview(spec);
     return { kind: 'preview', ...orders.previewAction(summary, async () => {
@@ -127,7 +135,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     : `🔔 ${a.coin} ${a.change > 0 ? '+' : ''}${(a.change * 100).toFixed(1)}% in ${a.window}\nNow ${pxTxt(a.px)}`;
   const ALERTS_FILE = path.join(dir, 'alerts.json');
   const alerts = new Alerts({
-    maxUsd: MAX_ORDER_USD,
+    maxUsd: limit,
     emit: (a) => {
       log('alert', a.text);
       if (a.kind === 'buy' && account.mode !== 'rehearsal') { alerts.update(a.rule.id ?? a.id, { active: false }); return; } // a rehearsal rule: OKX triggers rule now
@@ -158,7 +166,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     send('alerts', null);
   }
   const triggers = new Triggers({
-    okx, account, market, alerts, maxUsd: MAX_ORDER_USD, log,
+    okx, account, market, alerts, maxUsd: limit, log,
     onChange: () => send('alerts', null),
     onFired: (i) => {
       const ok = i.status === 'done';

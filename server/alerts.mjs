@@ -7,12 +7,14 @@
 // A repeating price alert re-arms only after the price moved back 0.3% (it wobbles around the level).
 // Rules are plain data (persisted by the caller through `save`); the crossing state lives only in memory.
 
+import { checkLimit } from './orders.mjs';
+
 export const WINDOWS = { '15m': 15 * 60_000, '1h': 60 * 60_000, '24h': 24 * 60 * 60_000 };
 export const HYSTERESIS = 0.003;
 const SAMPLE_EVERY_MS = 10_000; // price samples kept for move rules (24 h of them = 8,640 per coin)
 
 export class Alerts {
-  constructor({ now = () => Date.now(), emit = () => {}, save = () => {}, maxUsd = 1_000 } = {}) {
+  constructor({ now = () => Date.now(), emit = () => {}, save = () => {}, maxUsd = null } = {}) {
     this.now = now; this.emit = emit; this.save = save; this.maxUsd = maxUsd;
     this.rules = new Map();
     this.side = new Map();    // rule id -> 'over' | 'under' (which side of the level the price is on)
@@ -146,7 +148,7 @@ function clean(s, maxUsd) {
     if (s.kind === 'price') return { kind: 'price', coin, direction: s.direction, price, repeat: Boolean(s.repeat), active };
     const usd = Number(s.usd);
     if (!(usd >= 1)) throw new Error('Type how many dollars to buy');
-    if (usd > maxUsd) throw new Error(`Auto-buys are capped at $${maxUsd.toLocaleString('en-US')}`);
+    checkLimit(usd, maxUsd);
     return { kind: 'buy', coin, direction: s.direction, price, usd, active, status: s.status ?? 'waiting', ...(s.result && { result: s.result }), ...(s.error && { error: s.error }) };
   }
   if (s.kind === 'move') {

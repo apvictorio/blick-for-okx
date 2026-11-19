@@ -26,9 +26,10 @@ test('every request carries the demo header; private calls need a key', async ()
   assert.ok(h['OK-ACCESS-SIGN'] && h['OK-ACCESS-TIMESTAMP'] && h['OK-ACCESS-KEY'] === 'k');
 });
 
-function fakeOrders({ holdings = { USDT: 300, BTC: 0.012, SOL: 4 }, now } = {}) {
+function fakeOrders({ holdings = { USDT: 300, BTC: 0.012, SOL: 4 }, now, limit } = {}) {
   const placed = [];
   const o = new Orders({
+    limit,
     market: {
       rules: async (i) => ({ 'BTC-USDT': { minSz: 0.00001, lotSz: 1e-8 }, 'SOL-USDT': { minSz: 0.01, lotSz: 1e-6 } })[i] ?? null,
       ticker: async (i) => ({ 'BTC-USDT': { last: 63000, ask: 63001, bid: 62999 }, 'SOL-USDT': { last: 73, ask: 73.01, bid: 72.99 } })[i],
@@ -58,8 +59,11 @@ test('refusals: no balance, over cap, below minimum, expired preview', async () 
   await assert.rejects(o.preview({ action: 'buy', coin: 'BTC', usd: 500 }), /Not enough USDT/);
   await assert.rejects(o.preview({ action: 'buy', coin: 'XYZ', usd: 5 }), /not tradable/);
   await assert.rejects(o.preview({ action: 'sell', coin: 'SOL', qty: 0.001 }), /minimum/);
+  // the limit per trade is the person's (Settings): none by default, refused above it when set
   const rich = fakeOrders({ holdings: { USDT: 10_000 } }).o;
-  await assert.rejects(rich.preview({ action: 'buy', coin: 'BTC', usd: 5000 }), /capped/);
+  assert.ok(await rich.preview({ action: 'buy', coin: 'BTC', usd: 5000 }));
+  const capped = fakeOrders({ holdings: { USDT: 10_000 }, limit: () => 1000 }).o;
+  await assert.rejects(capped.preview({ action: 'buy', coin: 'BTC', usd: 5000 }), /limit of \$1,000\.00 per trade/);
   let t = 0;
   const late = fakeOrders({ now: () => t }).o;
   const p = await late.preview({ action: 'buy', coin: 'BTC', usd: 10 });
@@ -120,7 +124,7 @@ test('move alert: direction, window, at most once per window', () => {
 test('auto-buy: fires once on the crossing, capped, and reports its result', () => {
   const fired = [];
   const a = new Alerts({ now: () => 0, emit: (f) => fired.push(f), maxUsd: 1000 });
-  assert.throws(() => a.add({ kind: 'buy', coin: 'BTC', direction: 'below', price: 60, usd: 5000 }), /capped/);
+  assert.throws(() => a.add({ kind: 'buy', coin: 'BTC', direction: 'below', price: 60, usd: 5000 }), /limit of/);
   const r = a.add({ kind: 'buy', coin: 'BTC', direction: 'below', price: 60, usd: 100 });
   a.tick('BTC-USDT', 61);
   a.tick('BTC-USDT', 59);
@@ -231,7 +235,7 @@ test('auto-buy on OKX: a trigger order, market, in dollars, checked before it is
     market: { rules: async () => ({ minSz: 0.00001 }), ticker: async () => ({ last: 62000 }) },
   });
   await assert.rejects(t.create({ coin: 'BTC', usd: 600, price: 60000 }), /Not enough USDT/);
-  await assert.rejects(t.create({ coin: 'BTC', usd: 2000, price: 60000 }), /capped/);
+  await assert.rejects(t.create({ coin: 'BTC', usd: 2000, price: 60000 }), /limit of/);
   await t.create({ coin: 'btc', usd: 100, price: 60000 });
   const [path, body] = sent[0];
   assert.equal(path, '/api/v5/trade/order-algo');

@@ -5,6 +5,7 @@
 //
 // Rehearsal mode (no key): the same thing simulated by the local alert engine (kind 'buy'), nothing sent.
 import crypto from 'node:crypto';
+import { checkLimit } from './orders.mjs';
 
 const POLL_MS = 20_000;
 const STATE = { live: 'waiting', pause: 'waiting', partially_effective: 'waiting', effective: 'done', order_failed: 'failed', canceled: 'canceled' };
@@ -14,7 +15,7 @@ export class Triggers {
    * okx: Okx client; account: { mode, holdings() }; market: { ticker(instId), rules(instId) }
    * alerts: the local engine (rehearsal only); onFired(item): an auto-buy filled or failed (both modes)
    */
-  constructor({ okx, account, market, alerts, maxUsd = 1_000, log = () => {}, onFired = () => {}, onChange = () => {} }) {
+  constructor({ okx, account, market, alerts, maxUsd = null, log = () => {}, onFired = () => {}, onChange = () => {} }) {
     Object.assign(this, { okx, account, market, alerts, maxUsd, log, onFired, onChange });
     this.known = new Map();  // algoId -> item, pending ones, to notice when they fire
     this.fills = new Map();  // ordId -> { qty, avgPx, usd }
@@ -32,7 +33,7 @@ export class Triggers {
     const usd = Number(spec.usd), price = Number(spec.price);
     if (!/^[A-Z0-9]{2,12}$/.test(coin)) throw new Error('Pick a coin');
     if (!Number.isFinite(usd) || !(usd >= 1)) throw new Error('Type how many dollars to buy');
-    if (usd > this.maxUsd) throw new Error(`Auto-buys are capped at $${this.maxUsd.toLocaleString('en-US')}`);
+    checkLimit(usd, this.maxUsd);
     if (!Number.isFinite(price) || !(price > 0)) throw new Error('Type a price');
     const rules = await this.market.rules(`${coin}-USDT`);
     if (!rules) throw new Error(`${coin} is not tradable here`);

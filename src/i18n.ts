@@ -161,11 +161,11 @@ const pt: Dict = {
   '{c} now {p} · it buys if the price falls {n}': '{c} agora {p} · compra se o preço cair {n}', '{c} now {p} · it buys if the price rises {n}': '{c} agora {p} · compra se o preço subir {n}',
   'when the price rises to {p} · OKX trigger order': 'quando o preço subir para {p} · ordem de gatilho da OKX',
   'when the price falls to {p} · OKX trigger order': 'quando o preço cair para {p} · ordem de gatilho da OKX',
-  'Type a price': 'Digite um preço', 'Type how many dollars to buy': 'Digite quantos dólares comprar', 'Auto-buys are capped at US$ 1.000': 'Compras automáticas têm limite de US$ 1.000',
-  'A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here. Up to $1,000.':
-    'Uma ordem de gatilho na sua conta demo da OKX: quando o preço chega no seu nível, a OKX compra a mercado, uma vez. Ela fica na OKX, então funciona com este app e o óculos desligados, e aparece também no app da OKX. Ordens de gatilho feitas no app da OKX aparecem aqui. Até US$ 1.000.',
-  'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off. Up to $1,000.':
-    'Modo ensaio (sem chave da OKX): as compras automáticas são simuladas por este app e precisam dele rodando. Com uma chave demo no .env elas viram ordens de gatilho na OKX, que funcionam com o app e o óculos desligados. Até US$ 1.000.',
+  'Type a price': 'Digite um preço', 'Type how many dollars to buy': 'Digite quantos dólares comprar',
+  'A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here.':
+    'Uma ordem de gatilho na sua conta demo da OKX: quando o preço chega no seu nível, a OKX compra a mercado, uma vez. Ela fica na OKX, então funciona com este app e o óculos desligados, e aparece também no app da OKX. Ordens de gatilho feitas no app da OKX aparecem aqui.',
+  'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off.':
+    'Modo ensaio (sem chave da OKX): as compras automáticas são simuladas por este app e precisam dele rodando. Com uma chave demo no .env elas viram ordens de gatilho na OKX, que funcionam com o app e o óculos desligados.',
   // ---- confirm sheet, keypad, glasses section
   'Confirm on glasses or here': 'Confirme no óculos ou aqui', Confirm: 'Confirmar', Cancel: 'Cancelar', Continue: 'Continuar', Review: 'Revisar',
   Close: 'Fechar', Back: 'Voltar', Send: 'Enviar', 'Hold to talk': 'Segure para falar', 'Listening... release to send': 'Ouvindo... solte para enviar',
@@ -227,8 +227,7 @@ const pt: Dict = {
   'Deleted {n} alerts on {c}': '{n} alertas de {c} apagados', 'Deleted {n} alerts': '{n} alertas apagados', 'Deleted 1 alert on {c}': '1 alerta de {c} apagado',
   'Deleted 1 alert': '1 alerta apagado', 'No alerts to delete': 'Nenhum alerta para apagar', '{c} alerts': 'Alertas de {c}',
   'You have no {c}': 'Você não tem {c}', 'You have only {q} {c}': 'Você só tem {q} {c}', 'Not enough USDT ({m})': 'USDT insuficiente ({m})',
-  'Below the minimum ({q} {c})': 'Abaixo do mínimo ({q} {c})', 'Voice orders are capped at {m}': 'Ordens por voz têm limite de {m}',
-  'Trades are capped at {m}': 'Trocas têm limite de {m}', 'Auto-buys are capped at {m}': 'Compras automáticas têm limite de {m}',
+  'Below the minimum ({q} {c})': 'Abaixo do mínimo ({q} {c})',
   '{c} is not traded against USDT on OKX': '{c} não é negociado contra USDT na OKX', '{c} is not tradable here': '{c} não é negociável aqui',
   'Pick two coins': 'Escolha duas moedas', 'Pick two different coins': 'Escolha duas moedas diferentes', 'How much?': 'Quanto?',
   'Nothing to confirm': 'Nada para confirmar', 'Preview expired, say it again': 'A prévia expirou, fale de novo',
@@ -245,6 +244,11 @@ const pt: Dict = {
   '{a} at {p} · fee ~{f}': '{a} a {p} · taxa ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: comprou {m} de {c} a {p}',
   ' · made in the OKX app': ' · criada no app da OKX', ' · last {w}': ' · última {w}',
   'Buy or sell? Say it again in one go': 'Comprar ou vender? Fale de novo, de uma vez',
+  'Limit per trade (US$)': 'Limite por operação (US$)', 'No limit': 'Sem limite',
+  'Buys, sells, swaps and auto-buys above this are refused. Empty: no limit.': 'Compras, vendas, trocas e compras automáticas acima disso são recusadas. Vazio: sem limite.',
+  'Above your limit of {m} per trade. Change it in Settings': 'Acima do seu limite de {m} por operação. Mude em Ajustes',
+  'Limit per trade: {m}': 'Limite por operação: {m}', 'No limit per trade': 'Sem limite por operação',
+  'Type a limit in dollars, or leave it empty': 'Digite um limite em dólares, ou deixe vazio', 'The limit is at least $1': 'O limite mínimo é US$ 1',
   'Show values in': 'Mostrar valores em', 'Prices and balances. What you type and confirm stays in US dollars (OKX trades in USDT).': 'Preços e saldos. O que você digita e confirma continua em dólar (a OKX negocia em USDT).',
   'Commands in English, Portuguese and Spanish are understood too; this one is heard best.': 'Comandos em inglês, português e espanhol também são entendidos; este é o que ele ouve melhor.',
   'Speech is translated to English first, then read: say it simply ("buy 50 dollars of bitcoin").': 'A fala é traduzida para o inglês e depois lida: fale de forma simples ("compra 50 dólares de bitcoin").',
@@ -337,6 +341,11 @@ const pt: Dict = {
 const es: Dict = {
   '{a} at {p} · fee ~{f}': '{a} a {p} · comisión ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: compró {m} de {c} a {p}',
   ' · made in the OKX app': ' · creada en la app de OKX', ' · last {w}': ' · última {w}',
+  'Limit per trade (US$)': 'Límite por operación (US$)', 'No limit': 'Sin límite',
+  'Buys, sells, swaps and auto-buys above this are refused. Empty: no limit.': 'Las compras, ventas, cambios y compras automáticas por encima de esto se rechazan. Vacío: sin límite.',
+  'Above your limit of {m} per trade. Change it in Settings': 'Por encima de tu límite de {m} por operación. Cámbialo en Ajustes',
+  'Limit per trade: {m}': 'Límite por operación: {m}', 'No limit per trade': 'Sin límite por operación',
+  'Type a limit in dollars, or leave it empty': 'Escribe un límite en dólares, o déjalo vacío', 'The limit is at least $1': 'El límite mínimo es US$ 1',
   'Show values in': 'Mostrar valores en', 'Prices and balances. What you type and confirm stays in US dollars (OKX trades in USDT).': 'Precios y saldos. Lo que escribes y confirmas sigue en dólares (OKX opera en USDT).',
   'Commands in English, Portuguese and Spanish are understood too; this one is heard best.': 'También entiende comandos en inglés, portugués y español; este es el que mejor oye.',
   'Speech is translated to English first, then read: say it simply ("buy 50 dollars of bitcoin").': 'La voz se traduce primero al inglés y luego se lee: dilo simple ("compra 50 dólares de bitcoin").',
@@ -480,11 +489,11 @@ const es: Dict = {
   '{c} now {p} · it buys if the price falls {n}': '{c} ahora {p} · compra si el precio baja {n}', '{c} now {p} · it buys if the price rises {n}': '{c} ahora {p} · compra si el precio sube {n}',
   'when the price rises to {p} · OKX trigger order': 'cuando el precio suba a {p} · orden de activación de OKX',
   'when the price falls to {p} · OKX trigger order': 'cuando el precio baje a {p} · orden de activación de OKX',
-  'Type a price': 'Escribe un precio', 'Type how many dollars to buy': 'Escribe cuántos dólares comprar', 'Auto-buys are capped at US$ 1.000': 'Las compras automáticas tienen un límite de US$ 1.000',
-  'A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here. Up to $1,000.':
-    'Una orden de activación en tu cuenta demo de OKX: cuando el precio llega a tu nivel, OKX compra a mercado, una vez. Espera en OKX, así que funciona con esta app y las gafas apagadas, y también la ves en la app de OKX. Las órdenes de activación que hagas en la app de OKX aparecen aquí. Hasta US$ 1.000.',
-  'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off. Up to $1,000.':
-    'Modo ensayo (sin clave de OKX): las compras automáticas las simula esta app y necesitan que esté abierta. Con una clave demo en .env pasan a ser órdenes de activación en OKX, que funcionan con la app y las gafas apagadas. Hasta US$ 1.000.',
+  'Type a price': 'Escribe un precio', 'Type how many dollars to buy': 'Escribe cuántos dólares comprar',
+  'A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here.':
+    'Una orden de activación en tu cuenta demo de OKX: cuando el precio llega a tu nivel, OKX compra a mercado, una vez. Espera en OKX, así que funciona con esta app y las gafas apagadas, y también la ves en la app de OKX. Las órdenes de activación que hagas en la app de OKX aparecen aquí.',
+  'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off.':
+    'Modo ensayo (sin clave de OKX): las compras automáticas las simula esta app y necesitan que esté abierta. Con una clave demo en .env pasan a ser órdenes de activación en OKX, que funcionan con la app y las gafas apagadas.',
   'Confirm on glasses or here': 'Confirma en las gafas o aquí', Confirm: 'Confirmar', Cancel: 'Cancelar', Continue: 'Continuar', Review: 'Revisar',
   Close: 'Cerrar', Back: 'Volver', Send: 'Enviar', 'Hold to talk': 'Mantén para hablar', 'Listening... release to send': 'Escuchando... suelta para enviar',
   'Say it · hold to talk, or type': 'Dilo · mantén para hablar, o escribe', 'buy 50 dollars of bitcoin': 'compra 50 dólares de bitcoin',
@@ -543,8 +552,7 @@ const es: Dict = {
   'Deleted {n} alerts on {c}': '{n} alertas de {c} eliminadas', 'Deleted {n} alerts': '{n} alertas eliminadas', 'Deleted 1 alert on {c}': '1 alerta de {c} eliminada',
   'Deleted 1 alert': '1 alerta eliminada', 'No alerts to delete': 'No hay alertas para eliminar', '{c} alerts': 'Alertas de {c}',
   'You have no {c}': 'No tienes {c}', 'You have only {q} {c}': 'Solo tienes {q} {c}', 'Not enough USDT ({m})': 'USDT insuficiente ({m})',
-  'Below the minimum ({q} {c})': 'Por debajo del mínimo ({q} {c})', 'Voice orders are capped at {m}': 'Las órdenes por voz tienen un límite de {m}',
-  'Trades are capped at {m}': 'Los cambios tienen un límite de {m}', 'Auto-buys are capped at {m}': 'Las compras automáticas tienen un límite de {m}',
+  'Below the minimum ({q} {c})': 'Por debajo del mínimo ({q} {c})',
   '{c} is not traded against USDT on OKX': '{c} no se negocia contra USDT en OKX', '{c} is not tradable here': '{c} no se puede negociar aquí',
   'Pick two coins': 'Elige dos monedas', 'Pick two different coins': 'Elige dos monedas distintas', 'How much?': '¿Cuánto?',
   'Nothing to confirm': 'Nada que confirmar', 'Preview expired, say it again': 'La vista previa expiró, dilo de nuevo',

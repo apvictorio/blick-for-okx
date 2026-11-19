@@ -711,7 +711,7 @@ async function renderAuto() {
   let r: { native: boolean; items: Trigger[] };
   try { r = await triggers(); } catch (e: any) { toast(e.message); return; }
   $('#auto-mode').textContent = r.native ? 'Trigger orders on OKX' : 'Rehearsal · simulated here';
-  if (!r.native) $('#auto-note').textContent = 'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off. Up to $1,000.';
+  if (!r.native) $('#auto-note').textContent = 'Rehearsal mode (no OKX key): auto-buys are simulated by this app and need it running. With a demo key in .env they become trigger orders on OKX, which run with the app and the glasses off.';
   const open = r.items.filter((i) => i.status === 'waiting');
   const past = r.items.filter((i) => i.status === 'done' || i.status === 'failed').sort((a, b) => (b.firedAt ?? 0) - (a.firedAt ?? 0));
   $('#auto-list').replaceChildren(...(open.length ? open.map(autoLi) : [h('li', { class: 'mut' }, 'Nothing waiting.')]));
@@ -808,7 +808,7 @@ function reviewAuto() {
   const b = autoBody();
   if (!(b.usd >= 1)) return toast('Type how many dollars to buy');
   if (!(b.price > 0)) return toast('Type a price');
-  if (b.usd > 1000) return toast('Auto-buys are capped at $1,000');
+  if (settings.maxOrderUsd && b.usd > settings.maxOrderUsd) return toast(`Above your limit of ${moneyUsd(settings.maxOrderUsd)} per trade. Change it in Settings`);
   const now = nowPx(b.coin);
   const way = now == null ? 'reaches' : b.price < now ? 'falls to' : 'rises to';
   // sentence by sentence, so each one translates on its own
@@ -955,6 +955,8 @@ function renderSettings() {
   curSel.value = settings.currency ?? 'USD';
   voiceSel.replaceChildren(h('option', { value: 'app' }, 'Same as the app'), ...LANGS.map((l) => h('option', { value: l }, LANG_NAMES[l])));
   voiceSel.value = settings.voice;
+  const lim = $('#set-limit') as HTMLInputElement;
+  if (document.activeElement !== lim) lim.value = settings.maxOrderUsd ? String(settings.maxOrderUsd) : '';
   const v = settings.voice === 'app' ? settings.lang : settings.voice;
   $('#set-voice-note').textContent = VOICE_NATIVE.has(v)
     ? 'Commands in English, Portuguese and Spanish are understood too; this one is heard best.'
@@ -970,6 +972,11 @@ function initSettings() {
   $('#set-lang').addEventListener('change', (e) => void save({ lang: (e.target as HTMLSelectElement).value }));
   $('#set-cur').addEventListener('change', (e) => void save({ currency: (e.target as HTMLSelectElement).value }));
   $('#set-voice').addEventListener('change', (e) => void save({ voice: (e.target as HTMLSelectElement).value }));
+  $('#set-limit').addEventListener('change', async (e) => {
+    const v = (e.target as HTMLInputElement).value.trim();
+    await save({ maxOrderUsd: v ? Number(v) : null });
+    toast(settings.maxOrderUsd ? `Limit per trade: ${moneyUsd(settings.maxOrderUsd)}` : 'No limit per trade');
+  });
   void api<string[]>('/api/currencies').then((c) => { currencies = c; renderSettings(); }).catch(() => {});
   // the display currency changed: every number on screen again
   bus.on('fx', () => { renderPortfolio(); if (tab === 'chart') { void loadChart(); } if (tab === 'markets') void renderMarkets(); if (tab === 'trade') void renderTrade(); alertHint(); autoHint(); });

@@ -170,6 +170,9 @@ const server = http.createServer(async (req, res) => {
   const query = new URL(req.url, 'http://x').searchParams;
   const json = (status, out) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS }).end(JSON.stringify(out));
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS).end(); return; }
+  // a call that takes over a second goes to the log (path only: no query, no body, no account data)
+  const t0 = Date.now();
+  if (path !== '/api/events') res.on('finish', () => { const ms = Date.now() - t0; if (ms > 1000) log(`slow ${req.method} ${path} ${ms} ms (${res.statusCode})`); });
 
   // ---- icons: public (a coin's logo is nobody's secret, and an <img> can't send the token)
   if (req.method === 'GET' && path.startsWith('/api/icon/')) {

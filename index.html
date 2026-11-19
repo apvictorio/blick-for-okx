@@ -430,7 +430,7 @@
               </div>
               <div class="row" id="auto-actions"><button class="btn buy grow">Review</button><button type="button" class="btn" id="auto-cancel" hidden>Cancel edit</button></div>
             </form>
-            <p class="mut small" style="margin:14px 0 0" id="auto-note">A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here. Up to $1,000.</p>
+            <p class="mut small" style="margin:14px 0 0" id="auto-note">A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here.</p>
           </div>
           <div class="card">
             <p class="label">Waiting</p>
@@ -503,6 +503,8 @@
               <label class="fld"><span class="lab">App language</span><select id="set-lang" class="field" data-no-i18n></select></label>
               <label class="fld"><span class="lab">Show values in</span><select id="set-cur" class="field"></select>
                 <small class="mut small" id="set-cur-note">Prices and balances. What you type and confirm stays in US dollars (OKX trades in USDT).</small></label>
+              <label class="fld"><span class="lab">Limit per trade (US$)</span><input id="set-limit" class="field" type="number" inputmode="decimal" min="0" step="any" placeholder="No limit">
+                <small class="mut small">Buys, sells, swaps and auto-buys above this are refused. Empty: no limit.</small></label>
               <label class="fld"><span class="lab">Language you speak to the glasses</span><select id="set-voice" class="field"></select>
                 <small class="mut small" id="set-voice-note"></small></label>
             </div>

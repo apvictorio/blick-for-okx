@@ -3,7 +3,11 @@
 import crypto from 'node:crypto';
 
 export const PREVIEW_TTL_MS = 15_000;
-export const MAX_ORDER_USD = 1_000;          // voice orders above this are refused (demo, but still a habit)
+/** The limit per trade the person set in Settings (a number or a function giving one; empty, 0 or null: none). */
+export function checkLimit(usd, limit) {
+  const cap = typeof limit === 'function' ? limit() : limit;
+  if (cap > 0 && usd > cap) throw new Error(`Above your limit of ${fmtUsd(cap)} per trade. Change it in Settings`);
+}
 export const TAKER_FEE_FALLBACK = 0.001;     // used only until /account/trade-fee answers
 
 const floorTo = (q, step) => {
@@ -17,7 +21,8 @@ export class Orders {
    * account: { holdings() -> { [ccy]: qty }, takerFee(instId) -> number }
    * place(body) -> OKX order result ({ ordId, clOrdId }) or a rehearsal echo
    */
-  constructor({ market, account, place, now = () => Date.now() }) {
+  constructor({ market, account, place, limit = null, now = () => Date.now() }) {
+    this.limit = limit;
     this.market = market; this.account = account; this.place = place; this.now = now;
     this.pending = new Map();
     // previews nobody confirmed are dropped a minute after they expire (each trade preview holds a quote)
@@ -59,7 +64,7 @@ export class Orders {
       }
     }
     if (qty < rules.minSz) throw new Error(`Below the minimum (${rules.minSz} ${intent.coin})`);
-    if (usd > MAX_ORDER_USD) throw new Error(`Voice orders are capped at ${fmtUsd(MAX_ORDER_USD)}`);
+    checkLimit(usd, this.limit);
 
     const id = crypto.randomBytes(6).toString('hex');
     body.clOrdId = 'g2' + id + this.now().toString(36).slice(-6);

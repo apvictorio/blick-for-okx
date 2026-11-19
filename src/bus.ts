@@ -10,7 +10,7 @@ export type Summary = {
   /** a trade between two coins: qty of `from` given, about `get` of `to` received */
   kind?: 'swap'; from?: string; to?: string; get?: number; rate?: number; route?: 'convert' | 'legs' | 'order';
 };
-export type Settings = { lang: string; voice: string; currency: string };
+export type Settings = { lang: string; voice: string; currency: string; maxOrderUsd?: number | null };
 export type Tick = { instId: string; last: number; open24h: number };
 export type Amount = { side: 'buy' | 'sell'; coin: string; mode: 'usd' | 'pct'; value: number; max: number; price: number; holdQty: number; cash: number };
 
