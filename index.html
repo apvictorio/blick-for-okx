@@ -76,10 +76,9 @@
     /* Chart: the coins you hold + your watchlist; a swipe row as wide as the screen, never wider (with many favorites
        it pushed the page past the screen and the Even app shrank everything to fit) */
     #coin-picker { display: flex; flex: 1 1 100%; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
-      scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(90deg, #000 88%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); }
+      scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
     #coin-picker::-webkit-scrollbar { display: none; }
     #coin-picker .seg { flex: none; scroll-snap-align: start; }
-    #coin-picker.at-end { mask-image: none; -webkit-mask-image: none; }
     .seg { border: 0; background: none; padding: 6px 13px; border-radius: 99px; cursor: pointer; font-weight: 500; font-size: 13px; color: var(--mut); }
     .seg[aria-pressed="true"] { background: var(--ink); color: #000; }
     #chart { height: 400px; width: 100%; }
@@ -117,8 +116,13 @@
     input { flex: 1; }
 
     /* a swipe carousel: snaps to a chip, fades at the edge while there is more, never moves the page sideways */
-    .chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 12px; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(90deg, #000 85%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); }
-    .chips.at-end { mask-image: none; -webkit-mask-image: none; }
+    .chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 12px; scrollbar-width: none; scroll-snap-type: x proximity; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+    /* swipe rows fade at an edge that has more behind it: right while there is more to the right, left once you
+       scrolled past the first item (set by edgeFade in phone.ts) */
+    .chips, #coin-picker { --fl: 0px; --fr: 0px;
+      mask-image: linear-gradient(90deg, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+      -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); }
+    .fade-l { --fl: 44px !important; } .fade-r { --fr: 44px !important; }
     .chips > * { scroll-snap-align: start; }
     .chips::-webkit-scrollbar { display: none; }
     .chips .chip-btn { height: 32px; padding: 0 14px; font-size: 13px; white-space: nowrap; }

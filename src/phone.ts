@@ -66,6 +66,12 @@ const chgOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? l.la
 
 // ---------- shell
 
+/** A swipe row fades on each side that has more items hidden behind it. */
+function edgeFade(row: HTMLElement) {
+  row.classList.toggle('fade-l', row.scrollLeft > 4);
+  row.classList.toggle('fade-r', row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
+}
+
 function setTab(t: Tab) {
   // the amount keypad belongs to the screen it was opened on: leaving it closes it (here and on the lens)
   if (padState) bus.actions?.closeAmount();
@@ -281,7 +287,7 @@ function renderCoinPicker() {
     return b;
   }));
   const row = $('#coin-picker');
-  const fade = () => row.classList.toggle('at-end', row.scrollLeft + row.clientWidth >= row.scrollWidth - 4);
+  const fade = () => edgeFade(row);
   row.onscroll = fade;
   const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
   if (on) row.scrollTo({ left: Math.max(0, on.offsetLeft - row.offsetLeft - 24), behavior: 'smooth' });
@@ -363,7 +369,7 @@ function renderSections() {
     b.addEventListener('click', () => { coinSection = c.id; coinsShown = 40; void renderMarkets(); });
     return b;
   }));
-  const fade = () => bar.classList.toggle('at-end', bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 4);
+  const fade = () => edgeFade(bar);
   bar.onscroll = fade;
   // the chosen chip slides into view (smooth, only the row moves)
   const on = bar.querySelector<HTMLElement>('[aria-pressed="true"]');
