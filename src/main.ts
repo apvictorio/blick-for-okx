@@ -399,7 +399,7 @@ function drawConfirm() {
     const p = screens.show(L_CONFIRM, {
       frame: '',
       verb: `TRADE  ${s.from}  →  ${s.to}`,
-      detail: `for ~${qty(s.get ?? 0)} ${s.to}   (~${money(s.usd)})\n${s.route === 'convert' ? 'OKX Convert, price locked' : 'two orders through USDT'}`,
+      detail: `for ~${qty(s.get ?? 0)} ${s.to}   (~${money(s.usd)})\n${s.route === 'convert' ? 'OKX Convert, price locked' : s.route === 'order' ? 'one market order' : 'two orders through USDT'}`,
       bar: `${bar(left, pending.preview.expiresInMs)}   ${Math.ceil(left / 1000)}s`,
       foot: 'tap to confirm      double tap to cancel',
     });

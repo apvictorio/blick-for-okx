@@ -789,7 +789,7 @@ function showSheet(p: NonNullable<import('./bus').Events['preview']>) {
   const s = p.summary;
   if (s.kind === 'swap') {
     $('#sheet-title').textContent = `Trade ${qty(s.qty)} ${s.from} for ~${qty(s.get ?? 0)} ${s.to}`;
-    $('#sheet-detail').textContent = `~${money(s.usd)} · 1 ${s.from} = ${qty(s.rate ?? 0)} ${s.to} · ${s.route === 'convert' ? 'OKX Convert, price locked' : 'two orders through USDT'}`;
+    $('#sheet-detail').textContent = `~${money(s.usd)} · 1 ${s.from} = ${qty(s.rate ?? 0)} ${s.to} · ${s.route === 'convert' ? 'OKX Convert, price locked' : s.route === 'order' ? 'one market order' : 'two orders through USDT'}`;
   } else if (s.trigger) {
     $('#sheet-title').textContent = `Auto-buy ${money(s.usd)} of ${s.coin}`;
     $('#sheet-detail').textContent = `when the price ${s.direction === 'above' ? 'rises' : 'falls'} to ${px(s.trigger)} · OKX trigger order`;

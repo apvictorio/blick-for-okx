@@ -68,7 +68,9 @@ export class Swap {
       if (c) return { summary: { kind: 'swap', ...p, get: c.get, rate: c.get / p.qty, route: 'convert' }, run: () => this.convertTrade(p, c) };
     }
     const e = await this.estimate(p);
-    return { summary: { kind: 'swap', ...p, get: e.get, rate: e.rate, route: 'legs' }, run: () => this.legs(p) };
+    // to or from a stablecoin it is a single market order, not two
+    const route = STABLE.has(p.from) || STABLE.has(p.to) ? 'order' : 'legs';
+    return { summary: { kind: 'swap', ...p, get: e.get, rate: e.rate, route }, run: () => this.legs(p) };
   }
 
   // ---------- OKX Convert

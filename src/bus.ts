@@ -7,7 +7,7 @@ export type Portfolio = { mode: string; total: number; chg24h: number; rows: Row
 export type Summary = {
   side: 'buy' | 'sell'; coin: string; usd: number; qty: number; price: number; fee: number; byUsd: boolean; trigger?: number; direction?: 'above' | 'below';
   /** a trade between two coins: qty of `from` given, about `get` of `to` received */
-  kind?: 'swap'; from?: string; to?: string; get?: number; rate?: number; route?: 'convert' | 'legs';
+  kind?: 'swap'; from?: string; to?: string; get?: number; rate?: number; route?: 'convert' | 'legs' | 'order';
 };
 export type Settings = { lang: 'en' | 'pt' | 'es'; voice: 'app' | 'en' | 'pt' | 'es' };
 export type Tick = { instId: string; last: number; open24h: number };
