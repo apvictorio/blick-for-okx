@@ -330,7 +330,14 @@ const routes = {
     const fav = new Set(watchlist);
     const coins = await allCoins();
     const sorted = await catalog.section(coins, cat).catch((e) => { if (cat !== 'all') throw e; return coins; }); // no market caps: volume order
-    const rows = sorted.filter((c) => !term || c.coin.includes(term));
+    let rows = sorted.filter((c) => !term || c.coin.includes(term));
+    if (term) {
+      // by name too ("bitcoin", "arbi"), with the voice's coin index; exact ticker first, then ticker start, then name
+      const names = (await coinsForSpeech()).names, low = term.toLowerCase();
+      const byName = new Set([...names].filter(([n]) => low.length >= 3 && n.includes(low)).map(([, sym]) => sym));
+      const rank = (c) => (c.coin === term ? 0 : c.coin.startsWith(term) ? 1 : byName.has(c.coin) ? 2 : 3);
+      rows = sorted.filter((c) => c.coin.includes(term) || byName.has(c.coin)).sort((a, b) => rank(a) - rank(b));
+    }
     const offset = Math.max(0, Number(q.get('offset')) || 0), limit = Math.min(500, Number(q.get('limit')) || 500);
     return { total: rows.length, rows: rows.slice(offset, offset + limit).map((c) => ({ ...c, fav: fav.has(c.coin) })) };
   },

@@ -199,6 +199,39 @@
     .trade .flip svg { width: 18px; height: 18px; transform: rotate(90deg); }
     .btn.wide { width: 100%; height: 48px; font-size: 15px; margin-top: 6px; }
 
+    /* forms: one field per line, label above, full width */
+    .form { display: grid; gap: 14px; }
+    .fld { display: grid; gap: 7px; min-width: 0; }
+    .fld .lab { font-size: 12.5px; font-weight: 500; color: var(--mut); display: flex; align-items: center; gap: 8px; }
+    .lab.between { justify-content: space-between; }
+    .coin-btn { display: flex; align-items: center; gap: 10px; width: 100%; height: 50px; padding: 0 14px 0 9px; border-radius: 14px; background: var(--container); border: 1px solid var(--line2); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px; cursor: pointer; text-align: left; }
+    .coin-btn:hover { border-color: var(--mut2); }
+    .coin-btn .chev { width: 18px; height: 18px; margin-left: auto; color: var(--mut); flex: none; }
+    .coin-btn small { font-weight: 500; color: var(--mut); font-size: 12.5px; }
+    .coin-btn.compact { width: auto; flex: 0 1 auto; height: 44px; border-radius: 99px; background: var(--raise); border-color: transparent; padding: 0 12px 0 6px; gap: 8px; }
+    .inp { position: relative; min-width: 0; }
+    .inp input { width: 100%; height: 50px; border-radius: 14px; border: 1px solid var(--line2); background: var(--container); color: var(--ink); padding: 0 58px 0 14px; font: inherit; font-size: 17px; font-variant-numeric: tabular-nums; outline: none; }
+    .inp input:focus { border-color: var(--lime); }
+    .inp .suffix { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--mut); font-size: 13px; font-weight: 600; pointer-events: none; }
+    .seg-group.full { display: flex; width: 100%; } .seg-group.full .seg { flex: 1; height: 38px; }
+    .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+    .check input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--lime); flex: none; }
+    .check span { display: grid; gap: 2px; } .check b { font-weight: 500; } .check small { font-size: 12.5px; }
+    .summary { background: var(--container); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; line-height: 1.5; }
+    .btn.grow { flex: 1; height: 48px; }
+    /* coin picker: search + list, a sheet from the bottom */
+    .picker-wrap { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 70; display: flex; align-items: flex-end; justify-content: center; }
+    .picker-wrap[hidden] { display: none; }
+    .picker { width: min(520px, 100%); max-height: min(78vh, 640px); background: var(--surface); border: 1px solid var(--line); border-radius: 22px 22px 0 0; padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; }
+    .inp.search input { padding-right: 14px; }
+    .picker-list { overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; }
+    .picker-list .sec { font-size: 12px; color: var(--mut); padding: 10px 8px 4px; font-weight: 600; }
+    .picker-list button { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; color: var(--ink); font: inherit; cursor: pointer; text-align: left; }
+    .picker-list button:hover, .picker-list button:focus-visible { background: var(--hover); outline: none; }
+    .picker-list button[aria-selected="true"] { background: var(--raise); }
+    .picker-list b { font-weight: 600; } .picker-list small { display: block; color: var(--mut); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .picker-list .px { color: var(--mut); font-size: 13px; font-variant-numeric: tabular-nums; }
+
     @media (max-width: 860px) {
       .app { flex-direction: column; }
       .side { position: fixed; bottom: 0; top: auto; left: 0; right: 0; width: auto; height: auto; flex-direction: row; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); background: rgba(0,0,0,.96); z-index: 40; }
@@ -312,23 +345,16 @@
         <div class="grid">
           <div class="card">
             <p class="label" id="auto-title">New auto-buy</p>
-            <form id="auto-form" class="stack" novalidate>
-              <div class="inline">
-                <span class="word">Buy</span>
-                <input name="usd" type="number" step="any" min="1" placeholder="$ amount" inputmode="decimal" style="flex:0 1 130px" />
-                <span class="word">of</span>
-                <select name="coin" class="coin-select" aria-label="Coin"></select>
-              </div>
-              <div class="inline">
-                <span class="word">when the price reaches</span>
-                <input name="price" type="number" step="any" min="0" placeholder="Price in USD" inputmode="decimal" />
-              </div>
+            <form id="auto-form" class="form" novalidate>
+              <div class="fld"><span class="lab">Coin</span><button type="button" class="coin-btn" id="auto-coin-btn" aria-haspopup="dialog"></button><select name="coin" hidden></select></div>
+              <div class="fld"><span class="lab">Amount to buy</span><div class="inp"><input name="usd" type="number" step="any" min="1" placeholder="100" inputmode="decimal" /><span class="suffix">USD</span></div></div>
+              <div class="fld"><span class="lab between">When the price reaches<button type="button" class="link num" id="auto-now"></button></span><div class="inp"><input name="price" type="number" step="any" min="0" placeholder="0.00" inputmode="decimal" /><span class="suffix">USD</span></div></div>
               <p class="hint" id="auto-hint"></p>
               <div class="review" id="auto-review" hidden>
-                <p id="auto-summary" style="margin:0 0 12px"></p>
-                <div class="row"><button type="button" class="btn buy" id="auto-yes">Confirm auto-buy</button><button type="button" class="btn" id="auto-back">Back</button></div>
+                <p id="auto-summary" class="summary"></p>
+                <div class="row"><button type="button" class="btn buy grow" id="auto-yes">Confirm auto-buy</button><button type="button" class="btn" id="auto-back">Back</button></div>
               </div>
-              <div class="row" id="auto-actions"><button class="btn buy">Review</button><button type="button" class="btn" id="auto-cancel" hidden>Cancel edit</button></div>
+              <div class="row" id="auto-actions"><button class="btn buy grow">Review</button><button type="button" class="btn" id="auto-cancel" hidden>Cancel edit</button></div>
             </form>
             <p class="mut small" style="margin:14px 0 0" id="auto-note">A trigger order on your OKX demo account: when the price reaches your level, OKX buys at market, once. It waits on OKX, so it works with this app and the glasses off, and you see it in the OKX app too. Trigger orders you make in the OKX app show up here. Up to $1,000.</p>
           </div>
@@ -350,19 +376,22 @@
               <p class="label" id="alert-title" style="margin:0">New alert</p>
               <div class="seg-group" id="alert-kind"><button type="button" class="seg" data-kind="price" aria-pressed="true">Price crosses</button><button type="button" class="seg" data-kind="move">Moves %</button></div>
             </div>
-            <form id="alert-form" class="stack" novalidate>
-              <div class="inline">
-                <select name="coin" class="coin-select" aria-label="Coin"></select>
-                <select name="pdir" data-for="price" aria-label="Direction"><option value="above">rises above</option><option value="below">falls below</option></select>
-                <input name="price" data-for="price" type="number" step="any" min="0" placeholder="Price in USD" inputmode="decimal" />
-                <select name="mdir" data-for="move" aria-label="Direction" hidden><option value="any">moves up or down</option><option value="up">rises</option><option value="down">falls</option></select>
-                <input name="pct" data-for="move" type="number" step="any" min="0.1" max="50" placeholder="%" inputmode="decimal" style="flex:0 1 90px" hidden />
-                <span class="word" data-for="move" hidden>%</span>
-                <select name="window" data-for="move" aria-label="Within" hidden><option value="15m">in 15 min</option><option value="1h">in 1 hour</option><option value="24h">in 24 hours</option></select>
-              </div>
-              <label class="check" data-for="price"><input type="checkbox" name="repeat" /> Every time it crosses <span class="mut">(off: once, then it turns off)</span></label>
+            <form id="alert-form" class="form" novalidate>
+              <div class="fld"><span class="lab">Coin</span><button type="button" class="coin-btn" id="alert-coin-btn" aria-haspopup="dialog"></button><select name="coin" hidden></select></div>
+              <div class="fld" data-for="price"><span class="lab">When the price</span>
+                <div class="seg-group full" id="alert-pdir"><button type="button" class="seg" data-v="above">Rises above</button><button type="button" class="seg" data-v="below">Falls below</button></div>
+                <select name="pdir" hidden><option value="above">rises above</option><option value="below">falls below</option></select></div>
+              <div class="fld" data-for="price"><span class="lab between">Price<button type="button" class="link num" id="alert-now"></button></span><div class="inp"><input name="price" type="number" step="any" min="0" placeholder="0.00" inputmode="decimal" /><span class="suffix">USD</span></div></div>
+              <div class="fld" data-for="move" hidden><span class="lab">When it</span>
+                <div class="seg-group full" id="alert-mdir"><button type="button" class="seg" data-v="up">Rises</button><button type="button" class="seg" data-v="down">Falls</button><button type="button" class="seg" data-v="any">Either way</button></div>
+                <select name="mdir" hidden><option value="any">moves up or down</option><option value="up">rises</option><option value="down">falls</option></select></div>
+              <div class="fld" data-for="move" hidden><span class="lab">By</span><div class="inp"><input name="pct" type="number" step="any" min="0.1" max="50" placeholder="2" inputmode="decimal" /><span class="suffix">%</span></div></div>
+              <div class="fld" data-for="move" hidden><span class="lab">Within</span>
+                <div class="seg-group full" id="alert-window"><button type="button" class="seg" data-v="15m">15 min</button><button type="button" class="seg" data-v="1h">1 hour</button><button type="button" class="seg" data-v="24h">24 hours</button></div>
+                <select name="window" hidden><option value="15m">in 15 min</option><option value="1h">in 1 hour</option><option value="24h">in 24 hours</option></select></div>
+              <label class="check" data-for="price"><input type="checkbox" name="repeat" /><span><b>Every time it crosses</b><small class="mut">Off: it alerts once, then turns off</small></span></label>
               <p class="hint" id="alert-hint"></p>
-              <div class="row"><button class="btn buy" id="alert-submit">Add alert</button><button type="button" class="btn" id="alert-cancel" hidden>Cancel edit</button></div>
+              <div class="row"><button class="btn buy grow" id="alert-submit">Add alert</button><button type="button" class="btn" id="alert-cancel" hidden>Cancel edit</button></div>
             </form>
           </div>
           <div class="card"><p class="label">Your alerts</p><ul class="plain rules" id="alert-list"></ul></div>
@@ -376,14 +405,14 @@
           <div class="card trade">
             <div class="leg">
               <div class="row between"><p class="label">You give</p><button class="link num" id="t-have" type="button"></button></div>
-              <div class="row pick"><span id="t-from-ic"></span><select id="t-from" class="field coin-sel" aria-label="Coin you give"></select><input id="t-amt" class="amt num" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount you give" /></div>
+              <div class="row pick"><button type="button" class="coin-btn compact" id="t-from" aria-haspopup="dialog" aria-label="Coin you give"></button><input id="t-amt" class="amt num" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Amount you give" /></div>
               <div class="row pcts" id="t-pcts"><button class="chip-btn" data-pct="25">25%</button><button class="chip-btn" data-pct="50">50%</button><button class="chip-btn" data-pct="75">75%</button><button class="chip-btn" data-pct="100">Max</button></div>
               <div class="mut num small" id="t-usd"></div>
             </div>
             <button class="flip" id="t-flip" type="button" aria-label="Switch the two coins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="m17 20 4-4-4-4"/><path d="M21 16H7"/></svg></button>
             <div class="leg">
               <p class="label">You get</p>
-              <div class="row pick"><span id="t-to-ic"></span><select id="t-to" class="field coin-sel" aria-label="Coin you get"></select><div class="amt num" id="t-get">0</div></div>
+              <div class="row pick"><button type="button" class="coin-btn compact" id="t-to" aria-haspopup="dialog" aria-label="Coin you get"></button><div class="amt num" id="t-get">0</div></div>
               <div class="mut num small" id="t-rate"></div>
             </div>
             <button class="btn buy wide" id="t-go" type="button" disabled>Review trade</button>
@@ -431,6 +460,13 @@
     </main>
   </div>
 
+  <div class="picker-wrap" id="picker" hidden>
+    <div class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+      <div class="row between"><p class="label" id="picker-title" style="margin:0">Choose a coin</p><button type="button" class="icon-btn" id="picker-close" aria-label="Close">×</button></div>
+      <div class="inp search"><input id="picker-q" type="search" placeholder="Search a coin or ticker" autocomplete="off" autocapitalize="characters" enterkeyhint="search" /></div>
+      <div class="picker-list" id="picker-list"></div>
+    </div>
+  </div>
   <div class="sheet" id="sheet" hidden role="dialog" aria-labelledby="sheet-title">
     <p class="label">Confirm on glasses or here</p>
     <h2 id="sheet-title"></h2>

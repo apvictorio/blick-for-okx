@@ -443,6 +443,100 @@ function controls(r: Rule, onEdit: () => void) {
 
 // ---------- alerts
 
+// ---------- coin picker: search by ticker or name, what you hold and your watchlist first (Trade, Alerts, Auto-buy)
+
+type PickOpts = { title: string; current?: string; heldOnly?: boolean; exclude?: string[] };
+let pickDone: ((c: string | null) => void) | null = null;
+
+function pickCoin(o: PickOpts): Promise<string | null> {
+  pickDone?.(null);
+  $('#picker-title').textContent = o.title;
+  const q = $('#picker-q') as HTMLInputElement;
+  q.value = '';
+  $('#picker').hidden = false;
+  void fillPicker(o, '');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => void fillPicker(o, q.value), 180); };
+  q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#picker-list').querySelector<HTMLButtonElement>('button')?.click(); } };
+  setTimeout(() => q.focus(), 50);
+  return new Promise((done) => { pickDone = (c) => { pickDone = null; $('#picker').hidden = true; done(c); }; });
+}
+
+let pickSeq = 0;
+async function fillPicker(o: PickOpts, raw: string) {
+  const seq = ++pickSeq, term = raw.trim().toUpperCase();
+  const held = (portfolio?.rows ?? []).filter((r) => r.qty > 0);
+  const skip = new Set(o.exclude ?? []);
+  const heldMatch = held.filter((r) => !skip.has(r.ccy) && (!term || r.ccy.includes(term)));
+  const row = (coin: string, sub: string, price?: number) => {
+    const b = h('button', { type: 'button', role: 'option', 'aria-selected': String(coin === o.current) },
+      coinIcon(coin, 30), h('span', {}, h('b', {}, coin), sub ? h('small', {}, sub) : ''), h('span', { class: 'px' }, price ? px(price) : ''));
+    b.addEventListener('click', () => pickDone?.(coin));
+    return b;
+  };
+  const out: Node[] = [];
+  if (heldMatch.length) out.push(h('div', { class: 'sec' }, 'You hold'), ...heldMatch.map((r) => row(r.ccy, `${qty(r.qty)} ${r.ccy}`, live.get(`${r.ccy}-USDT`)?.last)));
+  if (!o.heldOnly) {
+    const seen = new Set(heldMatch.map((r) => r.ccy));
+    if (!term && [...watchSet].some((c) => !lastPx.has(c))) {
+      for (const c of await api<CoinRow[]>('/api/watchlist').catch(() => [] as CoinRow[])) lastPx.set(c.coin, c.last);
+      if (seq !== pickSeq) return;
+    }
+    const watch = [...watchSet].filter((c) => !seen.has(c) && !skip.has(c) && (!term || c.includes(term)));
+    if (!term && watch.length) { out.push(h('div', { class: 'sec' }, 'Watchlist'), ...watch.map((c) => row(c, '', lastPx.get(c) ?? live.get(`${c}-USDT`)?.last))); watch.forEach((c) => seen.add(c)); }
+    const r = await api<{ rows: CoinRow[] }>(`/api/coins?${term ? `q=${encodeURIComponent(term)}` : 'cat=top'}&limit=60`).catch(() => ({ rows: [] as CoinRow[] }));
+    if (seq !== pickSeq) return;
+    for (const c of r.rows) lastPx.set(c.coin, c.last);
+    const more = [...(['USDT', 'USDC'].filter((c) => !term || c.includes(term)).map((c) => ({ coin: c, last: 1, rank: null }) as CoinRow)), ...r.rows]
+      .filter((c) => !seen.has(c.coin) && !skip.has(c.coin));
+    if (more.length) out.push(h('div', { class: 'sec' }, term ? 'All coins' : 'Top 100'), ...more.map((c) => row(c.coin, c.rank ? `#${c.rank}${c.mcap ? ` · ${cap(c.mcap)}` : ''}` : '', c.last)));
+  }
+  if (seq !== pickSeq) return;
+  $('#picker-list').replaceChildren(...(out.length ? out : [h('p', { class: 'mut', style: 'padding:8px' }, 'No coin matches.')]));
+}
+
+function initPicker() {
+  $('#picker-close').addEventListener('click', () => pickDone?.(null));
+  $('#picker').addEventListener('pointerdown', (e) => { if (e.target === $('#picker')) pickDone?.(null); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pickDone) pickDone(null); });
+}
+
+/** What a coin button shows: icon, ticker, the price now, a chevron. */
+function paintCoinBtn(btn: HTMLElement, coin: string, sub = true) {
+  const now = nowPx(coin);
+  btn.replaceChildren(coinIcon(coin, btn.classList.contains('compact') ? 30 : 32), h('span', {}, coin, sub && now ? h('small', {}, `  ${px(now)}`) : ''),
+    Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), { innerHTML: '<path d="m6 9 6 6 6-6"/>' }));
+  const svg = btn.lastElementChild as SVGElement;
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'chev'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '2.2');
+}
+
+/** A form's coin: a button that opens the picker, writing into the form's hidden select (the rest of the form reads it). */
+function bindCoinField(form: string, btnId: string, title: string) {
+  const btn = $(btnId);
+  btn.addEventListener('click', async () => {
+    const sel = field<HTMLSelectElement>(form, 'coin');
+    const c = await pickCoin({ title, current: sel.value });
+    if (!c) return;
+    if (![...sel.options].some((o) => o.value === c)) sel.append(h('option', { value: c }, c));
+    sel.value = c;
+    $(form).dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+const syncCoinBtn = (form: string, btnId: string) => paintCoinBtn($(btnId), field<HTMLSelectElement>(form, 'coin').value || 'BTC');
+
+/** Segmented buttons standing in for a hidden select. */
+function bindSeg(groupId: string, form: string, name: string, onPick: () => void) {
+  document.querySelectorAll<HTMLElement>(`${groupId} [data-v]`).forEach((b) => b.addEventListener('click', () => {
+    field<HTMLSelectElement>(form, name).value = b.dataset.v!;
+    syncSeg(groupId, form, name);
+    onPick();
+  }));
+}
+const syncSeg = (groupId: string, form: string, name: string) => {
+  const v = field<HTMLSelectElement>(form, name).value;
+  document.querySelectorAll<HTMLElement>(`${groupId} [data-v]`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+};
+
 let alertKind: 'price' | 'move' = 'price';
 let editingAlert: string | null = null;
 let alertDirTouched = false;
@@ -512,15 +606,17 @@ function alertHint() {
   const coin = field<HTMLSelectElement>('#alert-form', 'coin').value;
   const now = nowPx(coin);
   const hint = $('#alert-hint');
+  syncCoinBtn('#alert-form', '#alert-coin-btn');
+  $('#alert-now').textContent = now ? `Now ${px(now)}` : '';
   hint.classList.remove('warn');
-  if (!now) { hint.textContent = ''; return; }
-  if (alertKind === 'move') { hint.textContent = `${coin} now ${px(now)}`; return; }
-  const level = Number(field('#alert-form', 'price').value);
   const dir = field<HTMLSelectElement>('#alert-form', 'pdir');
-  if (!(level > 0)) { hint.textContent = `${coin} now ${px(now)}`; return; }
-  if (!alertDirTouched) dir.value = level >= now ? 'above' : 'below'; // the direction follows the price you type, until you pick one
+  const level = Number(field('#alert-form', 'price').value);
+  if (now && level > 0 && !alertDirTouched) dir.value = level >= now ? 'above' : 'below'; // follows the price you type, until you pick
+  syncSeg('#alert-pdir', '#alert-form', 'pdir'); syncSeg('#alert-mdir', '#alert-form', 'mdir'); syncSeg('#alert-window', '#alert-form', 'window');
+  if (!now || alertKind === 'move' || !(level > 0)) { hint.replaceChildren(); return; }
   const past = dir.value === 'above' ? now >= level : now <= level;
-  hint.textContent = `${coin} now ${px(now)} · ${away(level, now)}` + (past ? `. It is already ${dir.value} that, so this fires the next time it crosses.` : '');
+  hint.replaceChildren(h('span', {}, away(level, now)), ...(past ? [' ', h('span', {}, dir.value === 'above'
+    ? 'It is already above that, so this fires the next time it crosses.' : 'It is already below that, so this fires the next time it crosses.')] : []));
   hint.classList.toggle('warn', past);
 }
 
@@ -564,7 +660,7 @@ function triggerLabel(i: Trigger, now?: number) {
   const verb = i.side === 'buy' ? 'Buy' : 'Sell';
   const amount = i.usd != null ? money(i.usd) + ' of ' + i.coin : `${qty(i.qty ?? 0)} ${i.coin}`;
   const way = now == null ? 'reaches' : i.price < now ? 'falls to' : 'rises to';
-  return `${verb} ${amount} when it ${way} ${px(i.price)}`;
+  return `${verb} ${amount} when it ${way} ${px(i.price)}`; // "Buy $150.00 of BTC when it falls to $62,000.0" (i18n has each way)
 }
 
 function autoLi(i: Trigger) {
@@ -572,7 +668,7 @@ function autoLi(i: Trigger) {
   let sub: string, cls = '';
   if (i.status === 'done') { sub = i.fill ? `Bought ${qty(i.fill.qty)} ${i.coin} at ${px(i.fill.avgPx)}` : 'Done'; cls = 'done'; }
   else if (i.status === 'failed') { sub = `Not bought: ${i.error ?? 'unknown error'}`; cls = 'failed'; }
-  else sub = `Waiting${now ? ` · ${i.coin} now ${px(now)}, needs ${i.price >= now ? '+' : '-'}${Math.abs((i.price / now - 1) * 100).toFixed(1)}%` : ''}`;
+  else sub = now ? `Waiting · ${i.coin} now ${px(now)}, ${Math.abs((i.price / now - 1) * 100).toFixed(1)}% to go` : 'Waiting';
   if (i.firedAt && i.status !== 'waiting') sub += ` · ${when(i.firedAt)}`;
   if (i.native && !i.mine) sub += ' · made in the OKX app';
   const kids: Node[] = [h('span', { class: 'dot' }), h('div', { class: 'grow' }, h('div', { class: 'what' }, triggerLabel(i, i.status === 'waiting' ? now : undefined)), h('small', { class: 'mut' }, sub))];
@@ -626,8 +722,11 @@ function autoHint() {
   const coin = field<HTMLSelectElement>('#auto-form', 'coin').value;
   const now = nowPx(coin);
   const level = Number(field('#auto-form', 'price').value);
-  $('#auto-hint').textContent = !now ? '' : !(level > 0) ? `${coin} now ${px(now)}`
-    : `${coin} now ${px(now)} · it buys if the price ${level < now ? 'falls' : 'rises'} ${Math.abs((level / now - 1) * 100).toFixed(1)}% to ${px(level)}`;
+  syncCoinBtn('#auto-form', '#auto-coin-btn');
+  $('#auto-now').textContent = now ? `Now ${px(now)}` : '';
+  const pct = now ? `${Math.abs((level / now - 1) * 100).toFixed(1)}%` : '';
+  $('#auto-hint').textContent = !now || !(level > 0) ? ''
+    : level < now ? `It buys if the price falls ${pct} to ${px(level)}` : `It buys if the price rises ${pct} to ${px(level)}`;
 }
 
 function autoBody() {
@@ -649,8 +748,10 @@ function reviewAuto() {
   if (b.usd > 1000) return toast('Auto-buys are capped at $1,000');
   const now = nowPx(b.coin);
   const way = now == null ? 'reaches' : b.price < now ? 'falls to' : 'rises to';
-  $('#auto-summary').textContent = `When ${b.coin} ${way} ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`
-    + (now ? ` Now ${px(now)}.` : '') + (editingAuto ? ' This replaces the order you are editing.' : '');
+  // sentence by sentence, so each one translates on its own
+  $('#auto-summary').replaceChildren(h('span', {}, way === 'falls to' ? `When ${b.coin} falls to ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`
+    : way === 'rises to' ? `When ${b.coin} rises to ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.` : `When ${b.coin} reaches ${px(b.price)}, buy ${money(b.usd)} of ${b.coin} at market, once.`),
+  ...(now ? [' ', h('span', {}, `Now ${px(now)}.`)] : []), ...(editingAuto ? [' ', h('span', {}, 'This replaces the order you are editing.')] : []));
   showAutoReview(true);
 }
 
@@ -666,11 +767,19 @@ async function confirmAuto() {
 }
 
 function wireRules() {
+  initPicker();
+  bindCoinField('#alert-form', '#alert-coin-btn', 'Alert on which coin?');
+  bindCoinField('#auto-form', '#auto-coin-btn', 'Auto-buy which coin?');
+  bindSeg('#alert-pdir', '#alert-form', 'pdir', () => { alertDirTouched = true; alertHint(); });
+  bindSeg('#alert-mdir', '#alert-form', 'mdir', alertHint);
+  bindSeg('#alert-window', '#alert-form', 'window', alertHint);
+  // "Now $62,679" fills the price, the usual starting point
+  $('#alert-now').addEventListener('click', () => { const n = nowPx(field<HTMLSelectElement>('#alert-form', 'coin').value); if (n) { field('#alert-form', 'price').value = String(n); alertHint(); } });
+  $('#auto-now').addEventListener('click', () => { const n = nowPx(field<HTMLSelectElement>('#auto-form', 'coin').value); if (n) { field('#auto-form', 'price').value = String(n); autoHint(); } });
   document.querySelectorAll<HTMLButtonElement>('#alert-kind .seg').forEach((b) => b.addEventListener('click', () => setAlertKind(b.dataset.kind as 'price' | 'move')));
   $('#alert-form').addEventListener('submit', (e) => { e.preventDefault(); void submitAlert(); });
   $('#alert-cancel').addEventListener('click', resetAlertForm);
   $('#alert-form').addEventListener('input', alertHint);
-  field('#alert-form', 'pdir').addEventListener('input', () => { alertDirTouched = true; alertHint(); });
 
   $('#auto-form').addEventListener('submit', (e) => { e.preventDefault(); reviewAuto(); });
   $('#auto-yes').addEventListener('click', () => void confirmAuto());
@@ -682,7 +791,6 @@ function wireRules() {
 // ---------- trade: one coin for another (OKX Convert, or two orders via USDT); confirmed on the glasses or here
 
 const trade = { from: '', to: 'USDT', fraction: 0 as number, seq: 0 };
-let tradeTargets: string[] = [];
 
 async function renderTrade() {
   if (!portfolio) { $('#t-note').textContent = 'Loading your portfolio...'; return; } // drawn again when it arrives
@@ -692,24 +800,9 @@ async function renderTrade() {
     // the biggest coin you hold (not a stablecoin) goes first
     trade.from = [...rows].filter((r) => !['USDT', 'USDC'].includes(r.ccy)).sort((a, b) => b.usd - a.usd)[0]?.ccy ?? rows[0].ccy;
   }
-  if (!tradeTargets.length) {
-    const top = await api<{ rows: CoinRow[] }>('/api/coins?cat=top&limit=100').catch(() => ({ rows: [] as CoinRow[] }));
-    tradeTargets = [...new Set(['USDT', 'USDC', ...watchSet, ...top.rows.map((c) => c.coin)])];
-  }
   if (trade.to === trade.from) trade.to = trade.from === 'USDT' ? 'BTC' : 'USDT';
-  const fromSel = $('#t-from') as HTMLSelectElement, toSel = $('#t-to') as HTMLSelectElement;
-  fromSel.replaceChildren(...rows.map((r) => h('option', { value: r.ccy }, r.ccy)));
-  fromSel.value = trade.from;
-  const held = rows.map((r) => r.ccy).filter((c) => c !== trade.from);
-  const others = tradeTargets.filter((c) => c !== trade.from && !held.includes(c));
-  toSel.replaceChildren(
-    h('optgroup', { label: 'You hold' }, ...held.map((c) => h('option', { value: c }, c))),
-    h('optgroup', { label: 'Other coins' }, ...others.map((c) => h('option', { value: c }, c))),
-  );
-  if (![...toSel.options].some((o) => o.value === trade.to)) toSel.prepend(h('option', { value: trade.to }, trade.to));
-  toSel.value = trade.to;
-  $('#t-from-ic').replaceChildren(coinIcon(trade.from, 30));
-  $('#t-to-ic').replaceChildren(coinIcon(trade.to, 30));
+  paintCoinBtn($('#t-from'), trade.from, false);
+  paintCoinBtn($('#t-to'), trade.to, false);
   const have = rows.find((r) => r.ccy === trade.from)?.qty ?? 0;
   $('#t-have').textContent = `Balance ${qty(have)} ${trade.from}`;
   $('#trade-route').textContent = portfolio?.mode === 'rehearsal' ? 'Rehearsal · simulated' : 'OKX Convert';
@@ -751,8 +844,17 @@ function initTrade() {
   $('#t-amt').addEventListener('input', () => { trade.fraction = 0; pcts(); later(); });
   document.querySelectorAll<HTMLElement>('#t-pcts [data-pct]').forEach((b) => b.addEventListener('click', () => { trade.fraction = Number(b.dataset.pct) / 100; pcts(); void estimateTrade(); }));
   $('#t-have').addEventListener('click', () => { trade.fraction = 1; pcts(); void estimateTrade(); });
-  $('#t-from').addEventListener('change', (e) => { trade.from = (e.target as HTMLSelectElement).value; trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; pcts(); void renderTrade(); });
-  $('#t-to').addEventListener('change', (e) => { trade.to = (e.target as HTMLSelectElement).value; void renderTrade(); });
+  // you give only what you hold; you get any coin, searched by ticker or name
+  $('#t-from').addEventListener('click', async () => {
+    const c = await pickCoin({ title: 'Coin you give', current: trade.from, heldOnly: true });
+    if (!c || c === trade.from) return;
+    if (c === trade.to) trade.to = trade.from;
+    trade.from = c; trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; pcts(); void renderTrade();
+  });
+  $('#t-to').addEventListener('click', async () => {
+    const c = await pickCoin({ title: 'Coin you get', current: trade.to, exclude: [trade.from] });
+    if (c) { trade.to = c; void renderTrade(); }
+  });
   $('#t-flip').addEventListener('click', () => {
     // you can only give what you hold: flipping to a coin you don't have keeps the sides
     if (!(portfolio?.rows ?? []).some((r) => r.ccy === trade.to && r.qty > 0)) { toast(`You don't hold ${trade.to}`); return; }
