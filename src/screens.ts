@@ -308,7 +308,18 @@ export const L_NOTE = (lines: number): Layout => {
   ] };
 };
 
-export const L_LIST: Layout = { name: 'list', boxes: [
+/**
+ * Waiting and results of voice / orders: the little bull on the left (animated image), what is happening on the right.
+ * One layout for every state, so going listening -> working -> done only changes text and the image, never rebuilds.
+ */
+export const L_BUSY: Layout = { name: 'busy', boxes: [
+  { id: 2, name: 'card', x: 216, y: 82, w: 344, h: 96 },
+  { id: 3, name: 'foot', x: M, y: 236, w: 544, h: 32, brightness: 2 },
+], images: [
+  { id: 4, name: 'mascot', x: M, y: 88, w: 192, h: 80 },
+] };
+
+export const L_LIST: Layout ={ name: 'list', boxes: [
   { id: 2, name: 'title', x: M, y: 12, w: 544, h: 40, brightness: 3 },
   { id: 3, name: 'body', x: M, y: 60, w: 544, h: 184 },
   { id: 4, name: 'foot', x: M, y: 252, w: 544, h: 32, brightness: 2 },

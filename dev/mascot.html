@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>mascot</title>
+<style>body{background:#111;color:#bbb;font:14px sans-serif;margin:12px}.row{display:flex;gap:10px;align-items:center;margin:6px 0}.row b{width:80px}canvas{border:1px solid #333}</style>
+<div id="out"></div>
+<script type="module">
+import { drawMascot, frames } from '../src/mascot.ts';
+const out = document.getElementById('out');
+for (const s of ['listening','thinking','sending','done','oops']) {
+  const row = document.createElement('div'); row.className='row';
+  const b = document.createElement('b'); b.textContent = s; row.append(b);
+  frames(s).forEach((_, i) => row.append(drawMascot(s, i)));
+  out.append(row);
+}
+document.title = 'ready';
+</script>

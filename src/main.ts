@@ -13,7 +13,8 @@
 // Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
 // Voice: HOLD to talk, release to send. The backend transcribes (Whisper) and the same grammar runs the command.
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_AMOUNT, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_LOADING, L_NOTE, L_PICK, L_READ, PICK_ROWS, type MenuItem } from './screens';
+import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, PICK_ROWS, type MenuItem } from './screens';
+import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
@@ -387,12 +388,31 @@ function drawConfirm() {
 const backTarget = () => (screen === 'CATS' ? () => openCats()
   : coin && (screen === 'COIN' || screen === 'ACTIONS' || screen === 'CONFIRM' || screen === 'NOTE') ? () => drawCoin() : () => home());
 
-async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void) {
+async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void, mascot?: MascotState) {
   const back = note?.back ?? backTarget();
   clearTimeout(note?.timer);
   screen = 'NOTE';
   note = { onTap, back, timer: ms ? setTimeout(() => { const b = note?.back; note = null; void b?.(); }, ms) : undefined };
-  await screens.show(L_NOTE(text.split('\n').length), { card: text, foot });
+  if (!mascot) return screens.show(L_NOTE(text.split('\n').length), { card: text, foot });
+  await screens.show(L_BUSY, { card: text, foot });
+  animate(mascot);
+}
+
+// ---------- the little bull: animates only while something happens; results play a few frames and stop
+
+let anim: { state: MascotState; i: number; timer: ReturnType<typeof setInterval> } | null = null;
+
+function animate(state: MascotState) {
+  if (anim?.state === state && screens.showing('busy')) return; // already playing
+  clearInterval(anim?.timer);
+  const once = state === 'done' || state === 'oops';
+  const stopAt = once ? frames(state).length * 3 - 1 : Infinity;
+  const a = { state, i: 0, timer: setInterval(() => {
+    if (!screens.showing('busy') || anim !== a || a.i >= stopAt) { clearInterval(a.timer); if (anim === a) anim = null; return; }
+    screens.image('mascot', drawMascot(state, ++a.i));
+  }, FRAME_MS) };
+  anim = a;
+  screens.image('mascot', drawMascot(state, 0));
 }
 
 let infoBack: () => void = () => home();
@@ -441,8 +461,9 @@ async function handleResult(r: any, heard?: string) {
       note = null;
       if (reading) await openReading(reading); else if (coin) await drawCoin(true); else await showNote('Open a coin first', 'say: show bitcoin weekly', 3000);
     } else if (r.kind === 'back') { const b = note?.back; note = null; await b?.(); gesture('double'); }
-    else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500);
-    else await showNote(heard ? `"${heard}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500);
+    else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500, undefined, 'oops');
+    // 'ask' = didn't get it, or needs one more thing (how much?): the bull with a question mark
+    else await showNote(heard ? `"${heard}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500, undefined, r.kind === 'ask' ? 'oops' : undefined);
   }
 }
 
@@ -472,13 +493,13 @@ async function openReading(ccy?: string, t?: (typeof TFS)[number]) {
 
 // ---------- voice: hold to talk on the glasses (or the phone), release to send
 
-let rec: { parts: Uint8Array[]; size: number; timer?: ReturnType<typeof setTimeout> } | null = null;
+let rec: { parts: Uint8Array[]; size: number; t0: number; timer?: ReturnType<typeof setTimeout> } | null = null;
 
 async function startListening(source: 'glasses' | 'phone' = 'glasses') {
   if (!bridge || rec || screen === 'CONFIRM') return; // never talk over an order being confirmed
-  rec = { parts: [], size: 0 };
+  rec = { parts: [], size: 0, t0: Date.now() };
   rec.timer = setTimeout(() => void stopListening(), 15_000);
-  await showNote('● Listening...', 'release to send', 0);
+  await showNote('Listening...', 'release to send', 0, undefined, 'listening');
   await screens.run(() => bridge!.audioControl(true, source === 'phone' ? AudioInputSource.Phone : AudioInputSource.Glasses)).catch((e) => log('mic: ' + e));
 }
 
@@ -488,13 +509,16 @@ async function stopListening() {
   if (!rec) return;
   const r = rec; rec = null; clearTimeout(r.timer);
   await screens.run(() => bridge!.audioControl(false)).catch(() => {});
-  if (r.size < 16_000) return showNote("Didn't hear anything", 'hold, speak, then release', 2500); // < 0.5 s
+  // 16 kHz, 16-bit mono = 32 kB/s: much less than that means audio got lost on the way (e.g. Bluetooth busy)
+  const secs = (Date.now() - r.t0) / 1000;
+  log(`mic: ${r.size} bytes in ${secs.toFixed(1)} s (${Math.round(r.size / secs / 1000)} kB/s, expected 32)`);
+  if (r.size < 16_000) return showNote("Didn't hear anything", 'hold, speak, then release', 2500, undefined, 'oops'); // < 0.5 s
   const pcm = new Uint8Array(r.size);
   let off = 0; for (const p of r.parts) { pcm.set(p, off); off += p.length; }
-  await showNote('● Got it...', '', 0);
+  await showNote('Got it...', '', 0, undefined, 'thinking');
   const res = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pcm })
     .then((x) => x.json()).catch((e) => ({ error: String(e) }));
-  if (res.error) return showNote(`Couldn't understand\n${res.error}`, '', 3500);
+  if (res.error) return showNote(`Couldn't understand\n${res.error}`, '', 3500, undefined, 'oops');
   log(`heard: "${res.text}"`);
   bus.emit('log', `voice -> ${res.result?.kind}`);
   await handleResult(res.result, res.text);
@@ -505,19 +529,19 @@ async function confirm() {
   const { id, summary: s } = pending.preview;
   pending = null; clearInterval(confirmTimer);
   bus.emit('preview', null);
-  await showNote('Sending to OKX...', '', 0);
+  await showNote('Sending to OKX...', '', 0, undefined, 'sending');
   try {
     const r = await api<{ filled?: string; qty?: number; usd?: number; avgPx?: number }>('/api/order/confirm', { id });
     log('filled: ' + (r.filled ?? 'sent'));
     await loadPortfolio();
     if (coin) coin.from = rowOf(coin.ccy) ? 'ASSETS' : coin.from; // a coin you just bought now lives in your assets
     const done = r.qty && r.avgPx
-      ? `● ${s.side === 'buy' ? 'Bought' : 'Sold'} ${qty(r.qty)} ${s.coin}\n${money(r.usd ?? r.qty * r.avgPx)} at ${price(r.avgPx)}`
-      : `● Order sent\n${s.side === 'buy' ? 'Buy' : 'Sell'} ${s.coin}, waiting for the fill`;
+      ? `${s.side === 'buy' ? 'Bought' : 'Sold'} ${qty(r.qty)} ${s.coin}\n${money(r.usd ?? r.qty * r.avgPx)} at ${price(r.avgPx)}`
+      : `Order sent\n${s.side === 'buy' ? 'Buy' : 'Sell'} ${s.coin}, waiting for the fill`;
     note = null;
-    await showNote(done, '', 3500);
+    await showNote(done, '', 3500, undefined, 'done');
     bus.emit('order', { coin: s.coin });
-  } catch (e: any) { note = null; await showNote(`Not sent\n${e.message}`, '', 4500); }
+  } catch (e: any) { note = null; await showNote(`Not sent\n${e.message}`, '', 4500, undefined, 'oops'); }
 }
 
 async function cancel(why = 'Cancelled. Nothing was sent.') {
@@ -653,7 +677,8 @@ async function start() {
   bridge = await connectBridge();
   screens = new Screens(bridge, $('lens'));
   screens.onError = (m) => log('glasses: ' + m);
-  await screens.show(L_LOADING, { title: 'OKX on G2', sub: 'Connecting to OKX...' }); // never a black screen
+  await screens.show(L_BUSY, { card: 'OKX on G2\nConnecting to OKX...', foot: '' }); // never a black screen
+  animate('thinking');
   bridge?.onEvenHubEvent(onEvent);
   bus.actions = {
     command, confirm, cancel: () => cancel(), gesture: (g) => gesture(g), menuItem,
@@ -673,7 +698,7 @@ async function start() {
   await loadFont();
   await loadPortfolio();
   void api<MarketCoin[]>('/api/watchlist').then((m) => { market = m; watch = m.map((x) => x.coin); bus.emit('watchlist', watch); }).catch(() => {});
-  if (!portfolio) return showNote("Can't reach the server", 'Check that the backend is running', 0);
+  if (!portfolio) return showNote("Can't reach the server", 'Check that the backend is running', 0, undefined, 'oops');
   await home();
 }
 
