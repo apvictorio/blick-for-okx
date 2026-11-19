@@ -13,9 +13,10 @@
 // Works with the ring alone (Even QA). Contextual menu (tap, then hold): refresh, news, alerts.
 // Voice: HOLD to talk, release to send. The backend transcribes (Whisper) and the same grammar runs the command.
 import { AudioInputSource, OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
-import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, PICK_ROWS, type MenuItem } from './screens';
+import { Screens, L_AMOUNT, L_BUSY, L_COIN, L_CONFIRM, L_HOME, L_LIST, L_NOTE, L_PICK, L_READ, L_TILES, PICK_ROWS, type MenuItem } from './screens';
 import { drawMascot, frames, FRAME_MS, type MascotState } from './mascot';
-import { setLang, savedLang, watchPage, cash, cashUsd, fxRate, setFx, fmt as fmtAny, fmtSig as fmtSigAny, lensLocale } from './i18n';
+import { setLang, savedLang, watchPage, cash, cashUsd, fxRate, setFx, fmt as fmtAny, fmtSig as fmtSigAny, lensLocale, trLens } from './i18n';
+import { drawTile, type Glyph, type Tile } from './tiles';
 // numbers drawn on the lens: in a locale the G2 font can draw
 const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
 const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
@@ -24,7 +25,7 @@ import { api, bus, type Amount, type Portfolio, type Row, type Summary } from '.
 import { initPhone } from './phone';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'MAIN' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
+type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ';
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => unknown };
@@ -307,19 +308,56 @@ async function refreshCounts() {
   counts.at = Date.now();
 }
 
+// ---------- tiles: the menu and "what can I say" as cards with an icon (like the hub's gallery), 4 per page
+
+type TileItem = Tile & { desc: string; run: () => unknown };
+let tiles: TileItem[] = [], tileSel = 0, tilesTitle = '', tilesKey = '';
+let tilesBack: () => unknown = () => home();
+let tilesDrawing = false, tilesDirty = false;
+
+async function showTiles(title: string, list: TileItem[], back: () => unknown, memo: string): Promise<void> {
+  screen = 'TILES';
+  tiles = list; tilesTitle = title; tilesBack = back; tilesKey = memo;
+  tileSel = Math.min(lastSel.get(memo) ?? 0, list.length - 1);
+  await drawTiles();
+}
+
+async function drawTiles(): Promise<void> {
+  if (tilesDrawing) { tilesDirty = true; return; } // fast ring: draw the latest position when the bridge is free
+  tilesDrawing = true;
+  try {
+    await loadFont();
+    do {
+      tilesDirty = false;
+      if (screen !== 'TILES') break;
+      const page = Math.floor(tileSel / 4), pages = Math.ceil(tiles.length / 4);
+      const dots = pages > 1 ? `  ·  ${Array.from({ length: pages }, (_, i) => (i === page ? '●' : '○')).join(' ')}` : '';
+      const t = tiles[tileSel];
+      await screens.show(L_TILES, { title: tilesTitle + dots, desc: t.desc, foot: 'tap opens   ·   double tap goes back' });
+      for (let i = 0; i < 4; i++) {
+        const it = tiles[page * 4 + i];
+        screens.image(`tile${i}`, drawTile(it ? { glyph: it.glyph, badge: it.badge, name: trLens(it.name), sub: it.sub && trLens(it.sub) } : null, page * 4 + i === tileSel));
+      }
+    } while (tilesDirty);
+  } finally { tilesDrawing = false; }
+}
+
 async function mainMenu(): Promise<void> {
   await Promise.race([refreshCounts(), new Promise((r) => setTimeout(r, 700))]); // a slow OKX never holds the menu
-  return showPick('MAIN', 'MENU', [
-    { label: `Portfolio  ·  ${money(totals().total)}`, run: () => assets() },
-    { label: `★  Watchlist  ·  ${watch.length} coins`, run: () => openMarket() },
-    { label: '+  All coins on OKX', run: () => openCats() },
-    { label: '↔  Trade one coin for another', run: () => chooseCoin('TRADE  ·  which coin you give', (c) => tradeTo(c, () => mainMenu()), () => mainMenu(), { heldOnly: true, memo: 'tradefrom' }) },
-    { label: `Alerts  ·  ${counts.alerts} on`, run: () => alertsMenu() },
-    { label: `Auto-buy  ·  ${counts.auto} waiting`, run: () => autoMenu() },
-    { label: 'OKX news', run: async () => { await menuItem(2); infoBack = () => mainMenu(); } },
-    { label: 'Settings', run: () => settingsMenu() },
-    { label: 'What can I say?', run: () => helpScreen() },
-  ], { back: () => home(), memo: 'main' });
+  const { total, chg: day } = totals();
+  const held = (portfolio?.rows ?? []).filter((r) => r.qty > 0).length;
+  return showTiles('MENU', [
+    { name: 'Portfolio', glyph: 'wallet', sub: money(total), desc: `${held} coins  ·  ${move(day)} today${pnlTitle()}`, run: () => assets() },
+    { name: 'Swap', glyph: 'swap', desc: 'Trade one coin for another',
+      run: () => chooseCoin('TRADE  ·  which coin you give', (c) => tradeTo(c, () => mainMenu()), () => mainMenu(), { heldOnly: true, memo: 'tradefrom' }) },
+    { name: 'Coins', glyph: 'coins', desc: 'Every coin on OKX, by section', run: () => openCats() },
+    { name: 'Watchlist', glyph: 'star', badge: watch.length, desc: `${watch.length} coins you follow`, run: () => openMarket() },
+    { name: 'Auto-buy', glyph: 'bolt', badge: counts.auto, desc: `${counts.auto} waiting  ·  a buy that waits for a price, on OKX`, run: () => autoMenu() },
+    { name: 'Alerts', glyph: 'bell', badge: counts.alerts, desc: `${counts.alerts} on  ·  when a coin crosses a price or moves fast`, run: () => alertsMenu() },
+    { name: 'OKX news', glyph: 'news', desc: 'The latest OKX announcements', run: async () => { await menuItem(2); infoBack = () => mainMenu(); } },
+    { name: 'Settings', glyph: 'gear', desc: 'Language, currency and voice', run: () => settingsMenu() },
+    { name: 'What can I say?', glyph: 'chat', desc: 'What you can ask by voice', run: () => helpScreen() },
+  ], () => home(), 'main');
 }
 
 /** Unrealized P&L of the whole portfolio, for the portfolio title (what the phone shows under the total). */
@@ -554,12 +592,27 @@ function settingList(title: string, key: string, current: string, options: strin
   })), { back: () => settingsMenu(), memo: `set:${key}`, start: Math.max(0, options.findIndex(([v]) => v === current)) });
 }
 
-/** "What can I say": examples in the language you speak to the glasses. */
+/** "What can I say": the kinds of operation as tiles; a tap shows phrases in the language you speak to the glasses. */
+const HELP: { key: string; name: string; glyph: Glyph; desc: string }[] = [
+  { key: 'trade', name: 'Buy and sell', glyph: 'cart', desc: 'Ask to buy or sell any coin, by amount or by part of what you hold' },
+  { key: 'swap', name: 'Swap', glyph: 'swap', desc: 'Ask to trade one coin for another, in one step' },
+  { key: 'alerts', name: 'Alerts', glyph: 'bell', desc: 'Ask to be warned when a coin crosses a price or moves fast' },
+  { key: 'auto', name: 'Auto-buy', glyph: 'bolt', desc: 'Ask to buy when a coin reaches a price; it waits on OKX' },
+  { key: 'charts', name: 'Charts', glyph: 'candles', desc: 'Ask to open a coin, change the timeframe or read the chart' },
+  { key: 'portfolio', name: 'Portfolio', glyph: 'wallet', desc: 'Ask what you hold or what a coin is worth' },
+  { key: 'watch', name: 'Watchlist', glyph: 'star', desc: 'Ask to add or remove coins you follow' },
+];
 async function helpScreen(): Promise<void> {
-  const r = await api<{ title: string; lines: string[] }>('/api/help').catch(() => null);
-  if (!r) return;
-  await info(r.title, ['Hold to talk, then say:', ...r.lines.slice(0, 5)]);
-  infoBack = () => mainMenu();
+  const r = await api<{ guide?: Record<string, string[]> }>('/api/help').catch(() => null);
+  if (!r?.guide) return;
+  const guide = r.guide;
+  return showTiles('WHAT CAN I SAY', HELP.map((h) => ({
+    name: h.name, glyph: h.glyph, desc: h.desc,
+    run: async () => {
+      await info(h.name, ['Hold to talk, then say:', ...(guide[h.key] ?? []).map((p) => `"${p}"`)]);
+      infoBack = () => helpScreen();
+    },
+  })), () => mainMenu(), 'help');
 }
 
 // ---------- 4c Trade: a coin you hold for another one (OKX Convert, or two orders via USDT), then the same confirm
@@ -938,13 +991,18 @@ function gesture(g: Gesture, listIndex?: number) {
       if (g === 'tap') void mainMenu();
       else if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)'); // root page contract
       return;
-    case 'MAIN': case 'PICK': case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
+    case 'TILES':
+      if (g === 'up' || g === 'down') { const n = Math.max(0, Math.min(tiles.length - 1, tileSel + (g === 'down' ? 1 : -1))); if (n !== tileSel) { tileSel = n; void drawTiles(); } }
+      else if (g === 'tap') { lastSel.set(tilesKey, tileSel); void tiles[tileSel]?.run(); }
+      else if (g === 'double') void tilesBack();
+      return;
+    case 'PICK': case 'ASSETS': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
       if (g === 'up' || g === 'down') {
         const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
         if (next !== sel) { sel = next; void drawPick(); }
       } else if (g === 'tap') { lastSel.set(pickKey, sel); void items[sel]?.run(); }
       else if (g === 'double' && pickBack) void pickBack();
-      else if (g === 'double') void (screen === 'MAIN' ? home() : screen === 'ASSETS' ? mainMenu() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? mainMenu()
+      else if (g === 'double') void (screen === 'ASSETS' ? mainMenu() : screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? mainMenu()
         : screen === 'TRADEAMT' ? tradeTo(tradeFrom) : screen === 'TRADETO' ? actions() : drawCoin());
       return;
     case 'COIN': {

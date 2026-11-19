@@ -291,3 +291,18 @@ test('French, Italian and German vocabularies: the common commands, negation, de
   // and Portuguese with all of them loaded is unchanged
   run('pt', { 'compra 50 dólares de bitcoin no diário': { action: 'buy', coin: 'BTC', usd: 50 }, 'me avisa se o bitcoin cair 5% em vinte e quatro horas': { action: 'move', coin: 'BTC', pct: 0.05, direction: 'down', window: '24h' } });
 });
+
+// every phrase the lens shows in "What can I say" is understood, in its own language
+test('help guide phrases parse to their operation', async () => {
+  const { LANGS } = await import('../server/grammar/index.mjs');
+  const want = { trade: ['buy', 'sell'], swap: ['swap'], alerts: ['alert', 'move', 'alerts'], auto: ['autobuy'], charts: ['show', 'analysis'],
+    portfolio: ['portfolio', 'price'], watch: ['watch'] };
+  for (const code of ['pt', 'en', 'es', 'fr', 'it', 'de']) {
+    const g = LANGS[code].guide;
+    assert.deepEqual(Object.keys(g), Object.keys(want), code);
+    for (const [k, phrases] of Object.entries(g)) for (const p of phrases) {
+      const r = parseIntent(p, { langs: [code, ...['en', 'pt', 'es', 'fr', 'it', 'de'].filter((l) => l !== code)] });
+      assert.ok(want[k].includes(r.action), `${code} ${k}: "${p}" -> ${JSON.stringify(r)}`);
+    }
+  }
+});

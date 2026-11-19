@@ -68,5 +68,6 @@ export function askLine(intent, ui = 'en') {
 
 /** "What can I say": a title and a few examples in the language the person spoke. */
 export function helpLines(lang, ui = 'en') {
-  return { title: (T[ui] ?? T.en).help, lines: examples(lang ?? ui) };
+  const L = LANGS[lang ?? ui] ?? LANGS.en;
+  return { title: (T[ui] ?? T.en).help, lines: L.examples, guide: L.guide };
 }

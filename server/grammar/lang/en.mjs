@@ -75,4 +75,14 @@ export default {
   prompt: 'Token, alert, watchlist, buy, sell, dollars.',
   examples: ['buy 50 dollars of bitcoin', 'sell half of my ethereum', 'tell me if bitcoin goes above 70k',
     'buy 100 of solana if it drops to 120', 'add OKB to my watchlist', 'show bitcoin daily', 'chart reading'],
+  // "what can I say", by kind of operation (each phrase is checked in tests/grammar.test.mjs)
+  guide: {
+    trade: ["buy 50 dollars of bitcoin", "sell half of my ethereum"],
+    swap: ["swap half of my ethereum for solana"],
+    alerts: ["tell me if bitcoin goes above 70k", "warn me if solana drops 5% in an hour", "what are my alerts"],
+    auto: ["buy 100 of solana if it drops to 120"],
+    charts: ["show ethereum on the 4 hour chart", "chart reading"],
+    portfolio: ["my portfolio", "how much is bitcoin"],
+    watch: ["add OKB to my watchlist", "remove pepe from my watchlist"],
+  },
 };

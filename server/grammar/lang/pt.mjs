@@ -94,4 +94,14 @@ export default {
   prompt: 'Token, alerta, favoritos, compra, vende, dólares.',
   examples: ['compra 50 dólares de bitcoin', 'vende metade do ethereum', 'me avisa se o bitcoin passar de 70 mil',
     'compra 100 de solana se cair pra 120', 'adiciona o OKB aos favoritos', 'mostra o bitcoin no diário', 'análise do gráfico'],
+  // "what can I say", by kind of operation (each phrase is checked in tests/grammar.test.mjs)
+  guide: {
+    trade: ["compra 50 dólares de bitcoin", "vende metade do ethereum"],
+    swap: ["troca metade do ethereum por solana"],
+    alerts: ["me avisa se o bitcoin passar de 70 mil", "me avisa se a solana cair 5% em uma hora", "quais são meus alertas"],
+    auto: ["compra 100 de solana se cair pra 120"],
+    charts: ["mostra o ethereum no gráfico de 4 horas", "análise do gráfico"],
+    portfolio: ["minha carteira", "quanto vale o bitcoin"],
+    watch: ["adiciona o OKB aos favoritos", "tira o pepe dos favoritos"],
+  },
 };

@@ -321,6 +321,16 @@ export const L_BUSY: Layout = { name: 'busy', boxes: [
   { id: 4, name: 'mascot', x: M, y: 88, w: 192, h: 80 },
 ] };
 
+/**
+ * Menus as tiles (like the hub's gallery): a row of four 136 px cards (the lens takes 4 images, at most 144 tall),
+ * the selected one lit; what it does in a line under the row. The ring moves one tile; past the 4th, the next page.
+ */
+export const L_TILES: Layout = { name: 'tiles', boxes: [
+  { id: 2, name: 'title', x: M, y: 4, w: 544, h: 34, brightness: 2 },
+  { id: 3, name: 'desc', x: M, y: 186, w: 544, h: 64, brightness: 3 },
+  { id: 4, name: 'foot', x: M, y: 250, w: 544, h: 34, brightness: 1 },
+], images: [0, 1, 2, 3].map((i) => ({ id: 5 + i, name: `tile${i}`, x: M + i * 136, y: 42, w: 136, h: 136 })) };
+
 export const L_LIST: Layout ={ name: 'list', boxes: [
   { id: 2, name: 'title', x: M, y: 12, w: 544, h: 40, brightness: 3 },
   { id: 3, name: 'body', x: M, y: 60, w: 544, h: 184 },
