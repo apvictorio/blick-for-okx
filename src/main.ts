@@ -403,6 +403,7 @@ async function mainMenu(): Promise<void> {
     { name: 'Portfolio', glyph: 'wallet', sub: money(total), desc: `${held} coins  ·  ${move(day)} today${pnlTitle()}`, run: () => assets() },
     { name: 'Swap', glyph: 'swap', desc: 'Trade one coin for another',
       run: () => chooseCoin('TRADE  ·  which coin you give', (c) => tradeTo(c, () => mainMenu()), () => mainMenu(), { heldOnly: true, memo: 'tradefrom' }) },
+    { name: 'History', glyph: 'clock', desc: 'What you bought, sold and traded', run: () => historyMenu() },
     { name: 'Coins', glyph: 'coins', desc: 'Every coin on OKX, by section', run: () => openCats() },
     { name: 'Watchlist', glyph: 'star', badge: watch.length, desc: `${watch.length} coins you follow`, run: () => openMarket() },
     { name: 'Auto-buy', glyph: 'bolt', badge: counts.auto, desc: `${counts.auto} waiting  ·  a buy that waits for a price, on OKX`, run: () => autoMenu() },
@@ -962,6 +963,55 @@ async function drawArticle() {
     body: article.pages[article.page],
     foot: many ? 'Ring: next page  ·  Double tap: back' : 'Double tap: back',
   });
+}
+
+// ---------- history: what was bought, sold and traded (read from OKX, 3 months), newest first
+
+type HistRow = {
+  id: string; cursor: string; kind: 'buy' | 'sell' | 'swap'; time: number; origin: string;
+  coin?: string; quote?: string; qty: number; avgPx?: number; usd: number | null; value?: number; fee?: number; feeCcy?: string; feeUsd: number | null;
+  from?: string; to?: string; getQty?: number; rate?: number; legs?: { id: string }[];
+};
+const HIST_ORIGIN: Record<string, string> = { app: 'OKX on G2', autobuy: 'Auto-buy', 'okx-trigger': 'OKX trigger order', okx: 'OKX app' };
+const HIST_PAGE = 20;
+const shortWhen = (t: number) => new Date(t).toLocaleString(lensLocale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+async function historyMenu(pages: HistRow[][] = []): Promise<void> {
+  const at = screen;
+  const after = pages.at(-1)?.at(-1)?.cursor;
+  const r = await api<{ rows: HistRow[]; more: boolean }>(`/api/history?limit=${HIST_PAGE}${after ? `&after=${encodeURIComponent(after)}` : ''}`).catch((e) => e as Error);
+  if (screen !== at && screen !== 'NOTE') return;
+  if (r instanceof Error) return noteThen(`Can't read your trades\n${r.message}`, () => mainMenu(), 'oops');
+  const all = [...pages, r.rows], rows = all.flat();
+  if (!rows.length) return noteThen('No trades yet\nwhat you buy, sell or trade shows here', () => mainMenu(), undefined, 3500);
+  const again = () => historyMenu(pages); // back from a trade: the same pages, read again
+  const worth = (x: HistRow) => (x.usd !== null ? moneyUsd(x.usd) : `${qty(x.value!)} ${x.quote}`);
+  return showPick('PICK', 'HISTORY', [
+    ...rows.map((x) => ({
+      label: x.kind === 'swap'
+        ? `${x.from} → ${x.to}  │  ${worth(x)}  │  ${shortWhen(x.time)}`
+        : `${x.kind === 'buy' ? '+' : '-'} ${x.coin}  │  ${worth(x)}  │  ${shortWhen(x.time)}`,
+      run: () => historyItem(x, again),
+    })),
+    ...(r.more && r.rows.length ? [{ label: '▶  Older', run: () => historyMenu(all) }] : []),
+  ], { back: () => mainMenu(), memo: `history:${all.length}` });
+}
+
+/** The list layout with a body translated here line by line (a template like "Gave: {x}" must not take the whole body). */
+const L_LIST_LINES = { ...L_LIST, name: 'list-lines', boxes: L_LIST.boxes.map((b) => (b.name === 'body' ? { ...b, asIs: true } : b)) };
+
+async function historyItem(x: HistRow, back: () => unknown) {
+  const worth = x.usd !== null ? moneyUsd(x.usd) : `${qty(x.value!)} ${x.quote}`;
+  const lines = (x.kind === 'swap'
+    ? [`Gave: ${qty(x.qty)} ${x.from}`, `Got: ${qty(x.getQty!)} ${x.to}`, `Rate: 1 ${x.from} = ${qty(x.rate!)} ${x.to}`,
+      ...(x.usd !== null ? [`Worth: ${worth}`] : []), ...(x.feeUsd ? [`Fees: ${moneyUsd(x.feeUsd)}`] : [])]
+    : [`Amount: ${qty(x.qty)} ${x.coin}`, `Price: ${x.quote === 'USDT' || x.quote === 'USDC' ? priceUsd(x.avgPx!) : `${fmtSigAny(x.avgPx!, 6)} ${x.quote}`}`,
+      `Total: ${worth}`, ...(x.feeUsd ? [`Fee: ${moneyUsd(x.feeUsd)}`] : [])]).map(trLens);
+  lines.push(`${new Date(x.time).toLocaleString(lensLocale(), { dateStyle: 'short', timeStyle: 'short' })}  ·  ${trLens(HIST_ORIGIN[x.origin] ?? x.origin)}`);
+  const title = x.kind === 'swap' ? `TRADED ${x.from} → ${x.to}` : `${x.kind === 'buy' ? 'BOUGHT' : 'SOLD'} ${x.coin}`;
+  infoBack = () => void back();
+  screen = 'INFO';
+  await screens.show(L_LIST_LINES, { title, body: lines.join('\n'), foot: '' });
 }
 
 async function info(title: string, lines: string[]) {

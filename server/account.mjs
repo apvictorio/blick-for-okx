@@ -80,7 +80,7 @@ export class Account {
       s[coin].avgPx = (s[coin].qty * s[coin].avgPx + usd) / (s[coin].qty + qty);
       s[coin].qty += qty; s.USDT.qty -= usd;
     } else { s[coin].qty -= qty; s.USDT.qty += usd; }
-    this.fills.push({ time: Math.floor(Date.now() / 1000), side: body.side, px, qty, coin });
+    this.fills.push({ time: Math.floor(Date.now() / 1000), side: body.side, px, qty, coin, clOrdId: body.clOrdId });
     return { ordId: 'rehearsal', clOrdId: body.clOrdId, side: body.side, coin, qty, usd, avgPx: px, filled: `${body.side} ${qty.toPrecision(6)} ${coin} for ${fmtUsd(usd)}` };
   }
 }

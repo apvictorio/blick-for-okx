@@ -95,7 +95,7 @@ function setTab(t: Tab) {
   if (t === 'alerts') { void renderAlerts(); void fillCoinSelect($('#alert-form [name=coin]')).then(() => { alertHint(); void renderAlerts(); }); }
   if (t === 'auto') { void renderAuto(); void fillCoinSelect($('#auto-form [name=coin]')).then(() => { autoHint(); void renderAuto(); }); }
   if (t === 'markets') void renderMarkets();
-  if (t === 'trade') void renderTrade();
+  if (t === 'trade') { void renderTrade(); void renderHistory(); }
   if (t === 'settings') renderSettings();
   if (t === 'news') void renderNews();
   window.scrollTo({ top: 0 });
@@ -935,7 +935,65 @@ function initTrade() {
     finally { go.textContent = 'Review trade'; void estimateTrade(); } // enabled again only by a valid estimate
   });
   bus.on('portfolio', (p) => { portfolio = p; if (tab === 'trade') void renderTrade(); });
-  bus.on('order', () => { if (tab === 'trade') { trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; void renderTrade(); } });
+  bus.on('order', () => {
+    if (tab !== 'trade') return;
+    trade.fraction = 0; ($('#t-amt') as HTMLInputElement).value = ''; void renderTrade();
+    setTimeout(() => void renderHistory(), 1500); // OKX lists a fill a moment after it happens
+  });
+  $('#hist-more').addEventListener('click', () => void renderHistory(true));
+}
+
+// ---------- history: what was bought, sold and traded, read from OKX (3 months), newest first; tap a row for details
+
+type HistRow = {
+  id: string; cursor: string; kind: 'buy' | 'sell' | 'swap'; time: number; origin: 'app' | 'autobuy' | 'okx-trigger' | 'okx';
+  coin?: string; quote?: string; qty: number; avgPx?: number; usd: number | null; value?: number; fee?: number; feeCcy?: string; feeUsd: number | null;
+  from?: string; to?: string; getQty?: number; rate?: number; legs?: HistRow[];
+};
+const ORIGIN: Record<HistRow['origin'], string> = { app: 'OKX on G2', autobuy: 'Auto-buy', 'okx-trigger': 'OKX trigger order', okx: 'OKX app' };
+/** Day and time in the app's language (the list); made here, not elsewhere, are marked by where they came from. */
+const histWhen = (t: number) => new Date(t).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+let histRows: HistRow[] = [], histMore = false, histSeq = 0, histOpen = '';
+
+async function renderHistory(older = false) {
+  const seq = ++histSeq, list = $('#hist-list');
+  if (!older && !histRows.length) list.replaceChildren(h('li', { class: 'mut' }, 'Loading your trades...'));
+  const after = older ? histRows.at(-1)?.cursor : undefined;
+  const r = await api<{ rows: HistRow[]; more: boolean }>(`/api/history?limit=30${after ? `&after=${encodeURIComponent(after)}` : ''}`).catch((e) => e as Error);
+  if (seq !== histSeq) return;
+  if (r instanceof Error) { if (!histRows.length) list.replaceChildren(h('li', { class: 'mut' }, `Could not read your trades: ${r.message}`)); return; }
+  histRows = older ? [...histRows, ...r.rows.filter((x) => !histRows.some((y) => y.id === x.id))] : r.rows;
+  histMore = r.more && r.rows.length > 0;
+  list.replaceChildren(...(histRows.length ? histRows.map(histLi) : [h('li', { class: 'mut' }, 'No trades yet. What you buy, sell or trade shows here.')]));
+  $('#hist-more').hidden = !histMore;
+}
+
+function histLi(r: HistRow) {
+  const isSwap = r.kind === 'swap';
+  const icons = isSwap ? h('span', { class: 'pair' }, coinIcon(r.from!, 22), coinIcon(r.to!, 22)) : coinIcon(r.coin!, 32);
+  // words and values in their own text nodes: the page translator sees "Bought", not "Bought BTC"
+  const title = isSwap ? h('div', { class: 'what' }, `${r.from} → ${r.to}`) : h('div', { class: 'what' }, r.kind === 'buy' ? 'Bought' : 'Sold', ` ${r.coin}`);
+  const right = isSwap
+    ? h('div', { class: 'amt-r num' }, h('div', {}, `+${qty(r.getQty!)} ${r.to}`), h('small', { class: 'mut' }, `−${qty(r.qty)} ${r.from}`))
+    : h('div', { class: 'amt-r num' }, h('div', {}, `${r.kind === 'buy' ? '+' : '−'}${qty(r.qty)} ${r.coin}`), h('small', { class: 'mut' }, r.usd !== null ? moneyUsd(r.usd) : `${qty(r.value!)} ${r.quote}`));
+  const li = h('li', { role: 'button', tabindex: '0', 'aria-expanded': String(histOpen === r.id) },
+    icons, h('div', { class: 'grow' }, title, h('small', { class: 'mut' }, histWhen(r.time), ...(r.origin === 'app' ? [] : [' · ', ORIGIN[r.origin] ?? r.origin]))), right);
+  const details = () => {
+    const rows: [string, string][] = isSwap
+      ? [['You gave', `${qty(r.qty)} ${r.from}`], ['You got', `${qty(r.getQty!)} ${r.to}`], ['Rate', `1 ${r.from} = ${qty(r.rate!)} ${r.to}`],
+        ...(r.usd !== null ? [['Worth', moneyUsd(r.usd)] as [string, string]] : []),
+        ['Fees', r.feeUsd !== null ? moneyUsd(r.feeUsd) : '—'], ['Route', r.legs!.length > 1 ? 'Two orders through USDT' : 'One order']]
+      : [['Price', r.quote === 'USDT' || r.quote === 'USDC' ? pxUsd(r.avgPx!) : `${fmtSig(r.avgPx!, 6)} ${r.quote}`], ['Amount', `${qty(r.qty)} ${r.coin}`],
+        ['Total', r.usd !== null ? moneyUsd(r.usd) : `${qty(r.value!)} ${r.quote}`],
+        ['Fee', r.fee ? `${fmtSig(r.fee, 4)} ${r.feeCcy}${r.feeUsd !== null && r.feeCcy !== 'USDT' ? ` (${moneyUsd(r.feeUsd)})` : ''}` : '—']];
+    rows.push(['Date', new Date(r.time).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'medium' })], ['OKX order', (r.legs ?? [r]).map((l) => l.id).join(', ')]);
+    return h('dl', { class: 'more' }, ...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', { class: 'num' }, v)]));
+  };
+  if (histOpen === r.id) li.append(details());
+  const toggle = () => { histOpen = histOpen === r.id ? '' : r.id; li.replaceWith(histLi(r)); };
+  li.addEventListener('click', toggle);
+  li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  return li;
 }
 
 // ---------- settings: interface language and the language you speak to the glasses

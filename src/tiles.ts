@@ -2,7 +2,7 @@
 // Same idea as the G2 hub's gallery: 4 per screen (the lens takes 4 images, at most 144 px tall), 136 px squares.
 // White on black; grey becomes a dimmer green on the glasses.
 
-export type Glyph = 'wallet' | 'swap' | 'coins' | 'star' | 'bolt' | 'bell' | 'news' | 'gear' | 'chat' | 'cart' | 'candles' | 'back' | 'eye';
+export type Glyph = 'wallet' | 'swap' | 'coins' | 'star' | 'bolt' | 'bell' | 'news' | 'gear' | 'chat' | 'cart' | 'candles' | 'back' | 'eye' | 'clock';
 export const TILE = 136;
 
 const FONT = 'FunnelSans';
@@ -42,6 +42,14 @@ function glyph(ctx: CanvasRenderingContext2D, g: Glyph, cx: number, cy: number) 
       ctx.lineTo(cx + 19, cy + 14); ctx.lineTo(cx - 19, cy + 14); ctx.closePath();
       ctx.moveTo(cx - 5, cy + 19); ctx.lineTo(cx + 5, cy + 19);
       break;
+    case 'clock': { // history: a clock face whose rim turns back, an arrowhead at its open end
+      const a0 = Math.PI * 0.85, a1 = a0 + Math.PI * 1.7;
+      ctx.arc(cx, cy, 19, a0, a1);
+      const ex = cx + 19 * Math.cos(a0), ey = cy + 19 * Math.sin(a0);
+      ctx.moveTo(ex - 9, ey + 1); ctx.lineTo(ex, ey); ctx.lineTo(ex + 1, ey - 9);
+      ctx.moveTo(cx, cy - 11); ctx.lineTo(cx, cy); ctx.lineTo(cx + 8, cy + 6);
+      break;
+    }
     case 'news': // a page with a headline and lines
       ctx.roundRect(cx - 18, cy - 20, 36, 40, 4);
       ctx.moveTo(cx - 11, cy - 11); ctx.lineTo(cx + 11, cy - 11);

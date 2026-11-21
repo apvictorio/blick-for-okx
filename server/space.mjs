@@ -9,6 +9,7 @@ import { Orders, fmtUsd } from './orders.mjs';
 import { Alerts } from './alerts.mjs';
 import { Triggers } from './triggers.mjs';
 import { Swap } from './swap.mjs';
+import { History } from './history.mjs';
 import { parseIntent, askLine, helpLines, answerOnly } from './intent.mjs';
 import { fetchAnnouncements, relevant } from './announcements.mjs';
 import { news, newsFor, sentiment } from './news.mjs';
@@ -45,7 +46,8 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
 
   // ---------- open apps
   const clients = new Set();
-  const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
+  let history = null; // set below; a trade made here makes the next history read go to OKX again
+  const send = (type, data) => { if (type === 'order') history?.invalidate(); const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
   const lastSent = new Map();
 
   // ---------- settings: interface language, the language spoken to the glasses, display currency
@@ -82,6 +84,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
 
   // ---------- account, orders
   const account = new Account(okx, market);
+  history = new History({ okx, account });
 
   async function placeOrder(body) {
     if (account.mode === 'rehearsal') { const r = account.rehearse(body); send('order', r); return r; }
@@ -430,6 +433,8 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       const offset = Math.max(0, Number(q.get('offset')) || 0), limit = Math.min(500, Number(q.get('limit')) || 500);
       return { total: rows.length, rows: rows.slice(offset, offset + limit).map((c) => ({ ...c, fav: fav.has(c.coin) })) };
     },
+    // what was bought, sold and traded (OKX keeps 3 months), newest first; ?after=<cursor of the last row> for more
+    'GET /api/history': async (_, q) => history.list({ after: q.get('after') || undefined, limit: q.get('limit') }),
     'GET /api/fills': async (_, q) => {
       // your executions on this coin, for markers on the chart
       const coin = String(q.get('coin') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

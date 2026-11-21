@@ -128,13 +128,14 @@ export class Swap {
 
   async legs(p) {
     let usdt = p.usd, gave = p.qty;
+    const legsId = crypto.randomBytes(8).toString('hex'); // the same on both legs: the history shows them as one trade
     if (p.from !== LEG_CASH) {
       const rules = await this.market.rules(`${p.from}-USDT`);
       if (!rules) throw new Error(`${p.from} is not tradable here`);
       const qty = floorTo(p.qty, rules.lotSz);
       if (qty < rules.minSz) throw new Error(`Below the minimum (${rules.minSz} ${p.from})`);
       await this.market.ticker(`${p.from}-USDT`);
-      const sold = await this.place({ instId: `${p.from}-USDT`, tdMode: 'cash', ordType: 'market', side: 'sell', sz: String(qty), tgtCcy: 'base_ccy', banAmend: true, clOrdId: 'g2s' + crypto.randomBytes(8).toString('hex') });
+      const sold = await this.place({ instId: `${p.from}-USDT`, tdMode: 'cash', ordType: 'market', side: 'sell', sz: String(qty), tgtCcy: 'base_ccy', banAmend: true, clOrdId: 'g2s' + legsId });
       // a fill not read back yet ("sent"): count on the price seen now, a little under, rather than $0
       gave = sold.qty > 0 ? sold.qty : qty;
       usdt = sold.usd > 0 ? sold.usd : qty * (await this.usdPx(p.from, 'bid')) * 0.995;
@@ -143,7 +144,7 @@ export class Swap {
     const spend = Math.floor(usdt * 0.999 * 100) / 100; // a little under: the fee came out of the sale
     try {
       await this.market.ticker(`${p.to}-USDT`);
-      const bought = await this.place({ instId: `${p.to}-USDT`, tdMode: 'cash', ordType: 'market', side: 'buy', sz: String(spend), tgtCcy: 'quote_ccy', banAmend: true, clOrdId: 'g2b' + crypto.randomBytes(8).toString('hex') });
+      const bought = await this.place({ instId: `${p.to}-USDT`, tdMode: 'cash', ordType: 'market', side: 'buy', sz: String(spend), tgtCcy: 'quote_ccy', banAmend: true, clOrdId: 'g2b' + legsId });
       return { swapped: true, route: 'legs', from: p.from, to: p.to, gave, got: bought.qty ?? spend / (await this.usdPx(p.to, 'ask')) };
     } catch (e) {
       throw new Error(`Sold ${+gave.toPrecision(6)} ${p.from} for $${usdt.toFixed(2)}, but buying ${p.to} failed: ${e.okxMsg ?? e.message}. The $${usdt.toFixed(2)} is in USDT`);

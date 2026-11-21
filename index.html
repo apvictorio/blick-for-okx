@@ -252,6 +252,13 @@
     .trade .flip { justify-self: center; width: 40px; height: 40px; margin: -16px 0; z-index: 1; border-radius: 99px; border: 4px solid var(--surface); background: var(--raise); color: var(--ink); cursor: pointer; display: grid; place-items: center; }
     .trade .flip svg { width: 18px; height: 18px; transform: rotate(90deg); }
     .btn.wide { width: 100%; height: 48px; font-size: 15px; margin-top: 6px; }
+    .hist li { cursor: pointer; flex-wrap: wrap; }
+    .hist .pair { position: relative; width: 32px; height: 32px; flex: none; }
+    .hist .pair .cav { position: absolute; left: 0; top: 0; } .hist .pair .cav + .cav { left: auto; top: auto; right: 0; bottom: 0; box-shadow: 0 0 0 2px var(--surface); }
+    .hist .amt-r { text-align: right; flex: none; } .hist .amt-r small { display: block; margin-top: 2px; font-size: 12.5px; }
+    .hist .more { flex-basis: 100%; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; padding: 8px 0 2px 42px; font-size: 12.5px; }
+    .hist .more dt { color: var(--mut); } .hist .more dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+    #hist-more { margin-top: 10px; }
 
     /* forms: one field per line, label above, full width */
     .form { display: grid; gap: 14px; }
@@ -496,6 +503,11 @@
             </div>
             <button class="btn buy wide" id="t-go" type="button" disabled>Review trade</button>
             <p class="mut small" id="t-note">You confirm on the glasses or here. OKX Convert when available, otherwise two orders through USDT.</p>
+          </div>
+          <div class="card">
+            <p class="label">History</p>
+            <ul class="plain rules hist" id="hist-list"></ul>
+            <button class="link" id="hist-more" type="button" hidden>Show older</button>
           </div>
         </div>
       </section>
