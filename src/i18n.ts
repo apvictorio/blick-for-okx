@@ -379,6 +379,7 @@ const pt: Dict = {
   "TRADED {a} → {b}": "TROCOU {a} → {b}",
   "BOUGHT {c}": "COMPROU {c}",
   "SOLD {c}": "VENDEU {c}",
+  "{n} more": "mais {n}",
 };
 
 const es: Dict = {
@@ -720,6 +721,7 @@ const es: Dict = {
   "TRADED {a} → {b}": "CAMBIASTE {a} → {b}",
   "BOUGHT {c}": "COMPRASTE {c}",
   "SOLD {c}": "VENDISTE {c}",
+  "{n} more": "{n} más",
 };
 
 const DICTS: Record<Exclude<Lang, 'en'>, Dict> = { pt, es, zh, fr, it, de, tr: tr_, ru, vi, id };

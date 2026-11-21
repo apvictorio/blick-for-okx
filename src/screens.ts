@@ -82,8 +82,17 @@ export class Screens {
   /** Other bridge calls (microphone) go through the same queue as drawing. */
   run<T>(fn: () => Promise<T>): Promise<T> { return this.call(fn); }
 
+  private lastRaw: Record<string, string> = {};
+
+  /** The next show() rebuilds the whole page (a new language: the menu labels go out only with a rebuild). */
+  forget() { this.current = ''; }
+
+  /** The page on the glasses again from its English texts, in the interface language now (a note, a text page). */
+  async refresh() { if (this.layout) { this.forget(); await this.show(this.layout, this.lastRaw); } }
+
   /** Same layout: only changed texts are sent (~50-95 ms each, no flicker). New layout: page rebuilt (~100 ms) and images resent. */
   async show(l: Layout, raw: Record<string, string>) {
+    this.lastRaw = raw;
     // every text goes out in the interface language (i18n.ts), then through the G2 font filter
     const asIs = new Set(l.boxes.filter((b) => b.asIs).map((b) => b.name));
     const texts = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, lensSafe(asIs.has(k) ? v : tr(v))]));

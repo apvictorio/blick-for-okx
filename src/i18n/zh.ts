@@ -488,5 +488,6 @@ const dict: Record<string, string> = {
   "TRADED {a} → {b}": "兑换 {a} → {b}",
   "BOUGHT {c}": "买入 {c}",
   "SOLD {c}": "卖出 {c}",
+  "{n} more": "还有 {n} 个",
 };
 export default dict;

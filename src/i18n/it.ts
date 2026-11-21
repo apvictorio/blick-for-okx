@@ -488,5 +488,6 @@ const dict: Record<string, string> = {
   "TRADED {a} → {b}": "SCAMBIATO {a} → {b}",
   "BOUGHT {c}": "COMPRATO {c}",
   "SOLD {c}": "VENDUTO {c}",
+  "{n} more": "altre {n}",
 };
 export default dict;
