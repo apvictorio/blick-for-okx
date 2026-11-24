@@ -156,7 +156,11 @@
     .coin small { display: block; font-size: 12.5px; }
     .cav { width: 32px; height: 32px; border-radius: 99px; background: var(--container); display: grid; place-items: center; font-size: 10.5px; font-weight: 700; color: var(--ink2); flex: none; overflow: hidden; }
     .cav img { width: 100%; height: 100%; display: block; }
-    #chart-coin { display: inline-flex; align-items: center; gap: 8px; }
+    .coin-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 12px; margin: 0 0 14px; }
+    #chart-coin { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-size: 22px; letter-spacing: -.02em; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px; }
+    .card-head .label { margin: 0; }
+    .kind-row { margin-bottom: 12px; }
 
     .seg-group { display: inline-flex; padding: 3px; border-radius: 99px; background: var(--raise); gap: 2px; }
     /* Chart: the coins you hold + your watchlist; a swipe row as wide as the screen, never wider (with many favorites
@@ -275,7 +279,6 @@
     .gear:hover { color: var(--ink); background: var(--hover); }
     .gear[aria-current="true"] { background: var(--raise); color: var(--ink); }
     .tabs2 { margin: -6px 0 16px; }
-    .chart-ph { flex-wrap: wrap; row-gap: 10px; }
     .tabs2 .seg[aria-current="true"] { background: var(--ink); color: var(--on-ink); }
     .seg-group.wide { display: flex; } .seg-group.wide .seg { flex: 1; }
     .field { width: 100%; height: 42px; border-radius: 12px; border: 1px solid var(--line2); background: var(--container); color: var(--ink); padding: 0 12px; font: inherit; }
@@ -413,8 +416,9 @@
 
       <!-- Chart -->
       <section data-view="chart" hidden>
+        <div class="ph"><h1>Markets</h1></div>
         <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="markets">Markets</button><button class="seg" data-tab="chart">Chart</button></div>
-        <div class="ph chart-ph"><h1 id="chart-coin">Chart</h1><div class="seg-group" id="coin-picker" role="tablist" aria-label="Coin"></div></div>
+        <div class="coin-head"><h2 id="chart-coin">Chart</h2><div class="seg-group" id="coin-picker" role="tablist" aria-label="Coin"></div></div>
         <div class="grid">
           <div class="card">
             <div class="row" style="justify-content:space-between">
@@ -440,11 +444,11 @@
 
       <!-- Alerts -->
       <section data-view="markets" hidden>
-        <div class="ph"><h1>Markets</h1><span class="pill">Watchlist shows on your glasses</span></div>
+        <div class="ph"><h1>Markets</h1></div>
         <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="markets">Markets</button><button class="seg" data-tab="chart">Chart</button></div>
         <div class="grid">
           <div class="card">
-            <p class="label">Your watchlist</p>
+            <div class="card-head"><p class="label">Your watchlist</p><span class="pill">Watchlist shows on your glasses</span></div>
             <ul class="plain coins" id="watch-list"></ul>
           </div>
           <div class="card">
@@ -470,11 +474,11 @@
 
       <!-- Auto-buy: a market buy the server places when the price crosses your level, once -->
       <section data-view="auto" hidden>
-        <div class="ph"><h1>Alerts</h1><span class="pill" id="auto-mode">Trigger orders on OKX</span></div>
+        <div class="ph"><h1>Alerts</h1></div>
         <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="alerts">Alerts</button><button class="seg" data-tab="auto">Auto-buy</button></div>
         <div class="grid">
           <div class="card">
-            <p class="label" id="auto-title">New auto-buy</p>
+            <div class="card-head"><p class="label" id="auto-title">New auto-buy</p><span class="pill" id="auto-mode">Trigger orders on OKX</span></div>
             <form id="auto-form" class="form" novalidate>
               <div class="fld"><span class="lab">Coin</span><button type="button" class="coin-btn" id="auto-coin-btn" aria-haspopup="dialog"></button><select name="coin" hidden></select></div>
               <div class="fld"><span class="lab">Amount to buy</span><div class="inp"><input name="usd" type="number" step="any" min="1" placeholder="100" inputmode="decimal" aria-label="Amount to buy, USD" /><span class="suffix">USD</span></div></div>
@@ -498,14 +502,12 @@
       </section>
 
       <section data-view="alerts" hidden>
-        <div class="ph"><h1>Alerts</h1><span class="pill">Shown on your glasses</span></div>
+        <div class="ph"><h1>Alerts</h1></div>
         <div class="seg-group tabs2" role="tablist"><button class="seg" data-tab="alerts">Alerts</button><button class="seg" data-tab="auto">Auto-buy</button></div>
         <div class="grid">
           <div class="card">
-            <div class="row" style="justify-content:space-between">
-              <p class="label" id="alert-title" style="margin:0">New alert</p>
-              <div class="seg-group" id="alert-kind"><button type="button" class="seg" data-kind="price" aria-pressed="true">Price crosses</button><button type="button" class="seg" data-kind="move">Moves %</button></div>
-            </div>
+            <div class="card-head"><p class="label" id="alert-title">New alert</p><span class="pill">Shown on your glasses</span></div>
+            <div class="seg-group kind-row" id="alert-kind"><button type="button" class="seg" data-kind="price" aria-pressed="true">Price crosses</button><button type="button" class="seg" data-kind="move">Moves %</button></div>
             <form id="alert-form" class="form" novalidate>
               <div class="fld"><span class="lab">Coin</span><button type="button" class="coin-btn" id="alert-coin-btn" aria-haspopup="dialog"></button><select name="coin" hidden></select></div>
               <div class="fld" data-for="price"><span class="lab">When the price</span>
