@@ -28,7 +28,6 @@ const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 export function initTopbar(o: { lang: () => string; setLang: (l: Lang) => void; onTheme: (t: Theme) => void }) {
   const themeBtn = document.getElementById('theme-btn') as HTMLButtonElement;
   const langBtn = document.getElementById('lang-btn') as HTMLButtonElement;
-  const flag = langBtn.querySelector('img') as HTMLImageElement;
 
   // ---- screen mode: the button shows where a tap goes (sun = to light, moon = to dark)
   const drawTheme = () => {
@@ -46,7 +45,15 @@ export function initTopbar(o: { lang: () => string; setLang: (l: Lang) => void; 
   };
   drawTheme();
 
-  // ---- language: the flag of the one in use; a tap opens all of them
+  return wireLang(langBtn, o);
+}
+
+/**
+ * A round flag button for the language: shows the one in use, a tap opens all of them. Used left of the gear and
+ * on the sign-in pages (before there is an account to save the choice in).
+ */
+export function wireLang(langBtn: HTMLButtonElement, o: { lang: () => string; setLang: (l: Lang) => void }) {
+  const flag = langBtn.querySelector('img') as HTMLImageElement;
   const drawFlag = () => {
     const l = (LANGS as string[]).includes(o.lang()) ? (o.lang() as Lang) : 'en';
     flag.src = FLAG[l];

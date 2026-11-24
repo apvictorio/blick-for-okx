@@ -3,7 +3,8 @@
 // The glasses have no keyboard: the lens only says to use the phone. The phone screen and the lens are one page, so
 // one session (a bearer token, src/config.ts) serves both.
 import { call, getToken, setToken } from './config';
-import { tr } from './i18n';
+import { tr, setLang, getLang } from './i18n';
+import { wireLang } from './topbar';
 import { bus } from './bus';
 import { MARK_SVG } from './mark';
 import { parseCreds, pickPhoto, readQr, scanLive } from './qrscan';
@@ -108,14 +109,23 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
   if (!s) return false;
   if ((s as any).signedIn) return true;
   if (getToken()) setToken(''); // expired or revoked
-  onLens('Sign in on the phone');
+  let lensText = 'Sign in on the phone';
+  onLens(lensText);
   document.body.classList.add('locked');
   const page = h('div', { class: 'auth', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'auth-title' });
   document.body.append(page);
   let email = ''; // carried between the pages, so it is typed once
+  // the language, before there is an account: this page and the lens change at once; signing in or up saves it
+  let chosen: string | null = null;
+  const langBtn = h('button', { type: 'button', class: 'tool auth-lang', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('img', { alt: '' })) as HTMLButtonElement;
+  const flag = wireLang(langBtn, { lang: () => getLang(), setLang: (l) => { chosen = l; setLang(l); flag.drawFlag(); onLens(lensText); } });
 
   return new Promise<boolean>((done) => {
-    const finish = (token: string) => { setToken(token); page.remove(); document.body.classList.remove('locked'); done(true); };
+    const finish = async (token: string) => {
+      setToken(token);
+      if (chosen) await post('/api/settings', { lang: chosen }); // the account takes the language picked here
+      page.remove(); document.body.classList.remove('locked'); done(true);
+    };
 
     /** One page: title, line under it, fields, message, main button, and links under it. */
     const view = (title: string, sub: string, fields: Node[], button: string, links: Node[] = []) => {
@@ -128,7 +138,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
         ...fields, msg, go,
         ...(links.length ? [h('div', { class: 'auth-links' }, ...links)] : []),
       ) as HTMLFormElement;
-      page.replaceChildren(form);
+      page.replaceChildren(langBtn, form);
       const first = [...form.querySelectorAll('input')].find((i) => !i.value) ?? form.querySelector('input');
       first?.focus();
       return { form, go, fb: feedback(msg, go) };
@@ -170,7 +180,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
         if (pw.input.value !== pw2.input.value) { fb.say("The two passwords don't match"); return pw2.input.focus(); }
         email = em.input.value.trim();
         const r = await busy(go, post('/api/auth/signup', { email, password: pw.input.value }));
-        if (r.ok && r.token) return finish(r.token);
+        if (r.ok && r.token) { chosen ??= getLang(); return finish(r.token); } // a new account starts in the language on screen
         fb.say(r.error ?? 'Something went wrong');
       };
     };

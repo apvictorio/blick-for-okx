@@ -52,7 +52,8 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
 
   // ---------- settings: interface language, the language spoken to the glasses, display currency
   const SETTINGS_FILE = path.join(dir, 'settings.json');
-  const DEFAULT_SETTINGS = { lang: 'en', voice: LANGS_UI.includes(stt.LANG_CODE) ? stt.LANG_CODE : 'app', currency: 'USD', maxOrderUsd: null };
+  // the voice follows the app's language until the person picks another (not this server's STT_LANG)
+  const DEFAULT_SETTINGS = { lang: 'en', voice: 'app', currency: 'USD', maxOrderUsd: null };
   let settings = (() => { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } })();
   const uiLang = () => (SAY_LANGS.includes(settings.lang) ? settings.lang : 'en');
   const voiceLang = () => (settings.voice === 'app' ? settings.lang : settings.voice);
