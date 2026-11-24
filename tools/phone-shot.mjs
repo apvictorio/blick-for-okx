@@ -1,6 +1,7 @@
 // Screenshot of the phone panel as a phone sees it (headless Chrome, mobile emulation), plus a check that nothing
 // makes the page wider than the screen. Doesn't touch any open browser.
 // Usage: node tools/phone-shot.mjs <url> <out.png> [width=390] [height=1400] [js to run first, e.g. clicks] [ms to wait after it]
+// CHROME_ARGS='<flags>' adds Chrome flags (e.g. a fake camera: --use-fake-device-for-media-stream --use-file-for-fake-video-capture=x.y4m).
 // PRELOAD=<js> runs before the page's own scripts (e.g. a session token in localStorage, so the app opens signed in).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import path from 'node:path';
 const [url, out, width = '390', height = '1400', script = '', after = '1500'] = process.argv.slice(2);
 const port = 9300 + Math.floor(Math.random() * 400);
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'okxg2-shot-'));
-const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn('google-chrome', ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, ...(process.env.CHROME_ARGS ? process.env.CHROME_ARGS.split(' ') : []), 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let target;
 for (let i = 0; i < 50 && !target; i++) { await sleep(200); target = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === 'page')).catch(() => null); }

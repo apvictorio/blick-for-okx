@@ -81,6 +81,7 @@ const pt: Dict = {
   'Type the code from the email and choose a new password.': 'Digite o código do e-mail e escolha uma senha nova.',
   'Signed in as {e}': 'Conectado como {e}', 'OKX demo account connected': 'Conta demo da OKX conectada',
   // ---- setup guide (src/setup.ts) and the lens without a key (main.ts setupLens)
+  'Point at the QR code on the computer': 'Aponte para o QR code no computador', 'This QR code is not an OKX API key': 'Este QR code não é de uma chave de API da OKX',
   'Tap to enlarge': 'Toque para ampliar',
   'The pictures show okx.com in English (switch with the globe icon, top right).': 'As imagens mostram a okx.com em inglês. Para ver os mesmos nomes, troque o idioma no ícone do globo, no canto de cima à direita.',
   'On a computer, open okx.com and sign in (no account yet? Sign up there, it is free). In the top menu, open Trade.': 'No computador, abra okx.com e entre na sua conta (ainda não tem? Crie lá, é grátis). No menu de cima, abra Trade.',
@@ -503,6 +504,7 @@ const es: Dict = {
   'Type the code from the email and choose a new password.': 'Escribe el código del correo y elige una contraseña nueva.',
   'Signed in as {e}': 'Sesión iniciada como {e}', 'OKX demo account connected': 'Cuenta demo de OKX conectada',
   // ---- setup guide (src/setup.ts) and the lens without a key (main.ts setupLens)
+  'Point at the QR code on the computer': 'Apunta al código QR del ordenador', 'This QR code is not an OKX API key': 'Este código QR no es una clave API de OKX',
   'Tap to enlarge': 'Toca para ampliar',
   'The pictures show okx.com in English (switch with the globe icon, top right).': 'Las imágenes muestran okx.com en inglés. Para ver los mismos nombres, cambia el idioma en el icono del globo, arriba a la derecha.',
   'On a computer, open okx.com and sign in (no account yet? Sign up there, it is free). In the top menu, open Trade.': 'En el ordenador, abre okx.com e inicia sesión (¿aún no tienes cuenta? Créala allí, es gratis). En el menú de arriba, abre Trade.',

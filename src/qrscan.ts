@@ -69,3 +69,81 @@ export async function readQr(pic: Blob): Promise<string | null> {
     return null;
   } finally { bmp.close(); }
 }
+
+/**
+ * The camera live, full screen, reading every few frames until an OKX key's QR code shows up: no photo to take.
+ * 'unavailable' when this page can't open the camera (the Even app's WebView may not let it; then the caller takes a
+ * photo through the SDK instead). Labels come in English and are translated by the page (i18n watches the DOM).
+ */
+export async function scanLive(): Promise<{ creds: OkxCreds } | 'cancel' | 'unavailable'> {
+  if (!navigator.mediaDevices?.getUserMedia) return 'unavailable';
+  let stream: MediaStream;
+  try {
+    // a host that never answers the permission request would leave this hanging: give up after a while
+    stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error('no answer')), 15_000)),
+    ]);
+  } catch { return 'unavailable'; }
+
+  const video = document.createElement('video');
+  video.setAttribute('playsinline', ''); video.muted = true; video.srcObject = stream;
+  const hint = document.createElement('p');
+  hint.className = 'qr-hint';
+  hint.textContent = 'Point at the QR code on the computer';
+  const close = document.createElement('button');
+  close.type = 'button'; close.className = 'btn qr-close'; close.textContent = 'Cancel';
+  const frame = document.createElement('div'); frame.className = 'qr-frame';
+  const box = document.createElement('div');
+  box.className = 'qr-live'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Scan the QR code');
+  box.append(video, frame, hint, close);
+  document.body.append(box);
+
+  const BD = (window as any).BarcodeDetector;
+  let detector: any = null;
+  if (BD) { try { detector = new BD({ formats: ['qr_code'] }); } catch { /* not supported here */ } }
+  const jsQR = detector ? null : (await import('jsqr')).default;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+
+  /** One frame: the phone's own reader on the whole picture, or jsQR on the middle square (where the frame is). */
+  const read = async (): Promise<string | null> => {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return null;
+    if (detector) { const f = await detector.detect(video).catch(() => []); return f[0]?.rawValue ?? null; }
+    const side = Math.min(w, h) * 0.8;
+    const k = Math.min(1, 720 / side);
+    canvas.width = canvas.height = Math.round(side * k);
+    ctx.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+    const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return jsQR!(px.data, px.width, px.height, { inversionAttempts: 'attemptBoth' })?.data ?? null;
+  };
+
+  return new Promise((resolve) => {
+    let over = false;
+    const end = (r: { creds: OkxCreds } | 'cancel') => {
+      if (over) return;
+      over = true;
+      stream.getTracks().forEach((t) => t.stop());
+      box.remove();
+      document.removeEventListener('visibilitychange', away);
+      resolve(r);
+    };
+    const away = () => { if (document.hidden) end('cancel'); }; // the camera never stays on behind the app's back
+    document.addEventListener('visibilitychange', away);
+    close.onclick = () => end('cancel');
+    void video.play().catch(() => {});
+    const tick = async () => {
+      if (over) return;
+      const text = await read().catch(() => null);
+      if (over) return;
+      if (text) {
+        const c = parseCreds(text);
+        if (c) { navigator.vibrate?.(60); return end({ creds: c }); }
+        hint.textContent = 'This QR code is not an OKX API key';
+      }
+      setTimeout(() => void tick(), 120); // about 6 reads a second: quick, without heating the phone
+    };
+    void tick();
+  });
+}

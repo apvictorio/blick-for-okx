@@ -5,7 +5,7 @@
 import { call, getToken, setToken } from './config';
 import { tr } from './i18n';
 import { MARK_SVG } from './mark';
-import { parseCreds, pickPhoto, readQr } from './qrscan';
+import { parseCreds, pickPhoto, readQr, scanLive } from './qrscan';
 import qrcode from 'qrcode-generator';
 
 /**
@@ -307,6 +307,14 @@ export function okxCard(connected: boolean, inGuide = false): HTMLElement {
   };
   const scan = async (from: 'camera' | 'album', b: HTMLButtonElement) => {
     msg.textContent = ''; msg.classList.remove('ok');
+    // the camera live first (reads by itself, nothing to press); a photo when this page can't open it
+    if (from === 'camera') {
+      b.disabled = true;
+      const live = await scanLive().catch(() => 'unavailable' as const);
+      b.disabled = false;
+      if (live === 'cancel') return;
+      if (live !== 'unavailable') return fill(live.creds, 'API key and Secret key filled in from the QR code. Now type your passphrase.');
+    }
     const pic = await pickPhoto(from).catch(() => null);
     if (!pic) return;
     b.disabled = true; msg.textContent = 'Reading the QR code...';
