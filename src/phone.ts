@@ -8,6 +8,7 @@ import {
 import { api, bus, type Portfolio, type Row } from './bus';
 import { signOut, mountAccount } from './auth';
 import { mountSetup } from './setup';
+import { initTopbar } from './topbar';
 import { url } from './config';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
@@ -169,6 +170,19 @@ function renderPortfolio() {
 }
 
 // ---------- chart
+
+/** The chart takes its colours when it is made: a new screen mode gives them again and redraws what is on it. */
+function recolorChart() {
+  if (!chart || !candles) return;
+  chart.applyOptions({
+    layout: { textColor: css('--mut') },
+    grid: { vertLines: { color: css('--grid') }, horzLines: { color: css('--grid') } },
+    crosshair: { horzLine: { labelBackgroundColor: css('--container') }, vertLine: { labelBackgroundColor: css('--container') } },
+  });
+  candles.applyOptions({ upColor: css('--up'), downColor: css('--down'), wickUpColor: css('--up'), wickDownColor: css('--down') });
+  trendSeries?.applyOptions({ color: css('--ink2') });
+  if (tab === 'chart') void loadChart();
+}
 
 function ensureChart() {
   if (chart) return;
@@ -1054,10 +1068,12 @@ function initSettings() {
     toast(settings.maxOrderUsd ? `Limit per trade: ${moneyUsd(settings.maxOrderUsd)}` : 'No limit per trade');
   });
   void api<string[]>('/api/currencies').then((c) => { currencies = c; renderSettings(); }).catch(() => {});
+  // left of the gear: screen mode and the language flag (the same language setting as here)
+  const top = initTopbar({ lang: () => settings?.lang ?? document.documentElement.lang ?? 'en', setLang: (lang) => void save({ lang }), onTheme: recolorChart });
   // the display currency changed: every number on screen again
   bus.on('fx', () => { renderPortfolio(); if (tab === 'chart') { void loadChart(); } if (tab === 'markets') void renderMarkets(); if (tab === 'trade') void renderTrade(); alertHint(); autoHint(); });
   bus.on('settings', (s) => {
-    settings = s; renderSettings();
+    settings = s; renderSettings(); top.drawFlag();
     // numbers already on screen were written in the old language: draw the open forms and tab again
     setTimeout(() => { alertHint(); autoHint(); if (tab === 'trade') void renderTrade(); if (tab === 'markets') void renderMarkets(); if (tab === 'chart') { renderChartHeader(); renderPosition(); } }, 0);
   });
