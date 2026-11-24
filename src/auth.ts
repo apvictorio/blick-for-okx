@@ -5,6 +5,7 @@
 import { call, getToken, setToken } from './config';
 import { tr } from './i18n';
 import { MARK_SVG } from './mark';
+import { parseCreds, pickPhoto, readQr } from './qrscan';
 import qrcode from 'qrcode-generator';
 
 /**
@@ -297,11 +298,44 @@ export function okxCard(connected: boolean, inGuide = false): HTMLElement {
   };
   const key = field('okx-key', 'API key'), sec = field('okx-secret', 'Secret key', 'password'), pass = field('okx-pass', 'Passphrase', 'password');
   const go = h('button', { type: 'submit', class: 'btn buy' }, 'Connect OKX') as HTMLButtonElement;
+  // the QR code OKX shows with a new key fills the key and the secret; the passphrase is typed (it is not in the QR)
+  const fill = (c: { key: string; secret: string; passphrase?: string }, how: string) => {
+    key.input.value = c.key; sec.input.value = c.secret;
+    if (c.passphrase) pass.input.value = c.passphrase;
+    msg.textContent = how; msg.classList.add('ok');
+    (c.passphrase ? go : pass.input).focus();
+  };
+  const scan = async (from: 'camera' | 'album', b: HTMLButtonElement) => {
+    msg.textContent = ''; msg.classList.remove('ok');
+    const pic = await pickPhoto(from).catch(() => null);
+    if (!pic) return;
+    b.disabled = true; msg.textContent = 'Reading the QR code...';
+    const text = await readQr(pic).catch(() => null);
+    b.disabled = false;
+    if (!text) { msg.textContent = 'No QR code found in this picture. Get close, so the QR code fills most of the photo, and try again.'; return; }
+    const c = parseCreds(text);
+    if (!c) { msg.textContent = 'This QR code is not an OKX API key. Scan the one OKX shows next to your new key.'; return; }
+    fill(c, 'API key and Secret key filled in from the QR code. Now type your passphrase.');
+  };
+  const cam = h('button', { type: 'button', class: 'btn scan-btn' }, 'Scan the QR code') as HTMLButtonElement;
+  const pic = h('button', { type: 'button', class: 'btn ghost scan-btn' }, 'Use a screenshot') as HTMLButtonElement;
+  cam.onclick = () => void scan('camera', cam);
+  pic.onclick = () => void scan('album', pic);
+  // "Copy credentials" on OKX copies both codes together: pasted into API key, they go to their own fields
+  key.input.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text') ?? '';
+    const c = text.trim().length > 40 ? parseCreds(text) : null;
+    if (!c) return;
+    e.preventDefault();
+    fill(c, 'API key and Secret key pasted. Now type your passphrase.');
+  });
   const form = h('form', { class: 'form acct-form', novalidate: '' },
-    inGuide ? '' : h('p', { class: 'mut small' }, 'On okx.com: Trade > Demo trading, then your profile > Demo Trading API > Create. Turn on Read and Trade only (never Withdraw).'),
+    inGuide ? '' : h('p', { class: 'mut small' }, 'On okx.com: Trade > Demo trading, then your profile > Demo Trading API > Create V5 API key for demo trading. Tick Trade and Spot, never Withdraw.'),
+    h('div', { class: 'scan-row' }, cam, pic),
+    h('p', { class: 'mut small' }, 'The picture is read on this phone and never sent anywhere.'),
     key.el, sec.el, pass.el, msg, go) as HTMLFormElement;
   form.onsubmit = async (e) => {
-    e.preventDefault(); msg.textContent = '';
+    e.preventDefault(); msg.textContent = ''; msg.classList.remove('ok');
     const empty = [key, sec, pass].find((f) => !f.input.value.trim());
     if (empty) return empty.input.focus();
     go.disabled = true; msg.textContent = 'Checking the key with OKX...';

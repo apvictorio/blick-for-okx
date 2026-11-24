@@ -1490,6 +1490,10 @@ async function start() {
     hasMic: () => Boolean(bridge),
     setAmount, submitAmount: () => void submitAmount(), closeAmount,
     showPreview: (r) => handleResult(r),
+    photo: bridge ? async (from) => {
+      const a = await (from === 'camera' ? bridge!.captureImageFromCamera() : bridge!.pickImageFromAlbum());
+      return a ? { base64: a.base64, mimeType: a.mimeType || 'image/jpeg' } : null;
+    } : undefined,
     amountFor: (side, ccy) => { coin = { ccy, from: rowOf(ccy) ? 'ASSETS' : 'MARKET' }; reading = null; void openAmount(side); },
     focusCoin: (ccy) => { if (screen === 'HOME' || screen === 'ASSETS' || screen === 'COIN') void openCoin(ccy, rowOf(ccy) ? 'ASSETS' : 'MARKET'); },
   };

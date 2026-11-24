@@ -17,6 +17,7 @@
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",
     "@huggingface/transformers": "4.3.2",
+    "jsqr": "^1.4.0",
     "lightweight-charts": "5.2.1",
     "qrcode-generator": "^2.0.4"
   },

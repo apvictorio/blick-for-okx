@@ -80,6 +80,13 @@
     .setup-shot { margin: 12px 0 0; }
     .setup-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
     .setup-help summary { cursor: pointer; font-weight: 500; }
+    .setup-shot img { cursor: zoom-in; }
+    .setup-shot figcaption { margin-top: 6px; text-align: right; }
+    .shot-zoom { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.92); overflow: auto; display: flex; align-items: center; cursor: zoom-out; }
+    .shot-zoom img { flex: none; width: max(100vw, 900px); height: auto; margin: auto; }
+    .scan-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .scan-row .btn { flex: 1 1 150px; height: 46px; color: var(--ink); }
+    .scan-row .btn.ghost { background: none; }
     .acct-okx { margin: 14px 0 6px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
     .acct-status { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-weight: 600; }
     .acct-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut2); flex: none; }
@@ -87,6 +94,7 @@
     .acct-more { margin-top: 12px; }
     .acct-more summary { cursor: pointer; color: var(--ink2); padding: 6px 0; }
     .acct-form .auth-msg { min-height: 0; }
+    .auth-msg.ok { color: var(--lime); }
 
     /* shell: sidebar on desktop, bottom tabs on phone */
     .app { display: flex; min-height: 100vh; }

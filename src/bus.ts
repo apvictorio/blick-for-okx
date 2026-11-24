@@ -47,6 +47,8 @@ export type Actions = {
   amountFor(side: 'buy' | 'sell', ccy: string): void; // open the amount screen for a coin (from the phone chart)
   /** a preview made on the phone (a trade): shown on the lens and the phone, confirmed on either */
   showPreview(r: unknown): Promise<void>;
+  /** inside the Even app only: a photo from the phone camera or its gallery (SDK), as base64 */
+  photo?(from: 'camera' | 'album'): Promise<{ base64: string; mimeType: string } | null>;
 };
 
 const target = new EventTarget();

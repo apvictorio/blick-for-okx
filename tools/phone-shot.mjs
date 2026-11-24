@@ -1,6 +1,7 @@
 // Screenshot of the phone panel as a phone sees it (headless Chrome, mobile emulation), plus a check that nothing
 // makes the page wider than the screen. Doesn't touch any open browser.
 // Usage: node tools/phone-shot.mjs <url> <out.png> [width=390] [height=1400] [js to run first, e.g. clicks] [ms to wait after it]
+// PRELOAD=<js> runs before the page's own scripts (e.g. a session token in localStorage, so the app opens signed in).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,6 +22,7 @@ const cdp = (method, params = {}) => new Promise((r) => { const id = ++seq; wait
 await cdp('Emulation.setDeviceMetricsOverride', { width: +width, height: +height, deviceScaleFactor: 2, mobile: true });
 await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
 await cdp('Page.enable');
+if (process.env.PRELOAD) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: process.env.PRELOAD });
 await cdp('Page.navigate', { url });
 await sleep(6000);
 const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, returnByValue: true })).result?.result?.value;

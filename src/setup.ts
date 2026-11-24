@@ -2,8 +2,8 @@
 // OKX Demo Trading API key and ends with the fields to paste it. Once the key is connected the server tells every
 // open app to reload, and the whole app opens instead of this (phone.ts applyMode).
 //
-// Screenshots: public/tutorial/step-<n>.png, taken from okx.com in English. A step whose picture is missing shows
-// its text only, so the guide works before (and without) them.
+// Pictures: public/tutorial/step-<n>.webp, made by tools/tutorial-shots.py from okx.com screenshots (what to click
+// outlined, anything private hidden). A step whose picture is missing shows its text only.
 import { okxCard } from './auth';
 
 const h = (tag: string, attrs: Record<string, string> = {}, ...kids: (Node | string)[]) => {
@@ -18,43 +18,60 @@ type Step = { title: string; text: string[]; points?: string[]; link?: { href: s
 const STEPS: Step[] = [
   {
     title: 'Sign in to OKX',
-    text: ['Open okx.com in a browser, on a computer or on this phone, and sign in. No OKX account yet? Sign up there first, it is free.'],
+    text: ['On a computer, open okx.com and sign in (no account yet? Sign up there, it is free). In the top menu, open Trade.'],
     link: { href: 'https://www.okx.com', label: 'Open okx.com' },
     shot: 1,
   },
   {
-    title: 'Switch to Demo Trading',
-    text: ['In the top menu open Trade, then Demo trading. OKX switches to a practice account with test money, separate from your real one.'],
+    title: 'Switch to Demo trading',
+    text: ['In the Trade menu, click Demo trading. A Demo trading tag shows next to the OKX logo: you are in the practice account, with test money.'],
     shot: 2,
   },
   {
     title: 'Open Demo Trading API',
-    text: ['Still in Demo Trading, open your profile (top right), then Demo Trading API, then Create Demo Trading API key.'],
+    text: ['Click the profile icon (top right) and choose Demo Trading API.'],
     shot: 3,
+  },
+  {
+    title: 'Create the key',
+    text: ['Click Create V5 API key for demo trading.'],
+    shot: 4,
   },
   {
     title: 'Fill in the form',
     text: ['Set it up like this:'],
     points: [
-      'Name: anything, for example OKX on G2.',
-      'Permissions: turn on Read and Trade. Leave Withdraw off: the app refuses keys that can withdraw.',
-      'Coins: pick the ones you want to trade from the glasses. The key only trades the coins you pick.',
-      'IP address: leave it empty. Demo keys never expire.',
-      'Passphrase: make one up and write it down. OKX cannot show it to you again.',
+      'API key name: anything, for example G2.',
+      'Used for: API trading.',
+      'Permissions: tick Trade (Read is always on). Never tick Withdraw: the app refuses keys that can withdraw.',
+      'Markets: tick Spot. Crypto: leave All.',
+      'Trusted IP addresses: leave it off. Demo trading keys never expire.',
+      'Passphrase: 8 to 32 characters, with an uppercase letter, a lowercase letter, a number and a symbol. Write it down: OKX cannot show it again.',
     ],
-    shot: 4,
+    shot: 5,
   },
   {
-    title: 'Confirm and copy',
-    text: ['Confirm with your OKX verification code. OKX then shows the API key and the Secret key: copy both and keep them with the passphrase.'],
-    shot: 5,
+    title: 'Submit',
+    text: ['Click Submit all. OKX may ask for your verification code.'],
+    shot: 6,
+  },
+  {
+    title: 'Your key is ready',
+    text: ['OKX shows the API key, the Secret key and a QR code with both. Keep this window open on the computer.'],
+    shot: 7,
   },
 ];
 
 function figure(n: number): HTMLElement {
-  const img = h('img', { src: `/tutorial/step-${n}.png`, alt: '', loading: 'lazy', decoding: 'async' }) as HTMLImageElement;
-  const fig = h('figure', { class: 'setup-shot' }, img);
+  const img = h('img', { src: `/tutorial/step-${n}.webp`, alt: '', loading: 'lazy', decoding: 'async' }) as HTMLImageElement;
+  const fig = h('figure', { class: 'setup-shot' }, img, h('figcaption', { class: 'mut small' }, 'Tap to enlarge'));
   img.onerror = () => fig.remove(); // no screenshot for this step yet: text only
+  // on a phone the okx.com text is small: a tap shows the picture at full size (scroll sideways), another tap closes
+  img.onclick = () => {
+    const big = h('div', { class: 'shot-zoom', role: 'dialog', 'aria-label': 'Picture' }, h('img', { src: img.src, alt: '' }));
+    big.onclick = () => big.remove();
+    document.body.append(big);
+  };
   return fig;
 }
 
@@ -62,6 +79,7 @@ export function mountSetup(box: HTMLElement) {
   const intro = h('div', { class: 'card setup-intro' },
     h('p', { class: 'setup-lead' }, 'Connect your OKX account to start'),
     h('p', { class: 'mut' }, 'One time, about 5 minutes. The app trades on OKX Demo Trading: practice money, nothing real.'),
+    h('p', { class: 'mut small' }, 'The pictures show okx.com in English (switch with the globe icon, top right).'),
     h('ul', { class: 'setup-facts' },
       h('li', {}, 'Your key can read and trade. It can never withdraw.'),
       h('li', {}, 'It is stored encrypted and used only to talk to OKX.'),
@@ -80,9 +98,9 @@ export function mountSetup(box: HTMLElement) {
 
   // the last step is the form itself; on a computer the keys can be pasted in this app opened there
   const last = h('li', { class: 'card setup-step' },
-    h('div', { class: 'setup-head' }, h('span', { class: 'setup-n', 'aria-hidden': 'true' }, String(STEPS.length + 1)), h('h2', {}, 'Paste them here')),
-    h('p', {}, 'Paste the three values and tap Connect OKX. The app checks the key with OKX before saving it.'),
-    h('p', { class: 'mut small' }, 'Made the key on a computer? Open {x} there, sign in with the same email and paste them there.'.replace('{x}', location.host)),
+    h('div', { class: 'setup-head' }, h('span', { class: 'setup-n', 'aria-hidden': 'true' }, String(STEPS.length + 1)), h('h2', {}, 'Scan it here')),
+    h('p', {}, 'Tap Scan the QR code and point the phone at the QR code on the computer: the API key and the Secret key fill in. Type your passphrase and tap Connect OKX. The app checks the key with OKX before saving it.'),
+    h('p', { class: 'mut small' }, 'Or open {x} on the computer, sign in with the same email, click Copy credentials on OKX and paste into API key: both fields fill in.'.replace('{x}', location.host)),
     okxCard(false, true));
   list.append(last);
 
