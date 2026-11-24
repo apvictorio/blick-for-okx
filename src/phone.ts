@@ -7,6 +7,7 @@ import {
 } from 'lightweight-charts';
 import { api, bus, type Portfolio, type Row } from './bus';
 import { signOut, mountAccount } from './auth';
+import { mountSetup } from './setup';
 import { url } from './config';
 
 type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
@@ -17,7 +18,7 @@ type Rule = {
   price?: number; repeat?: boolean; pct?: number; window?: '15m' | '1h' | '24h'; usd?: number;
   firedAt?: number; status?: 'waiting' | 'running' | 'done' | 'failed'; result?: { usd: number; qty: number; avgPx: number }; error?: string;
 };
-type Tab = 'portfolio' | 'chart' | 'trade' | 'markets' | 'auto' | 'alerts' | 'news' | 'settings';
+type Tab = 'setup' | 'portfolio' | 'chart' | 'trade' | 'markets' | 'auto' | 'alerts' | 'news' | 'settings';
 
 const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -81,7 +82,25 @@ function edgeFade(row: HTMLElement) {
   row.classList.toggle('fade-r', row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
 }
 
+/**
+ * No OKX key yet: the account sees only the setup guide and Settings, nothing to look at or try until it connects one.
+ * Known from the first portfolio (its mode); until then the page shows no tab at all, so nothing flashes.
+ */
+let setupMode: boolean | null = null;
+function applyMode(mode: Portfolio['mode']) {
+  const on = mode === 'rehearsal';
+  const first = setupMode === null;
+  if (setupMode === on && !first) return;
+  setupMode = on;
+  document.body.classList.toggle('setup-mode', on);
+  document.body.classList.remove('booting');
+  if (on && first) mountSetup($('#setup'));
+  if (on) setTab(tab === 'settings' ? 'settings' : 'setup');
+  else if (tab === 'setup') setTab('portfolio');
+}
+
 function setTab(t: Tab) {
+  if (setupMode && t !== 'setup' && t !== 'settings') t = 'setup';
   // the amount keypad belongs to the screen it was opened on: leaving it closes it (here and on the lens)
   if (padState) bus.actions?.closeAmount();
   tab = t;
@@ -146,7 +165,6 @@ function renderPortfolio() {
     return tr;
   }));
   $('#mode').textContent = portfolio.mode === 'demo' ? 'OKX demo account' : 'Rehearsal · sample portfolio';
-  $('#sample-banner').hidden = portfolio.mode !== 'rehearsal';
   $('#mode').className = `pill ${portfolio.mode}`;
 }
 
@@ -1199,7 +1217,6 @@ export function initPhone() {
   guardLinksOut();
   $('#sign-out').onclick = () => void signOut();
   document.querySelectorAll<HTMLElement>('#news-scope [data-scope]').forEach((b) => (b.onclick = () => { newsScope = b.dataset.scope as 'mine' | 'all'; void renderNews(); }));
-  $('#sample-connect').onclick = () => { setTab('settings'); requestAnimationFrame(() => $('#acct').scrollIntoView({ block: 'start' })); };
   void mountAccount($('#acct'));
   liftFields();
   initTrade();
@@ -1228,6 +1245,7 @@ export function initPhone() {
 
   bus.on('portfolio', (p) => {
     portfolio = p;
+    applyMode(p.mode);
     renderPortfolio();
     if (tab === 'chart') renderPosition();
   });
@@ -1271,6 +1289,8 @@ export function initPhone() {
     const li = h('li', {}, `${new Date().toTimeString().slice(0, 8)}  ${s}`);
     $('#log').prepend(li);
   });
+  // the server never answered: show what there is rather than a blank page
+  setTimeout(() => document.body.classList.remove('booting'), 10_000);
   // ?tab=markets opens a tab directly (handy for checks and links)
   const first = new URLSearchParams(location.search).get('tab') as Tab | null;
   setTab(first && document.querySelector(`[data-tab="${first}"]`) ? first : 'portfolio');

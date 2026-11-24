@@ -272,16 +272,17 @@ async function telegramCard(): Promise<HTMLElement> {
   return box;
 }
 
-function okxCard(connected: boolean): HTMLElement {
+/** The OKX key: connected (with the way out) or the three fields to paste. `inGuide`: inside the setup guide, whose steps already say where the key comes from. */
+export function okxCard(connected: boolean, inGuide = false): HTMLElement {
   const box = h('div', { class: 'acct-okx' });
   const status = h('p', { class: 'acct-status' },
     h('span', { class: `dot ${connected ? 'on' : ''}`, 'aria-hidden': 'true' }),
-    connected ? 'OKX demo account connected' : 'Rehearsal: sample portfolio, nothing is sent to OKX');
+    connected ? 'OKX demo account connected' : 'OKX account not connected yet');
   const msg = h('p', { class: 'auth-msg', role: 'status', 'aria-live': 'polite' });
   if (connected) {
     const off = h('button', { type: 'button', class: 'btn' }, 'Disconnect OKX') as HTMLButtonElement;
     off.onclick = async () => {
-      if (!confirm(tr('Disconnect your OKX demo key? The app goes back to the sample portfolio.'))) return;
+      if (!confirm(tr('Disconnect your OKX demo key? The app goes back to the setup guide.'))) return;
       off.disabled = true;
       const r = await post('/api/okx/disconnect');
       off.disabled = false;
@@ -297,7 +298,7 @@ function okxCard(connected: boolean): HTMLElement {
   const key = field('okx-key', 'API key'), sec = field('okx-secret', 'Secret key', 'password'), pass = field('okx-pass', 'Passphrase', 'password');
   const go = h('button', { type: 'submit', class: 'btn buy' }, 'Connect OKX') as HTMLButtonElement;
   const form = h('form', { class: 'form acct-form', novalidate: '' },
-    h('p', { class: 'mut small' }, 'On okx.com: Trade > Demo trading, then your profile > Demo Trading API > Create. Turn on Read and Trade only (never Withdraw).'),
+    inGuide ? '' : h('p', { class: 'mut small' }, 'On okx.com: Trade > Demo trading, then your profile > Demo Trading API > Create. Turn on Read and Trade only (never Withdraw).'),
     key.el, sec.el, pass.el, msg, go) as HTMLFormElement;
   form.onsubmit = async (e) => {
     e.preventDefault(); msg.textContent = '';

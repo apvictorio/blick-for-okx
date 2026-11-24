@@ -27,7 +27,7 @@ import { ensureSignedIn } from './auth';
 import { call, url } from './config';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ' | 'NEWS' | 'ARTICLE';
+type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ' | 'NEWS' | 'ARTICLE' | 'SETUP';
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => unknown };
@@ -742,6 +742,19 @@ let amount: Amount | null = null;
 const SAMPLE_NOTE = 'Sample portfolio\nConnect your OKX account on the phone to trade';
 const isSample = () => portfolio?.mode === 'rehearsal';
 
+/**
+ * No OKX key yet: the lens says where to go and stays there (the phone shows the setup guide). Connecting the key
+ * reloads the app (server event), which then opens on Home. Only the double tap works: it closes the app.
+ */
+const SETUP_TEXT = 'Connect your OKX account\nOpen this app on your phone\nand follow the steps';
+async function setupLens() {
+  screen = 'SETUP';
+  clearTimeout(note?.timer);
+  note = null;
+  await screens.show(L_BUSY, { card: SETUP_TEXT, foot: '' });
+  animate('done');
+}
+
 function openAmount(side: 'buy' | 'sell'): Promise<void> | void {
   if (!coin) return;
   if (isSample()) { const back: () => unknown = screen === 'ACTIONS' ? () => actions() : () => drawCoin(); return noteThen(SAMPLE_NOTE, back, 'oops', 4000); }
@@ -1153,7 +1166,7 @@ async function openReading(ccy?: string, t?: (typeof TFS)[number]) {
 let rec: { parts: Uint8Array[]; size: number; t0: number; timer?: ReturnType<typeof setTimeout> } | null = null;
 
 async function startListening(source: 'glasses' | 'phone' = 'glasses') {
-  if (!bridge || rec || screen === 'CONFIRM') return; // never talk over an order being confirmed
+  if (!bridge || rec || screen === 'CONFIRM' || screen === 'SETUP') return; // never talk over an order being confirmed
   const me: { parts: Uint8Array[]; size: number; t0: number; timer?: ReturnType<typeof setTimeout> } = { parts: [], size: 0, t0: Date.now() };
   rec = me;
   me.timer = setTimeout(() => void stopListening(), 15_000);
@@ -1240,6 +1253,9 @@ async function menuItem(id: number) {
 
 function gesture(g: Gesture, listIndex?: number) {
   switch (screen) {
+    case 'SETUP':
+      if (g === 'double') bridge ? bridge.shutDownPageContainer(1) : log('(exit dialog on glasses)');
+      return;
     case 'HOME':
       if (g === 'tap') void mainMenu();
       else if (g === 'up' || g === 'down') void assets(true, () => home());
@@ -1375,6 +1391,7 @@ function listen() {
       const a = JSON.parse((e as MessageEvent).data);
       log('ALERT ' + a.text);
       bus.emit('alert', a);
+      if (screen === 'SETUP') return; // alerts left from before the key was removed: the lens stays on the setup screen
       if (screen === 'CONFIRM' || amount || rec || note?.busy) return; // never over a confirm, an amount, the mic or an order going out
       const l = live.get(`${a.coin}-USDT`);
       const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
@@ -1423,6 +1440,7 @@ async function redrawScreen() {
   screens.forget();
   switch (screen) {
     case 'HOME': return home(true);
+    case 'SETUP': return setupLens();
     case 'COIN': return drawCoin(true);
     case 'AMOUNT': return drawAmount(true);
     case 'CONFIRM': return drawConfirm();
@@ -1486,7 +1504,7 @@ async function start() {
   await loadPortfolio();
   void api<MarketCoin[]>('/api/watchlist').then((m) => { market = m; watch = m.map((x) => x.coin); bus.emit('watchlist', watch); }).catch(() => {});
   if (!portfolio) return showNote("Can't reach the server", 'Check that the backend is running', 0, undefined, 'oops');
-  if (isSample()) return noteThen(SAMPLE_NOTE, () => home(), undefined, 5000); // said once on opening, then Home
+  if (isSample()) return setupLens();
   await home();
 }
 
