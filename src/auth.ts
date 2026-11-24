@@ -4,6 +4,7 @@
 // one session (a bearer token, src/config.ts) serves both.
 import { call, getToken, setToken } from './config';
 import { tr } from './i18n';
+import { bus } from './bus';
 import { MARK_SVG } from './mark';
 import { parseCreds, pickPhoto, readQr, scanLive } from './qrscan';
 import qrcode from 'qrcode-generator';
@@ -310,10 +311,13 @@ export function okxCard(connected: boolean, inGuide = false): HTMLElement {
     // the camera live first (reads by itself, nothing to press); a photo when this page can't open it
     if (from === 'camera') {
       b.disabled = true;
-      const live = await scanLive().catch(() => 'unavailable' as const);
+      const live = await scanLive().catch((e) => ({ unavailable: String(e) }));
       b.disabled = false;
       if (live === 'cancel') return;
-      if (live !== 'unavailable') return fill(live.creds, 'API key and Secret key filled in from the QR code. Now type your passphrase.');
+      if ('creds' in live) return fill(live.creds, 'API key and Secret key filled in from the QR code. Now type your passphrase.');
+      // the live camera couldn't open here: say why (it shows in Activity too), then a photo instead
+      console.warn('live camera unavailable:', live.unavailable);
+      bus.emit('log', `live camera unavailable: ${live.unavailable}`);
     }
     const pic = await pickPhoto(from).catch(() => null);
     if (!pic) return;

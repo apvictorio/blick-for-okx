@@ -75,8 +75,10 @@ export async function readQr(pic: Blob): Promise<string | null> {
  * 'unavailable' when this page can't open the camera (the Even app's WebView may not let it; then the caller takes a
  * photo through the SDK instead). Labels come in English and are translated by the page (i18n watches the DOM).
  */
-export async function scanLive(): Promise<{ creds: OkxCreds } | 'cancel' | 'unavailable'> {
-  if (!navigator.mediaDevices?.getUserMedia) return 'unavailable';
+export async function scanLive(): Promise<{ creds: OkxCreds } | 'cancel' | { unavailable: string }> {
+  // the browser opens the camera only on a secure page (https or localhost): on plain http there is no mediaDevices
+  if (!window.isSecureContext) return { unavailable: 'not a secure page (http)' };
+  if (!navigator.mediaDevices?.getUserMedia) return { unavailable: 'no camera access in this browser' };
   let stream: MediaStream;
   try {
     // a host that never answers the permission request would leave this hanging: give up after a while
@@ -84,7 +86,7 @@ export async function scanLive(): Promise<{ creds: OkxCreds } | 'cancel' | 'unav
       navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }),
       new Promise<never>((_, no) => setTimeout(() => no(new Error('no answer')), 15_000)),
     ]);
-  } catch { return 'unavailable'; }
+  } catch (e) { return { unavailable: `${(e as Error).name || 'Error'}: ${(e as Error).message}` }; }
 
   const video = document.createElement('video');
   video.setAttribute('playsinline', ''); video.muted = true; video.srcObject = stream;
