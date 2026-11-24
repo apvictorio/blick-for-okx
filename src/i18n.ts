@@ -80,6 +80,19 @@ const pt: Dict = {
   'There is no account with this email. Create one': 'Não existe conta com este e-mail. Crie uma',
   'Type the code from the email and choose a new password.': 'Digite o código do e-mail e escolha uma senha nova.',
   'Signed in as {e}': 'Conectado como {e}', 'OKX demo account connected': 'Conta demo da OKX conectada',
+  // ---- labels read aloud, top buttons, market sections
+  'Amount to buy, USD': 'Valor da compra, em US$',
+  'Trigger price, USD': 'Preço de disparo, em US$',
+  'Alert price, USD': 'Preço do alerta, em US$',
+  'Move, percent': 'Variação, em %',
+  'Light mode': 'Modo claro',
+  'Dark mode': 'Modo escuro',
+  'Language: {x}': 'Idioma: {x}',
+  'Picture': 'Imagem',
+  'Gaming': 'Games',
+  'Privacy': 'Privacidade',
+  'Exchange tokens': 'Tokens de corretoras',
+  'AI': 'IA',
   // ---- setup guide (src/setup.ts) and the lens without a key (main.ts setupLens)
   'Point at the QR code on the computer': 'Aponte para o QR code no computador', 'This QR code is not an OKX API key': 'Este QR code não é de uma chave de API da OKX',
   'Tap to enlarge': 'Toque para ampliar',
@@ -221,7 +234,7 @@ const pt: Dict = {
   'Buy {m} of {c}': 'Comprar {m} de {c}', 'Sell {m} of {c}': 'Vender {m} de {c}', 'Buy {q} {c}': 'Comprar {q} {c}', 'Sell {q} {c}': 'Vender {q} {c}',
   '~{q} {c} · you have {m}': '~{q} {c} · você tem {m}', '~{q} {c} · ~{m} · you hold {h}': '~{q} {c} · ~{m} · você tem {h}',
   // ---- lens
-  'OKX on G2\nConnecting to OKX...': 'OKX no G2\nConectando à OKX...',
+  'OKX on G2\nConnecting to OKX...': 'OKX on G2\nConectando à OKX...',
   'PORTFOLIO  /  WATCHLIST': 'CARTEIRA  /  FAVORITOS', 'PORTFOLIO  ·  {v}': 'CARTEIRA  ·  {v}', 'ALL COINS  ·  by market cap': 'TODAS AS MOEDAS  ·  por valor de mercado',
   '{c}  ·  page {p} of {n}  ·  ★ = watchlist': '{c}  ·  página {p} de {n}  ·  ★ = favorito',
   'Top 100': 'Top 100', 'Every coin on OKX': 'Todas as moedas da OKX', 'Empty  ·  add coins from All coins': 'Vazio  ·  adicione em Todas as moedas',
@@ -503,6 +516,19 @@ const es: Dict = {
   'There is no account with this email. Create one': 'No hay ninguna cuenta con este correo. Crea una',
   'Type the code from the email and choose a new password.': 'Escribe el código del correo y elige una contraseña nueva.',
   'Signed in as {e}': 'Sesión iniciada como {e}', 'OKX demo account connected': 'Cuenta demo de OKX conectada',
+  // ---- labels read aloud, top buttons, market sections
+  'Amount to buy, USD': 'Importe de la compra, en US$',
+  'Trigger price, USD': 'Precio de activación, en US$',
+  'Alert price, USD': 'Precio de la alerta, en US$',
+  'Move, percent': 'Variación, en %',
+  'Light mode': 'Modo claro',
+  'Dark mode': 'Modo oscuro',
+  'Language: {x}': 'Idioma: {x}',
+  'Picture': 'Imagen',
+  'Gaming': 'Juegos',
+  'Privacy': 'Privacidad',
+  'Exchange tokens': 'Tokens de exchanges',
+  'AI': 'IA',
   // ---- setup guide (src/setup.ts) and the lens without a key (main.ts setupLens)
   'Point at the QR code on the computer': 'Apunta al código QR del ordenador', 'This QR code is not an OKX API key': 'Este código QR no es una clave API de OKX',
   'Tap to enlarge': 'Toca para ampliar',
@@ -637,7 +663,7 @@ const es: Dict = {
   'Menu · tap, then hold': 'Menú · toca y mantén', Activity: 'Actividad',
   'Buy {m} of {c}': 'Comprar {m} de {c}', 'Sell {m} of {c}': 'Vender {m} de {c}', 'Buy {q} {c}': 'Comprar {q} {c}', 'Sell {q} {c}': 'Vender {q} {c}',
   '~{q} {c} · you have {m}': '~{q} {c} · tienes {m}', '~{q} {c} · ~{m} · you hold {h}': '~{q} {c} · ~{m} · tienes {h}',
-  'OKX on G2\nConnecting to OKX...': 'OKX en G2\nConectando con OKX...',
+  'OKX on G2\nConnecting to OKX...': 'OKX on G2\nConectando con OKX...',
   'PORTFOLIO  /  WATCHLIST': 'CARTERA  /  FAVORITOS', 'PORTFOLIO  ·  {v}': 'CARTERA  ·  {v}', 'ALL COINS  ·  by market cap': 'TODAS LAS MONEDAS  ·  por capitalización',
   '{c}  ·  page {p} of {n}  ·  ★ = watchlist': '{c}  ·  página {p} de {n}  ·  ★ = favorito',
   'Top 100': 'Top 100', 'Every coin on OKX': 'Todas las monedas de OKX', 'Empty  ·  add coins from All coins': 'Vacío  ·  añade desde Todas las monedas',
@@ -914,8 +940,17 @@ export function tr(s: string, depth = 0): string {
     });
   }
   if (s.includes('\n')) return s.split('\n').map((l) => tr(l, depth + 1)).join('\n');
+  if (MISS_ON && /[a-z]{3}/.test(s)) misses.add(s);
   return s;
 }
+
+/**
+ * Texts that reached the screen with no translation, for tools/i18n-sweep.mjs: on only with
+ * localStorage['okx-g2-i18n-miss'] = '1', read from window.__i18nMiss.
+ */
+const MISS_ON = (() => { try { return localStorage.getItem('okx-g2-i18n-miss') === '1'; } catch { return false; } })();
+const misses = new Set<string>();
+if (MISS_ON) (window as any).__i18nMiss = misses;
 
 /** Turkish and Vietnamese letters the lens font lacks, written the closest way it has. */
 const FOLD: Record<string, string> = { 'ğ': 'g', 'Ğ': 'G', 'ş': 's', 'Ş': 'S', 'ı': 'i', 'İ': 'I', 'đ': 'd', 'Đ': 'D', 'œ': 'oe', 'Œ': 'OE' };
