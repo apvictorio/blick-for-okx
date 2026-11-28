@@ -99,7 +99,7 @@ export function mountSetup(box: HTMLElement) {
   // the last step is the form itself; on a computer the keys can be pasted in this app opened there
   const last = h('li', { class: 'card setup-step' },
     h('div', { class: 'setup-head' }, h('span', { class: 'setup-n', 'aria-hidden': 'true' }, String(STEPS.length + 1)), h('h2', {}, 'Scan it here')),
-    h('p', {}, 'Tap Scan the QR code and point the phone at the QR code on the computer: the API key and the Secret key fill in. Type your passphrase and tap Connect OKX. The app checks the key with OKX before saving it.'),
+    h('p', {}, 'First make the QR code big on the computer (Ctrl and +). Tap Scan the QR code and point the phone at the QR code on the computer: the API key and the Secret key fill in. Type your passphrase and tap Connect OKX. The app checks the key with OKX before saving it.'),
     h('p', { class: 'mut small' }, 'Or open {x} on the computer, sign in with the same email, click Copy credentials on OKX and paste into API key: both fields fill in.'.replace('{x}', location.host)),
     okxCard(false, true));
   list.append(last);

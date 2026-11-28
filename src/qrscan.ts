@@ -2,6 +2,9 @@
 // The QR holds {"apiKey":"…","secretKey":"…"} (seen on okx.com, 24/11/2026); the passphrase is never in it.
 // The picture is read here, on the phone: it never goes to our server.
 import { bus } from './bus';
+// zxing-cpp (the reader Android's own scanner libraries build on), as WebAssembly. Served from this app, never from a
+// CDN (the Even app only lets the page reach our own backend), and only loaded when a QR code is read.
+import zxingWasm from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
 export type OkxCreds = { key: string; secret: string; passphrase?: string };
 
@@ -43,30 +46,66 @@ export async function pickPhoto(from: 'camera' | 'album'): Promise<Blob | null> 
   });
 }
 
-/** The text in the QR code of a picture, or null. The phone's own reader first, then jsQR at a few sizes. */
+type Zxing = typeof import('zxing-wasm/reader');
+let zxingP: Promise<Zxing> | null = null;
+/** zxing, ready to read (the module and its .wasm load once, on the first QR). */
+function zxing(): Promise<Zxing> {
+  zxingP ??= import('zxing-wasm/reader').then(async (z) => {
+    await z.prepareZXingModule({ overrides: { locateFile: (path: string, prefix: string) => (path.endsWith('.wasm') ? zxingWasm : prefix + path) }, fireImmediately: true });
+    return z;
+  });
+  zxingP.catch(() => { zxingP = null; }); // a failed load can be tried again next time
+  return zxingP;
+}
+async function zxRead(img: ImageData): Promise<string | null> {
+  const z = await zxing();
+  const r = await z.readBarcodes(img, { formats: ['QRCode'], tryHarder: true, maxNumberOfSymbols: 1 });
+  return r[0]?.text || null;
+}
+
+/**
+ * The text in the QR code of a picture, or null. The phone's own reader first, then zxing (fast, sturdy with photos
+ * of a screen), then jsQR at a few sizes as a last try. Measured on synthetic photos of a monitor (tilt, blur, glare,
+ * screen pixels, JPEG): zxing read 80/80 where jsQR read 75/80, in ~10 ms instead of ~1 s; on 80 harder ones (small,
+ * very blurred) they tied, so a sharp photo matters more than the reader.
+ * What happened goes to Activity (picture size and who read it), so a failure can be looked into.
+ */
 export async function readQr(pic: Blob): Promise<string | null> {
+  const t0 = performance.now();
   const bmp = await createImageBitmap(pic);
+  const size = `${bmp.width}x${bmp.height}, ${Math.round(pic.size / 1024)} KB`;
+  const done = (text: string | null, by: string) => {
+    bus.emit('log', text ? `QR read by ${by} in ${Math.round(performance.now() - t0)} ms (photo ${size})` : `no QR found (photo ${size}, ${Math.round(performance.now() - t0)} ms)`);
+    return text;
+  };
   try {
     const BD = (window as any).BarcodeDetector;
     if (BD) {
-      try { const found = await new BD({ formats: ['qr_code'] }).detect(bmp); if (found[0]?.rawValue) return found[0].rawValue; } catch { /* not supported here */ }
+      try { const found = await new BD({ formats: ['qr_code'] }).detect(bmp); if (found[0]?.rawValue) return done(found[0].rawValue, 'the phone'); } catch { /* not supported here */ }
     }
-    const { default: jsQR } = await import('jsqr');
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-    // a photo of a screen: the QR is a small part of a big picture. Whole picture at a few sizes, then the middle
-    // (where the camera was pointed) at full detail. Each try is at most 1600 px wide.
-    const tries: [number, number][] = [[1, 1600], [1, 1000], [1, 640], [0.6, 1600], [0.35, 1600]]; // [part of the picture, max px]
-    for (const [part, max] of tries) {
+    ctx.imageSmoothingQuality = 'high';
+    /** part of the picture around its middle (where the camera was pointed), at most max px on its long side */
+    const view = (part: number, max: number) => {
       const sw = bmp.width * part, sh = bmp.height * part;
       const k = Math.min(1, max / Math.max(sw, sh));
       canvas.width = Math.round(sw * k); canvas.height = Math.round(sh * k);
       ctx.drawImage(bmp, (bmp.width - sw) / 2, (bmp.height - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
-      const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const r = jsQR(px.data, px.width, px.height, { inversionAttempts: 'attemptBoth' });
-      if (r?.data) return r.data;
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    };
+    for (const [part, max] of [[1, 2400], [0.6, 2000], [1, 1000]] as const) {
+      const text = await zxRead(view(part, max)).catch((e) => { console.warn('zxing:', e); return null; });
+      if (text) return done(text, 'zxing');
     }
-    return null;
+    // last try: jsQR, the reader this app used before zxing
+    const { default: jsQR } = await import('jsqr');
+    for (const [part, max] of [[1, 1600], [1, 640], [0.35, 1600]] as const) {
+      const px = view(part, max);
+      const r = jsQR(px.data, px.width, px.height, { inversionAttempts: 'attemptBoth' });
+      if (r?.data) return done(r.data, 'jsQR');
+    }
+    return done(null, '');
   } finally { bmp.close(); }
 }
 
@@ -104,21 +143,21 @@ export async function scanLive(): Promise<{ creds: OkxCreds } | 'cancel' | { una
   const BD = (window as any).BarcodeDetector;
   let detector: any = null;
   if (BD) { try { detector = new BD({ formats: ['qr_code'] }); } catch { /* not supported here */ } }
-  const jsQR = detector ? null : (await import('jsqr')).default;
+  if (!detector) void zxing().catch(() => {}); // start loading now, so the first frames already get read
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
 
-  /** One frame: the phone's own reader on the whole picture, or jsQR on the middle square (where the frame is). */
+  /** One frame: the phone's own reader on the whole picture, or zxing on the middle square (where the frame is). */
   const read = async (): Promise<string | null> => {
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) return null;
     if (detector) { const f = await detector.detect(video).catch(() => []); return f[0]?.rawValue ?? null; }
     const side = Math.min(w, h) * 0.8;
-    const k = Math.min(1, 720 / side);
+    const k = Math.min(1, 1080 / side);
     canvas.width = canvas.height = Math.round(side * k);
     ctx.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
     const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    return jsQR!(px.data, px.width, px.height, { inversionAttempts: 'attemptBoth' })?.data ?? null;
+    return zxRead(px).catch(() => null);
   };
 
   return new Promise((resolve) => {

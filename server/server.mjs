@@ -156,7 +156,8 @@ const sharedRoutes = {
 // tunnel or proxy in front, nothing else of the machine reachable. Only files inside dist/; anything else gets the app.
 const DIST = path.resolve(process.env.DIST_DIR || new URL('../dist', import.meta.url).pathname);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png',
-  '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon', '.webp': 'image/webp', '.txt': 'text/plain' };
+  '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon', '.webp': 'image/webp', '.txt': 'text/plain',
+  '.wasm': 'application/wasm' }; // the QR reader (zxing); the right type lets the phone compile it while it downloads
 function serveApp(urlPath, res) {
   let rel = '';
   try { rel = decodeURIComponent(urlPath); } catch { rel = '/'; }

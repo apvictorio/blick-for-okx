@@ -334,7 +334,7 @@ export function okxCard(connected: boolean, inGuide = false): HTMLElement {
     b.disabled = true; msg.textContent = 'Reading the QR code...';
     const text = await readQr(pic).catch(() => null);
     b.disabled = false;
-    if (!text) { msg.textContent = 'No QR code found in this picture. Get close, so the QR code fills most of the photo, and try again.'; return; }
+    if (!text) { msg.textContent = 'No QR code found in this picture. Make the QR code bigger on the computer (Ctrl and +), keep it sharp in the middle of the photo and try again. Or open this app on the computer, sign in and paste the key there.'; return; }
     const c = parseCreds(text);
     if (!c) { msg.textContent = 'This QR code is not an OKX API key. Scan the one OKX shows next to your new key.'; return; }
     fill(c, 'API key and Secret key filled in from the QR code. Now type your passphrase.');
