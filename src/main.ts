@@ -898,7 +898,7 @@ async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void, 
   animate(mascot);
 }
 
-// ---------- the little alien: animates only while something happens; results play a few frames and stop
+// ---------- Ocho, the pixel guy: animates only while something happens; results play a few frames and stop
 
 let anim: { state: MascotState; i: number; timer: ReturnType<typeof setInterval> } | null = null;
 
@@ -1129,7 +1129,7 @@ async function handleResult(r: any, heard?: string) {
       if (reading) await openReading(reading); else if (coin) await drawCoin(true); else await showNote('Open a coin first', 'say: show bitcoin weekly', 3000);
     } else if (r.kind === 'back') { const b = note?.back; clearTimeout(note?.timer); note = null; await b?.(); }
     else if (r.kind === 'error') await showNote(`Can't do that\n${r.error}`, '', 4500, undefined, 'oops');
-    // 'ask' = didn't get it, or needs one more thing (how much?): the alien with a question mark
+    // 'ask' = didn't get it, or needs one more thing (how much?): Ocho with a question mark
     // a question waits for the answer (the server reads it together with this phrase): longer on screen, "hold to answer"
     else if (r.kind === 'ask' && r.waiting) await showNote(heard ? `"${clip(heard)}"\n${r.lines[0]}` : r.lines[0], 'hold to answer', 12000, undefined, 'oops');
     else await showNote(heard ? `"${clip(heard)}"\n${r.lines?.[0] ?? ''}` : r.lines?.[0] ?? 'OK', heard ? 'hold to try again' : '', 4500, undefined, r.kind === 'ask' ? 'oops' : undefined);
