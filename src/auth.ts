@@ -132,7 +132,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
       const msg = h('p', { class: 'auth-msg', role: 'alert', 'aria-live': 'polite' });
       const go = h('button', { type: 'submit', class: 'btn buy auth-go' }, button) as HTMLButtonElement;
       const form = h('form', { class: 'auth-card', novalidate: '' },
-        Object.assign(h('div', { class: 'brand' }), { innerHTML: `${MARK_SVG} OKX on G2` }),
+        Object.assign(h('div', { class: 'brand' }), { innerHTML: `${MARK_SVG} Blick <span class="brand-for">for OKX</span>` }),
         h('h1', { id: 'auth-title' }, title),
         ...(sub ? [h('p', { class: 'mut' }, sub)] : []),
         ...fields, msg, go,
@@ -149,7 +149,7 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
 
     const signIn = () => {
       const em = emailField('auth-email', email), pw = secret('auth-pw', 'current-password');
-      const { form, go, fb } = view('Sign in', 'Your OKX on G2 account.', [label('auth-email', 'Email'), em.field, label('auth-pw', 'Password'), pw.field], 'Sign in',
+      const { form, go, fb } = view('Sign in', 'Your Blick account.', [label('auth-email', 'Email'), em.field, label('auth-pw', 'Password'), pw.field], 'Sign in',
         [link('Create an account', () => { email = em.input.value.trim(); fb.stop(); signUp(); }), link('Forgot password?', () => { email = em.input.value.trim(); fb.stop(); forgot(); })]);
       const qr = glassesQr(); if (qr) form.append(qr);
       form.onsubmit = async (e) => {

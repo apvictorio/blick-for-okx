@@ -982,7 +982,7 @@ type HistRow = {
   coin?: string; quote?: string; qty: number; avgPx?: number; usd: number | null; value?: number; fee?: number; feeCcy?: string; feeUsd: number | null;
   from?: string; to?: string; getQty?: number; rate?: number; legs?: HistRow[];
 };
-const ORIGIN: Record<HistRow['origin'], string> = { app: 'OKX on G2', autobuy: 'Auto-buy', 'okx-trigger': 'OKX trigger order', okx: 'OKX app' };
+const ORIGIN: Record<HistRow['origin'], string> = { app: 'Blick', autobuy: 'Auto-buy', 'okx-trigger': 'OKX trigger order', okx: 'OKX app' };
 /** Day and time in the app's language (the list); made here, not elsewhere, are marked by where they came from. */
 const histWhen = (t: number) => new Date(t).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 let histRows: HistRow[] = [], histMore = false, histSeq = 0, histOpen = '';

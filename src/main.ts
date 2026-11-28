@@ -1025,7 +1025,7 @@ type HistRow = {
   coin?: string; quote?: string; qty: number; avgPx?: number; usd: number | null; value?: number; fee?: number; feeCcy?: string; feeUsd: number | null;
   from?: string; to?: string; getQty?: number; rate?: number; legs?: { id: string }[];
 };
-const HIST_ORIGIN: Record<string, string> = { app: 'OKX on G2', autobuy: 'Auto-buy', 'okx-trigger': 'OKX trigger order', okx: 'OKX app' };
+const HIST_ORIGIN: Record<string, string> = { app: 'Blick', autobuy: 'Auto-buy', 'okx-trigger': 'OKX trigger order', okx: 'OKX app' };
 const HIST_PAGE = 20;
 const shortWhen = (t: number) => new Date(t).toLocaleString(lensLocale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -1478,13 +1478,13 @@ async function start() {
   screens = new Screens(bridge, $('lens'));
   if (import.meta.env.DEV) streamLens($('lens'));
   screens.onError = (m) => log('glasses: ' + m);
-  await screens.show(L_BUSY, { card: 'OKX on G2\nConnecting to OKX...', foot: '' }); // never a black screen
+  await screens.show(L_BUSY, { card: 'Blick\nConnecting to OKX...', foot: '' }); // never a black screen
   animate('thinking');
   // the app's password first: the phone shows the page, the lens says so (it has no keyboard)
   if (!(await ensureSignedIn((text) => void screens.show(L_BUSY, { card: text, foot: '' })))) {
     return showNote("Can't reach the server", 'Check that the backend is running', 0, undefined, 'oops');
   }
-  await screens.show(L_BUSY, { card: 'OKX on G2\nConnecting to OKX...', foot: '' });
+  await screens.show(L_BUSY, { card: 'Blick\nConnecting to OKX...', foot: '' });
   bridge?.onEvenHubEvent(onEvent);
   bus.actions = {
     command, confirm, cancel: () => cancel(), gesture: (g) => gesture(g), menuItem,

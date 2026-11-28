@@ -375,7 +375,7 @@ test('vault: OKX keys sealed per account, unreadable with another secret, never 
 import { Mail } from '../server/mail.mjs';
 test('mail: Resend call with the code in the subject; no key = written to the log, not sent', async () => {
   const calls = [];
-  const m = new Mail({ key: 're_x', from: 'OKX on G2 <no-reply@example.com>', log: () => {}, fetchFn: async (url, o) => { calls.push({ url, o }); return { ok: true, json: async () => ({}) }; } });
+  const m = new Mail({ key: 're_x', from: 'Blick <no-reply@example.com>', log: () => {}, fetchFn: async (url, o) => { calls.push({ url, o }); return { ok: true, json: async () => ({}) }; } });
   await m.code('me@example.com', '123456', 'pt');
   assert.equal(calls[0].url, 'https://api.resend.com/emails');
   assert.equal(calls[0].o.headers.Authorization, 'Bearer re_x');

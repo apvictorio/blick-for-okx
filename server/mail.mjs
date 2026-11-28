@@ -1,26 +1,26 @@
 // Email, for one thing only: the forgot-password code (and the note that the password changed).
 // Sent with Resend (https://resend.com, one HTTPS call, no dependency): RESEND_API_KEY and MAIL_FROM in .env, where
-// MAIL_FROM is an address on a domain verified in Resend ("OKX on G2 <no-reply@yourdomain>").
+// MAIL_FROM is an address on a domain verified in Resend ("Blick <no-reply@yourdomain>").
 // Without a key (development) nothing is sent: the message goes to the server log instead, and says so.
 
 const TEXT = {
   en: {
-    codeSubject: (c) => `${c} is your OKX on G2 code`,
-    code: (c) => `Your code to set a new password in OKX on G2:\n\n${c}\n\nIt works for 15 minutes. If you didn't ask for it, ignore this email: your password stays as it is.`,
-    changedSubject: 'Your OKX on G2 password was changed',
-    changed: "The password of OKX on G2 was changed just now, and every phone that was signed in was signed out.\n\nIf it wasn't you, ask for a new code on the sign-in page and set a password only you know.",
+    codeSubject: (c) => `${c} is your Blick code`,
+    code: (c) => `Your code to set a new password in Blick:\n\n${c}\n\nIt works for 15 minutes. If you didn't ask for it, ignore this email: your password stays as it is.`,
+    changedSubject: 'Your Blick password was changed',
+    changed: "The password of Blick was changed just now, and every phone that was signed in was signed out.\n\nIf it wasn't you, ask for a new code on the sign-in page and set a password only you know.",
   },
   pt: {
-    codeSubject: (c) => `${c} é seu código do OKX on G2`,
-    code: (c) => `Seu código para criar uma senha nova no OKX on G2:\n\n${c}\n\nEle vale por 15 minutos. Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.`,
-    changedSubject: 'A senha do OKX on G2 foi trocada',
-    changed: 'A senha do OKX on G2 acabou de ser trocada, e todos os celulares conectados foram desconectados.\n\nSe não foi você, peça um código novo na tela de entrada e crie uma senha que só você saiba.',
+    codeSubject: (c) => `${c} é seu código do Blick`,
+    code: (c) => `Seu código para criar uma senha nova no Blick:\n\n${c}\n\nEle vale por 15 minutos. Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.`,
+    changedSubject: 'A senha do Blick foi trocada',
+    changed: 'A senha do Blick acabou de ser trocada, e todos os celulares conectados foram desconectados.\n\nSe não foi você, peça um código novo na tela de entrada e crie uma senha que só você saiba.',
   },
   es: {
-    codeSubject: (c) => `${c} es tu código de OKX on G2`,
-    code: (c) => `Tu código para crear una contraseña nueva en OKX on G2:\n\n${c}\n\nVale por 15 minutos. Si no lo pediste, ignora este correo: tu contraseña sigue igual.`,
-    changedSubject: 'Se cambió la contraseña de OKX on G2',
-    changed: 'La contraseña de OKX on G2 se acaba de cambiar y se cerró la sesión en todos los teléfonos.\n\nSi no fuiste tú, pide un código nuevo en la pantalla de inicio y crea una contraseña que solo tú sepas.',
+    codeSubject: (c) => `${c} es tu código de Blick`,
+    code: (c) => `Tu código para crear una contraseña nueva en Blick:\n\n${c}\n\nVale por 15 minutos. Si no lo pediste, ignora este correo: tu contraseña sigue igual.`,
+    changedSubject: 'Se cambió la contraseña de Blick',
+    changed: 'La contraseña de Blick se acaba de cambiar y se cerró la sesión en todos los teléfonos.\n\nSi no fuiste tú, pide un código nuevo en la pantalla de inicio y crea una contraseña que solo tú sepas.',
   },
 };
 const t = (lang) => TEXT[lang] ?? TEXT.en;

@@ -77,7 +77,7 @@ export class Telegram {
       this.data.links[c.uid] = chat;
       this.#save();
       this.log(`[${c.uid.slice(0, 6)}] telegram linked`);
-      return this.say(chat, 'Connected. Your OKX on G2 alerts and auto-buys will arrive here. Send /stop to turn them off.');
+      return this.say(chat, 'Connected. Your Blick alerts and auto-buys will arrive here. Send /stop to turn them off.');
     }
     if (/^\/stop\b/.test(text)) {
       const was = Object.entries(this.data.links).filter(([, id]) => id === chat);
@@ -85,7 +85,7 @@ export class Telegram {
       if (was.length) this.#save();
       return this.say(chat, was.length ? 'Alerts turned off here.' : 'Nothing was connected here.');
     }
-    return this.say(chat, 'To get your alerts here, open OKX on G2: Settings > Account > Connect Telegram.');
+    return this.say(chat, 'To get your alerts here, open Blick: Settings > Account > Connect Telegram.');
   }
 
   say(chat, text) { return this.#call('sendMessage', { chat_id: chat, text, disable_web_page_preview: true }); }

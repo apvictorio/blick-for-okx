@@ -1,4 +1,6 @@
-# OKX on G2
+# Blick for OKX
+
+*Blick* is German for a glance (*auf einen Blick*: at a glance).
 
 Your OKX portfolio on Even Realities G2 smart glasses: see it at a glance, buy or sell spot by voice, confirm with one tap, get alerts while your hands are busy.
 
