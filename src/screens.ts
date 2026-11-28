@@ -192,7 +192,7 @@ export class Screens {
   private mirror(q: Img, canvas: HTMLCanvasElement) {
     const target = this.preview.querySelector<HTMLCanvasElement>(`canvas[data-img="${q.name}"]`);
     const ctx = target?.getContext('2d');
-    if (ctx) { ctx.clearRect(0, 0, q.w, q.h); ctx.drawImage(canvas, 0, 0); }
+    if (ctx) { ctx.clearRect(0, 0, q.w, q.h); ctx.drawImage(canvas, 0, 0); target!.dataset.v = String((Number(target!.dataset.v) || 0) + 1); } // tells the dev mirror (pixels make no mutation)
   }
 
   private drawPreview(l: Layout, texts: Record<string, string>) {

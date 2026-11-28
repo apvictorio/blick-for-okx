@@ -23,6 +23,7 @@ const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
+import { streamLens } from './mirror';
 import { ensureSignedIn } from './auth';
 import { call, url } from './config';
 
@@ -1475,6 +1476,7 @@ async function start() {
   bus.on('settings', (s) => { settingsNow = s; const was = document.documentElement.lang; setLang(s.lang); if (was && was !== s.lang) void redrawScreen(); });
   bridge = await connectBridge();
   screens = new Screens(bridge, $('lens'));
+  if (import.meta.env.DEV) streamLens($('lens'));
   screens.onError = (m) => log('glasses: ' + m);
   await screens.show(L_BUSY, { card: 'OKX on G2\nConnecting to OKX...', foot: '' }); // never a black screen
   animate('thinking');
