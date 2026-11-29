@@ -109,8 +109,12 @@ function feedback(msg: HTMLElement, go: HTMLButtonElement) {
 export async function ensureSignedIn(onLens: (text: string) => void): Promise<boolean> {
   const s = await get('/api/auth/state');
   if (!s) return false;
+  // "Try the demo" on the page about Blick opens /app?demo: the shared demo account, no sign-up (unless signed in)
+  const wantsDemo = new URLSearchParams(location.search).has('demo');
+  if (wantsDemo) history.replaceState(null, '', location.pathname + location.hash);
   if ((s as any).signedIn) return true;
   if (getToken()) setToken(''); // expired or revoked
+  if (wantsDemo) { const r = await post('/api/auth/demo'); if (r.ok && r.token) { setToken(r.token); return true; } }
   let lensText = 'Sign in on the phone';
   onLens(lensText);
   document.body.classList.add('locked');
@@ -153,6 +157,14 @@ export async function ensureSignedIn(onLens: (text: string) => void): Promise<bo
       const em = emailField('auth-email', email), pw = secret('auth-pw', 'current-password');
       const { form, go, fb } = view('Sign in', 'Your Blick account.', [label('auth-email', 'Email'), em.field, label('auth-pw', 'Password'), pw.field], 'Sign in',
         [link('Create an account', () => { email = em.input.value.trim(); fb.stop(); signUp(); }), link('Forgot password?', () => { email = em.input.value.trim(); fb.stop(); forgot(); })]);
+      const demo = h('button', { type: 'button', class: 'btn auth-demo' }, 'Try the demo, no sign-up') as HTMLButtonElement;
+      demo.onclick = async () => {
+        fb.say('');
+        const r = await busy(demo, post('/api/auth/demo'));
+        if (r.ok && r.token) return finish(r.token);
+        fb.say(r.error ?? 'Something went wrong');
+      };
+      form.insertBefore(demo, form.querySelector('.auth-links'));
       const qr = glassesQr(); if (qr) form.append(qr);
       form.onsubmit = async (e) => {
         e.preventDefault(); fb.say('');

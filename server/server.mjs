@@ -18,7 +18,7 @@ import { analyze, ADVICE } from './analysis.mjs';
 import * as stt from './stt.mjs';
 import { icon } from './icons.mjs';
 import { Fx, CURRENCIES } from './fx.mjs';
-import { Accounts, AuthError, Limiter, bearer } from './auth.mjs';
+import { Accounts, AuthError, Limiter, bearer, normEmail } from './auth.mjs';
 import { Mail } from './mail.mjs';
 import { Vault } from './vault.mjs';
 import { createSpace } from './space.mjs';
@@ -29,6 +29,8 @@ try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no 
 
 const PORT = Number(process.env.PORT || 8796);
 const HOST = process.env.HOST || '127.0.0.1';
+// "Try the demo": the account anyone can open without signing up (OKX demo key connected, locked against changes)
+const DEMO_EMAIL = normEmail(process.env.DEMO_EMAIL ?? '');
 const DATA_DIR = process.env.DATA_DIR || path.join(os.homedir(), '.local', 'share', 'okx-g2');
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -166,8 +168,8 @@ const sharedRoutes = {
 const DIST = path.resolve(process.env.DIST_DIR || new URL('../dist', import.meta.url).pathname);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png',
   '.svg': 'image/svg+xml', '.json': 'application/json', '.ico': 'image/x-icon', '.webp': 'image/webp', '.txt': 'text/plain',
-  '.wasm': 'application/wasm' }; // the QR reader (zxing); the right type lets the phone compile it while it downloads
-function serveApp(urlPath, res) {
+  '.wasm': 'application/wasm', '.mp4': 'video/mp4', '.jpg': 'image/jpeg' }; // the QR reader (zxing); the right type lets the phone compile it while it downloads
+function serveApp(urlPath, res, range = '') {
   let rel = '';
   try { rel = decodeURIComponent(urlPath); } catch { rel = '/'; }
   // the address alone is the page about Blick (dist/landing/); the app lives at /app (and any other path, as before)
@@ -179,11 +181,24 @@ function serveApp(urlPath, res) {
   if (!st || st.isDirectory()) { file = path.join(DIST, 'index.html'); try { st = fs.statSync(file); } catch { st = null; } }
   if (!st) { res.writeHead(404, { 'Content-Type': 'text/plain' }).end('App not built: npm run build'); return; }
   const hashed = file.startsWith(path.join(DIST, 'assets') + path.sep); // vite names them by content
-  res.writeHead(200, {
+  const media = file.startsWith(path.join(DIST, 'media') + path.sep); // the page's footage: changes only with a deploy
+  const head = {
     'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream',
-    'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : media ? 'public, max-age=3600' : 'no-cache',
     'X-Content-Type-Options': 'nosniff',
-  });
+    'Accept-Ranges': 'bytes',
+  };
+  // video needs byte ranges (Safari won't play without them; every browser seeks with them)
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (m && (m[1] || m[2])) {
+    let start = m[1] ? Number(m[1]) : Math.max(0, st.size - Number(m[2]));
+    let end = m[1] && m[2] ? Math.min(Number(m[2]), st.size - 1) : st.size - 1;
+    if (start > end || start >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }).end(); return; }
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1 });
+    fs.createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
+    return;
+  }
+  res.writeHead(200, { ...head, 'Content-Length': st.size });
   // a file replaced by a rebuild while it is read: end the response instead of leaving it open
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
@@ -270,7 +285,18 @@ const server = http.createServer(async (req, res) => {
         log(`[${r.uid.slice(0, 6)}] signed in`);
         return json(200, { ok: true, token: r.token });
       }
+      if (urlPath === '/api/auth/demo') {
+        if (!DEMO_EMAIL) return json(404, { error: 'The demo is not available right now' });
+        const r = accounts.demoSession(DEMO_EMAIL);
+        log(`[${r.uid.slice(0, 6)}] demo session opened`);
+        return json(200, { ok: true, token: r.token });
+      }
       if (urlPath === '/api/auth/logout') { accounts.logout(token); return json(200, { ok: true }); }
+      // the shared demo account: nobody can take it (email, password) away from the others
+      if (DEMO_EMAIL && ['/api/auth/forgot', '/api/auth/reset', '/api/auth/email'].includes(urlPath)
+        && (normEmail(b.email) === DEMO_EMAIL || accounts.session(token) === accounts.uidOf(DEMO_EMAIL))) {
+        return json(403, { error: 'The demo account can\'t be changed' });
+      }
       if (urlPath === '/api/auth/forgot') {
         const r = accounts.startReset(b.email);
         await mail.code(r.email, r.code, b.lang);
@@ -298,7 +324,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- everything else: an account
-  if (!urlPath.startsWith('/api/')) { if (req.method === 'GET' || req.method === 'HEAD') serveApp(urlPath, res); else res.writeHead(404, CORS).end(); return; }
+  if (!urlPath.startsWith('/api/')) { if (req.method === 'GET' || req.method === 'HEAD') serveApp(urlPath, res, String(req.headers.range ?? '')); else res.writeHead(404, CORS).end(); return; }
   const uid = accounts.session(token);
   if (!uid) return json(401, { error: 'Sign in', signIn: true });
   try {
@@ -309,6 +335,11 @@ const server = http.createServer(async (req, res) => {
     }
     // alerts on Telegram (server/telegram.mjs)
     if (req.method === 'GET' && urlPath === '/api/telegram') return json(200, { available: telegram.on, linked: telegram.linked(uid), bot: telegram.username });
+    // the shared demo account keeps its OKX key and stays off Telegram
+    if (DEMO_EMAIL && accounts.emailOf(uid) === DEMO_EMAIL && req.method === 'POST'
+      && ['/api/okx/connect', '/api/okx/disconnect', '/api/telegram/link'].includes(urlPath)) {
+      return json(403, { error: 'The demo account can\'t be changed' });
+    }
     if (req.method === 'POST' && urlPath === '/api/telegram/link') return json(200, { url: telegram.link(uid) });
     if (req.method === 'POST' && urlPath === '/api/telegram/unlink') return json(200, { unlinked: telegram.unlink(uid) });
     if (req.method === 'POST' && urlPath === '/api/okx/connect') {

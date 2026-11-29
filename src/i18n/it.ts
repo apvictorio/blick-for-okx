@@ -721,5 +721,8 @@ const dict: Record<string, string> = {
   "Create your password\non the phone": "Crea la tua password\nsul telefono",
   "Enter your password\non the phone": "Inserisci la password\nsul telefono",
   "Connect your OKX account\nOpen this app on your phone\nand follow the steps": "Collega il tuo conto OKX\nApri questa app sul telefono\ne segui i passaggi",
+  "Try the demo, no sign-up": "Prova la demo, senza registrazione",
+  "The demo account can't be changed": "L'account demo non si può modificare",
+  "The demo is not available right now": "La demo non è disponibile ora",
 };
 export default dict;

@@ -49,6 +49,7 @@ const pt: Dict = {
   'Too many tries. Wait {n} s': 'Muitas tentativas. Aguarde {n} s', 'At least 8 characters': 'Pelo menos 8 caracteres',
   "The two passwords don't match": 'As duas senhas não são iguais', 'Wrong password. {n} tries left': 'Senha errada. Restam {n} tentativas',
   'Wrong password': 'Senha errada', 'Too many tries': 'Muitas tentativas', 'Something went wrong': 'Algo deu errado',
+  "Try the demo, no sign-up": "Testar a demo, sem cadastro", "The demo account can't be changed": "A conta demo não pode ser alterada", "The demo is not available right now": "A demo não está disponível agora",
   // ---- accounts (src/auth.ts, server/auth.mjs, server/server.mjs)
   'OKX news on your coins, with OKX sentiment': 'Notícias da OKX das suas moedas, com o sentimento da OKX',
   'Link copied. Open it in your browser': 'Link copiado. Abra no seu navegador', 'Source · {x}': 'Fonte · {x}',
@@ -491,6 +492,7 @@ const es: Dict = {
   'Too many tries. Wait {n} s': 'Demasiados intentos. Espera {n} s', 'At least 8 characters': 'Al menos 8 caracteres',
   "The two passwords don't match": 'Las dos contraseñas no coinciden', 'Wrong password. {n} tries left': 'Contraseña incorrecta. Quedan {n} intentos',
   'Wrong password': 'Contraseña incorrecta', 'Too many tries': 'Demasiados intentos', 'Something went wrong': 'Algo salió mal',
+  "Try the demo, no sign-up": "Probar la demo, sin registro", "The demo account can't be changed": "La cuenta demo no se puede cambiar", "The demo is not available right now": "La demo no está disponible ahora",
   // ---- accounts (src/auth.ts, server/auth.mjs, server/server.mjs)
   'OKX news on your coins, with OKX sentiment': 'Noticias de OKX de tus monedas, con el sentimiento de OKX',
   'Link copied. Open it in your browser': 'Enlace copiado. Ábrelo en tu navegador', 'Source · {x}': 'Fuente · {x}',

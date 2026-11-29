@@ -148,12 +148,12 @@ export class Accounts {
     throw new AuthError('Wrong email or password', 401, { triesLeft: FREE_TRIES - lock.fails });
   }
 
-  #newSession(uid) {
+  #newSession(uid, cap = SESSIONS_PER_ACCOUNT) {
     const token = crypto.randomBytes(32).toString('base64url');
     const now = this.now();
     for (const [k, s] of Object.entries(this.data.sessions)) if (s.exp < now) delete this.data.sessions[k];
     const mine = Object.entries(this.data.sessions).filter(([, s]) => s.uid === uid).sort((a, b) => a[1].created - b[1].created);
-    for (const [k] of mine.slice(0, Math.max(0, mine.length - SESSIONS_PER_ACCOUNT + 1))) delete this.data.sessions[k];
+    for (const [k] of mine.slice(0, Math.max(0, mine.length - cap + 1))) delete this.data.sessions[k];
     this.data.sessions[sha(token)] = { uid, exp: now + SESSION_DAYS * 86_400_000, created: now };
     this.#save();
     return token;
@@ -174,6 +174,13 @@ export class Accounts {
     const uid = crypto.randomBytes(8).toString('hex');
     this.data.users[uid] = { email: e, password, created: now };
     return { uid, token: this.#newSession(uid) };
+  }
+
+  /** A session for the shared demo account (DEMO_EMAIL), opened without its password by "Try the demo". */
+  demoSession(email) {
+    const uid = this.uidOf(email);
+    if (!uid) throw new AuthError('The demo is not available right now', 404);
+    return { uid, token: this.#newSession(uid, 1000) }; // many people at once: none pushes the others out
   }
 
   async login(email, pw) {
