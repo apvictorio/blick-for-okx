@@ -15,9 +15,9 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 | Portfolio: total, change today, each coin with value and PnL | `GET /api/v5/account/balance` (OKX returns spot PnL: `spotUpl`, `openAvgPx`) + live prices |
 | "Buy 50 dollars of bitcoin" → preview → **tap to confirm** | Local grammar (EN/PT/ES), market order in USD (`tgtCcy=quote_ccy`), `banAmend=true` |
 | Alerts: price crosses a level (once or every time), or moves x% up/down within 15 min, 1 h or 24 h. Edit, pause, delete on the phone; coin picker = your watchlist, then every OKX coin | Alert engine on the server (`server/alerts.mjs`), fed by the OKX price WebSocket, saved to disk |
-| **Auto-buy**: "buy $100 of BTC when it reaches 60,000", by voice (confirmed on the lens like an order) or on the phone with a review step | An **OKX trigger order** (`POST /api/v5/trade/order-algo`, `ordType=trigger`, market, in USDT): it waits on OKX, so it runs with this app and the glasses off, and shows in the OKX app. Trigger orders made in the OKX app show here too; the lens tells you when one filled. Checked first: balance (minus what other auto-buys set aside), minimum, your limit per trade. (Rehearsal mode simulates it locally.) |
+| **Auto-buy**: "buy $100 of BTC when it reaches 60,000", by voice (confirmed on the lens like an order) or on the phone with a review step | An **OKX trigger order** (`POST /api/v5/trade/order-algo`, `ordType=trigger`, market, in USDT): it waits on OKX, so it runs with this app and the glasses off, and shows in the OKX app. Trigger orders made in the OKX app show here too; the lens tells you when one filled. Checked first: balance (minus what other auto-buys set aside), minimum, your limit per trade. |
 | **All coins by catalog**: Top 100 by market cap, then Layer 1, Layer 2, Meme, AI, DeFi, RWA, Gaming, DePIN, Privacy, Exchange tokens, then everything | Prices from OKX; market cap and categories from [CoinGecko](https://www.coingecko.com)'s public API (OKX's API has neither), matched by coin, not just ticker; cached on disk |
-| OKX announcements about the coins you hold | `GET /api/v5/support/announcements`, filtered |
+| OKX news and sentiment about the coins you hold and watch | OKX news search and coin sentiment (`/api/v5/orbit/...`), filtered by coin; without a key, OKX announcements (`GET /api/v5/support/announcements`) |
 | **Voice**: hold the touchpad (or ring), speak, release. Orders, auto-buys, alerts ("tell me if bitcoin goes above 70k", "if ETH drops 5% in an hour"), list/delete alerts, watchlist, navigation, "what can I say". No coin said = the coin on screen | G2 mic (PCM 16 kHz) → backend → Whisper (transformers.js, CPU, no external API) with a vocabulary prompt → the same command grammar |
 | **Languages**: English, Português, Español, 中文, Français, Italiano, Deutsch, Türkçe, Русский, Tiếng Việt, Bahasa Indonesia (Settings). Voice: its own words in en/pt/es/fr/it/de; the others are translated to English by Whisper first | One dictionary per language (`src/i18n/`), applied at two points (lens drawing, phone page), so server messages translate too. The G2 font is Latin-1: Turkish and Vietnamese are drawn without the letters it lacks, Chinese and Russian keep the lens in English |
 | **Display currency**: USD, BRL, EUR, CNY, TRY, AUD, AED, PLN, from OKX itself (USDT-BRL... pairs, USDC-PLN, OKX's USD/CNY rate) | Prices, balances and charts in that currency; what you type and confirm stays in US dollars (OKX trades in USDT) |
@@ -63,9 +63,7 @@ evenhub-simulator http://127.0.0.1:5174
 
 **Accounts.** The first screen signs in or creates an account (email + password). "Forgot password?" emails a 6-digit code (with `RESEND_API_KEY` + `MAIL_FROM`; without them, in development, the code is printed in the server log).
 
-**Modes, per account**
-- **Rehearsal** (no OKX key yet): sample portfolio priced with live OKX data; orders are simulated, nothing is sent. Anyone can try the app this way right after signing up.
-- **Demo**: Settings > Account > Connect OKX, with an OKX **demo trading** key (okx.com → Trade → Demo trading → profile → Demo Trading API → Create; **Read + Trade, never Withdraw**). The server checks the key with OKX and refuses live-trading keys and keys that can withdraw.
+**Connecting OKX.** A new account sees a step-by-step guide on the phone (and "Connect your OKX account" on the lens) until it has an OKX **demo trading** key: okx.com → Trade → Demo trading → profile → Demo Trading API → Create, with **Read + Trade, never Withdraw**. Paste it in Settings > Account > Connect OKX, or scan the QR code OKX shows with the new key. The server checks the key with OKX and refuses live-trading keys and keys that can withdraw. Without a key, nothing can be ordered.
 
 **Publishing.** The app (`src/`, built into an `.ehpk`) runs in the Even app; the backend runs on a server of its own:
 1. Backend on a host with HTTPS in front (e.g. Caddy). Set `APP_SECRET` (seals the OKX keys), `HOST=127.0.0.1`, `PORT`, `RESEND_API_KEY`, `MAIL_FROM`. Whisper small needs ~2 GB of RAM.
@@ -94,12 +92,19 @@ npm run typecheck
 
 ## Prior work (before Nov 23, 2026)
 
-Per the hackathon rules, what existed before the build week:
-- Research and a public-data simulation of the OKX API (Nov 18).
-- This repository's first version (Nov 18): backend skeleton, OKX client, intent grammar, order preview/confirm, alert engine, announcements filter, basic screens.
-- The screen layer is adapted from the author's earlier personal G2 project (queue + timeout around the Even bridge, empty full-screen box for gestures).
+The rules ask what existed before the build week. We started on Nov 18, the day registration opened, so most of the core predates Nov 23. Commit dates are kept as they were.
 
-Commits dated before Nov 23, 2026 are prior work (the voice grammar, lens screens, phone dashboard, auto-buys, alerts, accounts); the commit history shows what was built during the build week.
+**Before Nov 23 (Nov 18 to 21):**
+- Research and a public-data simulation of the OKX API.
+- The core app: OKX demo backend, voice grammar (pt/en/es) with Whisper speech-to-text, lens screens and ring navigation, phone dashboard with charts, alerts, auto-buy as OKX trigger orders, the coin catalog, accounts with sealed keys, 11 interface languages and 8 display currencies, OKX news, trade history, and Telegram alert code.
+- The lens screen layer is adapted from the author's earlier personal G2 project (queue + timeout around the Even bridge, empty full-screen box for gestures).
+
+**During the build week (Nov 23 to 29):**
+- Step-by-step guide to connect OKX, with a QR reader for the new API key (live camera, then photo).
+- Every text in all 11 languages, light/dark mode, language flag on the sign-in pages.
+- The Blick for OKX name, the public deployment (blick.h0rizonlabs.xyz and the Even Hub package) and the CoinGecko credit.
+- Prices and charts for coins the demo market can't price, and "frozen" flags for stale demo prices.
+- A pre-submission audit of the server, the app and the voice grammar.
 
 ## License
 
