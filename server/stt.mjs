@@ -1,5 +1,6 @@
 // Speech to text inside the backend: Whisper running in Node through transformers.js (ONNX, CPU).
-// No Python, no GPU, no paid API, audio never leaves the backend. The model downloads once on first use.
+// No Python, no GPU. The model downloads once on first use. On a server too small for it, CF_AI_* sends the audio to
+// Whisper on Cloudflare Workers AI instead (see cloudTranscribe), and this local model stays as the fallback.
 //
 // Whisper gets a vocabulary prompt (coin names + command words, as if said just before): on a synthesized bench of
 // 22 commands in pt it took the right intent from 18 to 21 and wrote "token", "Dogecoin", "Toncoin" right.
@@ -74,6 +75,34 @@ export function level(samples) {
  * PCM s16le bytes -> { text, level }. task 'translate': Whisper writes English whatever was spoken (Chinese, Turkish,
  * Russian, Vietnamese, Indonesian: languages the grammar has no words for), so one grammar reads them all.
  */
+// Optional: Whisper large-v3-turbo on Cloudflare Workers AI (CF_AI_ACCOUNT + CF_AI_TOKEN), for a backend whose CPU is
+// too small for Whisper (a free cloud VM takes ~20 s per command). Same prompt, same translate rule; ~1-2 s. Any error
+// or a slow answer falls back to the local model, so voice keeps working without it.
+// read when used, not when this module loads: server.mjs imports it before it reads .env
+const cf = () => ({ account: process.env.CF_AI_ACCOUNT || '', token: process.env.CF_AI_TOKEN || '',
+  model: process.env.CF_AI_STT_MODEL || '@cf/openai/whisper-large-v3-turbo' });
+export const cloudOn = () => { const c = cf(); return Boolean(c.account && c.token); };
+export function wav(pcm) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVE', 8); h.write('fmt ', 12);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(SAMPLE_RATE, 24);
+  h.writeUInt32LE(SAMPLE_RATE * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+async function cloudTranscribe(pcm, { lang, prompt, task }) {
+  const body = { audio: wav(pcm).toString('base64'), task };
+  if (lang) body.language = lang;
+  if (prompt) body.initial_prompt = prompt;
+  const c = cf();
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${c.account}/ai/run/${c.model}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${c.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.success) throw new Error(`HTTP ${r.status} ${JSON.stringify(j.errors ?? '').slice(0, 120)}`);
+  return String(j.result?.text ?? '').trim();
+}
+
 // Whisper runs on the CPU: one recording at a time, a few waiting; past that the person is told to try again
 // (many uploads at once would otherwise starve the whole server, alerts and orders included).
 const RUN = { busy: false, queue: [] }, QUEUE_MAX = 6;
@@ -94,6 +123,13 @@ export async function transcribe(pcm, { lang = LANG_CODE, prompt, task = 'transc
   for (let i = 0; i < samples.length; i++) samples[i] = buf.readInt16LE(i * 2) / 32768;
   const lv = level(samples);
   if (lv.loudMs < MIN_SPEECH_MS) return { text: '', level: lv };
+  if (cloudOn()) {
+    try {
+      let text = await cloudTranscribe(buf, { lang, prompt, task });
+      if (prompt && isPromptEcho(text, prompt)) text = '';
+      return { text, level: lv };
+    } catch (e) { console.log(new Date().toISOString().slice(11, 19), 'cloud speech failed, local model instead:', e.message); }
+  }
   const { processor, model, tok } = await load();
   const init = initTokens(tok, lang, prompt, task);
   const out = await oneAtATime(async () => {

@@ -20,7 +20,7 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 | **Auto-buy**: "buy $100 of BTC when it reaches 60,000", by voice (confirmed on the lens like an order) or on the phone with a review step | An **OKX trigger order** (`POST /api/v5/trade/order-algo`, `ordType=trigger`, market, in USDT): it waits on OKX, so it runs with this app and the glasses off, and shows in the OKX app. Trigger orders made in the OKX app show here too; the lens tells you when one filled. Checked first: balance (minus what other auto-buys set aside), minimum, your limit per trade. |
 | **All coins by catalog**: Top 100 by market cap, then Layer 1, Layer 2, Meme, AI, DeFi, RWA, Gaming, DePIN, Privacy, Exchange tokens, then everything | Prices from OKX; market cap and categories from [CoinGecko](https://www.coingecko.com)'s public API (OKX's API has neither), matched by coin, not just ticker; cached on disk |
 | OKX news and sentiment about the coins you hold and watch | OKX news search and coin sentiment (`/api/v5/orbit/...`), filtered by coin; without a key, OKX announcements (`GET /api/v5/support/announcements`) |
-| **Voice**: hold the touchpad (or ring), speak, release. Orders, auto-buys, alerts ("tell me if bitcoin goes above 70k", "if ETH drops 5% in an hour"), list/delete alerts, watchlist, navigation, "what can I say". No coin said = the coin on screen | G2 mic (PCM 16 kHz) → backend → Whisper (transformers.js, CPU, no external API) with a vocabulary prompt → the same command grammar |
+| **Voice**: hold the touchpad (or ring), speak, release. Orders, auto-buys, alerts ("tell me if bitcoin goes above 70k", "if ETH drops 5% in an hour"), list/delete alerts, watchlist, navigation, "what can I say". No coin said = the coin on screen | G2 mic (PCM 16 kHz) → backend → Whisper with a vocabulary prompt (large-v3-turbo on Cloudflare Workers AI when `CF_AI_*` is set, else in-process via transformers.js; the local model is also the fallback) → the same command grammar |
 | **Languages**: English, Português, Español, 中文, Français, Italiano, Deutsch, Türkçe, Русский, Tiếng Việt, Bahasa Indonesia (Settings). Voice: its own words in en/pt/es/fr/it/de; the others are translated to English by Whisper first | One dictionary per language (`src/i18n/`), applied at two points (lens drawing, phone page), so server messages translate too. The G2 font is Latin-1: Turkish and Vietnamese are drawn without the letters it lacks, Chinese and Russian keep the lens in English |
 | **Display currency**: USD, BRL, EUR, CNY, TRY, AUD, AED, PLN, from OKX itself (USDT-BRL... pairs, USDC-PLN, OKX's USD/CNY rate) | Prices, balances and charts in that currency; what you type and confirm stays in US dollars (OKX trades in USDT) |
 | **Chart reading**: support/resistance zones, trend line, structure, double top/bottom, range | Plain code over OKX candles (`server/analysis.mjs`), fixed descriptive sentences, never advice |
@@ -35,7 +35,7 @@ Design rules: one thing on screen, a few words. Nothing vague becomes an order (
 G2 glasses ⇄ BLE ⇄ Even app (WebView: this app, src/) ⇄ HTTP + SSE ⇄ backend (server/) ⇄ OKX API v5 (demo)
 ```
 
-- **`server/`** (Node 22, no dependencies): accounts (email + password, `auth.mjs`), one space per account with its own OKX key, alerts, auto-buys, settings and watchlist (`space.mjs`), the OKX keys sealed with AES-256-GCM (`vault.mjs`), speech-to-text (Whisper, in-process), and one prices socket shared by every account (max 1 price/s per coin to each app).
+- **`server/`** (Node 22, no dependencies): accounts (email + password, `auth.mjs`), one space per account with its own OKX key, alerts, auto-buys, settings and watchlist (`space.mjs`), the OKX keys sealed with AES-256-GCM (`vault.mjs`), speech-to-text (Whisper on Cloudflare Workers AI, with an in-process Whisper as fallback and for setups without it), and one prices socket shared by every account (max 1 price/s per coin to each app).
 - **`src/`** (TypeScript + Vite + Even Hub SDK): two surfaces in the same WebView.
   - **Glasses** (`main.ts`, `screens.ts`): one thing per screen, columns as separate boxes (the G2 font is proportional), only glyphs the firmware font has (`lensSafe()` drops the rest, also in the preview), works with the ring alone.
   - **Phone** (`phone.ts`): portfolio, candlestick chart with volume, your fills and alert levels ([TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/), Apache-2.0), alerts, and a live mirror of the lens.
@@ -68,14 +68,14 @@ evenhub-simulator http://127.0.0.1:5174
 **Connecting OKX.** A new account sees a step-by-step guide on the phone (and "Connect your OKX account" on the lens) until it has an OKX **demo trading** key: okx.com → Trade → Demo trading → profile → Demo Trading API → Create, with **Read + Trade, never Withdraw**. Paste it in Settings > Account > Connect OKX, or scan the QR code OKX shows with the new key. The server checks the key with OKX and refuses live-trading keys and keys that can withdraw. Without a key, nothing can be ordered.
 
 **Publishing.** The app (`src/`, built into an `.ehpk`) runs in the Even app; the backend runs on a server of its own:
-1. Backend on a host with HTTPS in front (e.g. Caddy). Set `APP_SECRET` (seals the OKX keys), `HOST=127.0.0.1`, `PORT`, `RESEND_API_KEY`, `MAIL_FROM`. Whisper small needs ~2 GB of RAM.
+1. Backend on a host with HTTPS in front (e.g. Caddy). Set `APP_SECRET` (seals the OKX keys), `HOST=127.0.0.1`, `PORT`, `RESEND_API_KEY`, `MAIL_FROM`. Voice: either `CF_AI_ACCOUNT` + `CF_AI_TOKEN` (a Cloudflare token with Workers AI only; ~2 s per command on any server) or enough CPU and RAM for local Whisper (small ~2 GB RAM; `STT_MODEL=onnx-community/whisper-base` for less).
 2. `VITE_API_BASE=https://your-backend npm run build`, put that URL in `app.json` → `permissions.network.whitelist`, then `evenhub pack app.json dist -o okx-g2.ehpk`.
 
 **On a real G2 during development:** `HOST=<your LAN or Tailscale IP> npm run dev`, whitelist that URL in `app.json`, and open it from the Even app (developer mode); `evenhub qr` makes the QR code.
 
 **Controls:** tap = go in / confirm · double tap = back one level / cancel · scroll = list selection or chart timeframe · **hold = talk**. In the browser: Enter, Esc, ↑, ↓, or the on-page buttons.
 
-**Voice model:** the first start downloads Whisper small (~250 MB) to `~/.cache/okx-g2/models`. Options in `.env`: `STT_MODEL` (e.g. `onnx-community/whisper-base`, faster, less accurate), `STT_LANG` (`portuguese`, `english`, or empty for auto-detect). Measured on a laptop CPU: ~2 s per short command with small, ~1 s with base.
+**Voice model:** with `CF_AI_ACCOUNT` + `CF_AI_TOKEN`, speech goes to Whisper large-v3-turbo on Cloudflare Workers AI (8 s timeout, then the local model). The local model: the first start downloads Whisper small (~250 MB) to `~/.cache/okx-g2/models`. Options in `.env`: `STT_MODEL` (e.g. `onnx-community/whisper-base`, faster, less accurate), `STT_LANG` (`portuguese`, `english`, or empty for auto-detect). Measured on a laptop CPU: ~2 s per short command with small, ~1 s with base.
 
 ## Tests
 
@@ -89,6 +89,7 @@ npm run typecheck
 - Each account's OKX key is sealed on the backend (AES-256-GCM, master secret outside the data folder). It never reaches the app, the glasses or the log. Keys that can withdraw, or live-trading keys, are refused.
 - Passwords: scrypt; sessions: random bearer tokens, only their hash stored, 30 days; 5 wrong tries per email then a doubling wait; sign-in and forgot-password say when an email has no account (a deliberate choice for usability), with the same per-email and per-address limits.
 - Demo environment only, enforced in code (`server/okx.mjs`).
+- Hosting: the public instance (blick.h0rizonlabs.xyz) runs on a cloud VM behind a Cloudflare Tunnel (no open port). Voice audio goes to Cloudflare Workers AI for speech-to-text only; it is not stored by Blick.
 - Orders need a preview the user saw + a tap, within 15 s, once. `clOrdId` makes a duplicate confirm a no-op at OKX too.
 - No financial advice: the app never suggests what to buy.
 
