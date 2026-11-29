@@ -3,7 +3,7 @@
 // (prices socket, coin list, catalog, currency rates, speech model) comes in `shared`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Okx } from './okx.mjs';
+import { Okx, OkxError } from './okx.mjs';
 import { Account } from './account.mjs';
 import { Orders, fmtUsd } from './orders.mjs';
 import { Alerts } from './alerts.mjs';
@@ -92,10 +92,14 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     let r;
     try { [r] = await okx.post('/api/v5/trade/order', body); }
     catch (e) {
-      // no answer is not "not sent": the order may have reached OKX. Look it up by our id before reporting a failure.
-      if (e.name !== 'TimeoutError' && !/timeout|aborted/i.test(e.message)) throw e;
-      const [found] = await okx.get('/api/v5/trade/order', { instId: body.instId, clOrdId: body.clOrdId }).catch(() => []);
-      if (!found) throw new Error('OKX did not answer and has no such order. Nothing was bought or sold');
+      // OKX said no (an OKX error code): nothing was placed. Anything else (timeout, dropped connection, a 5xx page) is
+      // "no answer", and no answer is not "not sent": look the order up by our id before reporting anything.
+      if (e instanceof OkxError) throw e;
+      let found, looked = true;
+      try { [found] = await okx.get('/api/v5/trade/order', { instId: body.instId, clOrdId: body.clOrdId }); }
+      catch (e2) { looked = e2 instanceof OkxError && e2.code === '51603'; } // 51603: order does not exist
+      if (!found && looked) throw new Error('OKX did not answer and has no such order. Nothing was bought or sold');
+      if (!found) throw new Error('OKX did not answer, so it is not known if the order went through. Check Activity before trying again');
       r = { ordId: found.ordId, clOrdId: body.clOrdId };
     }
     // market orders fill almost at once; read the fill back (a few tries) to show the real price on the lens
@@ -142,7 +146,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     maxUsd: limit,
     emit: (a) => {
       log('alert', a.text);
-      if (a.kind === 'buy' && account.mode !== 'rehearsal') { alerts.update(a.rule.id ?? a.id, { active: false }); return; } // a rehearsal rule: OKX triggers rule now
+      if (a.kind === 'buy' && account.mode !== 'rehearsal') { alerts.update(a.rule, { active: false }); return; } // a rehearsal rule: OKX triggers rule now
       if (a.kind === 'buy') void autoBuy(a);
       else { send('alert', a); notify(alertMessage(a)); }
       send('alerts', null);
@@ -542,6 +546,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       clients.clear();
       for (const t of timers) clearInterval(t);
       triggers.stop();
+      orders.dispose();
     },
   };
 }

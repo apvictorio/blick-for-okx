@@ -19,10 +19,36 @@ const FREE_TRIES = 5;
 const CODE_MINUTES = 15;
 const CODE_TRIES = 5;
 const RESEND_GAP_MS = 60_000;
-const SIGNUPS_PER_HOUR = 30;
+const SIGNUPS_PER_HOUR = 200;     // the whole server (per address: Limiter in server.mjs)
+const SESSIONS_PER_ACCOUNT = 20;   // a new sign-in past this ends the oldest
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const scrypt = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw.normalize('NFC'), salt, 64, SCRYPT, (e, k) => (e ? no(e) : ok(k))));
+// Each hash is ~15 ms of CPU on libuv's 4-thread pool, which also runs file and DNS work for every account's OKX calls.
+// At most 2 at a time, and a short queue: a flood of sign-ins is refused instead of slowing alerts and orders.
+const HASHING = { running: 0, queue: [] };
+const HASH_PARALLEL = 2, HASH_QUEUE = 32;
+async function scrypt(pw, salt) {
+  if (HASHING.running >= HASH_PARALLEL) {
+    if (HASHING.queue.length >= HASH_QUEUE) throw new AuthError('Busy right now. Try again in a moment', 503);
+    await new Promise((ok) => HASHING.queue.push(ok));
+  }
+  HASHING.running++;
+  try { return await new Promise((ok, no) => crypto.scrypt(pw.normalize('NFC'), salt, 64, SCRYPT, (e, k) => (e ? no(e) : ok(k)))); }
+  finally { HASHING.running--; HASHING.queue.shift()?.(); }
+}
+
+/** Requests per address in a sliding window (sign-in, sign-up, codes). Memory only; old addresses are swept. */
+export class Limiter {
+  constructor({ max, windowMs, now = () => Date.now() }) { Object.assign(this, { max, windowMs, now }); this.hits = new Map(); }
+  /** Counts one; throws 429 past the limit. */
+  hit(key) {
+    const now = this.now(), from = now - this.windowMs;
+    const h = (this.hits.get(key) ?? []).filter((t) => t > from);
+    if (h.length >= this.max) throw new AuthError('Too many tries from here. Try again later', 429, { retryInMs: h[0] + this.windowMs - now });
+    h.push(now); this.hits.set(key, h);
+    if (this.hits.size > 10_000) for (const [k, v] of this.hits) if (!(v.at(-1) > from)) this.hits.delete(k);
+  }
+}
 // a hash nobody's password matches: unknown emails cost the same time as known ones
 const DUMMY = { salt: crypto.randomBytes(16).toString('base64'), hash: crypto.randomBytes(64).toString('base64') };
 
@@ -46,7 +72,8 @@ export class Accounts {
   constructor({ dir, now = () => Date.now() }) {
     this.file = path.join(dir, 'accounts.json');
     this.now = now;
-    this.locks = new Map();     // email -> { fails, until }  (memory: a restart forgives, which is fine)
+    this.locks = new Map();     // email -> { fails, until, at }  (memory: a restart forgives, which is fine)
+    this.verifying = new Map(); // email -> the check in progress: checks of one email go one at a time
     this.asked = new Map();     // email -> [times a code was asked]  (memory, for emails without an account too)
     this.signups = [];          // times of the last signups (a flood of new accounts is refused)
     this.data = (() => { try { return JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { return {}; } })();
@@ -81,15 +108,33 @@ export class Accounts {
     return crypto.timingSafeEqual(got, Buffer.from(stored.hash, 'base64'));
   }
 
-  /** The password of `email` (or of nobody), counted against the wrong-tries limit of that email. */
-  async #verify(email, pw) {
+  /** Forgets wrong tries and code requests older than an hour (emails nobody tries again would stay forever). */
+  #sweep() {
+    const old = this.now() - 3_600_000;
+    if (this.locks.size > 1000) for (const [e, l] of this.locks) if (l.at < old && l.until < this.now()) this.locks.delete(e);
+    if (this.asked.size > 1000) for (const [e, a] of this.asked) if (!(a.at(-1) > old)) this.asked.delete(e);
+  }
+
+  /**
+   * The password of `email` (or of nobody), counted against the wrong-tries limit of that email. Checks of the same
+   * email wait for each other: a burst sent at once used to read the same "0 wrong tries" and all be checked.
+   */
+  #verify(email, pw) {
+    const run = (this.verifying.get(email) ?? Promise.resolve()).catch(() => {}).then(() => this.#verifyOne(email, pw));
+    this.verifying.set(email, run);
+    run.catch(() => {}).finally(() => { if (this.verifying.get(email) === run) this.verifying.delete(email); });
+    return run;
+  }
+
+  async #verifyOne(email, pw) {
+    this.#sweep();
     const lock = this.locks.get(email) ?? { fails: 0, until: 0 };
     const wait = lock.until - this.now();
     if (wait > 0) throw new AuthError('Too many tries', 429, { retryInMs: wait });
     const uid = this.uidOf(email);
     const ok = await this.#matches(pw, uid ? this.data.users[uid].password : DUMMY);
     if (ok && uid) { this.locks.delete(email); return uid; }
-    lock.fails++;
+    lock.fails++; lock.at = this.now();
     this.locks.set(email, lock);
     if (!uid) {
       if (lock.fails > FREE_TRIES * 2) { lock.until = this.now() + 60_000; throw new AuthError('Too many tries', 429, { retryInMs: 60_000 }); }
@@ -107,6 +152,8 @@ export class Accounts {
     const token = crypto.randomBytes(32).toString('base64url');
     const now = this.now();
     for (const [k, s] of Object.entries(this.data.sessions)) if (s.exp < now) delete this.data.sessions[k];
+    const mine = Object.entries(this.data.sessions).filter(([, s]) => s.uid === uid).sort((a, b) => a[1].created - b[1].created);
+    for (const [k] of mine.slice(0, Math.max(0, mine.length - SESSIONS_PER_ACCOUNT + 1))) delete this.data.sessions[k];
     this.data.sessions[sha(token)] = { uid, exp: now + SESSION_DAYS * 86_400_000, created: now };
     this.#save();
     return token;
@@ -119,11 +166,13 @@ export class Accounts {
     this.signups = this.signups.filter((t) => t > now - 3_600_000);
     if (this.signups.length >= SIGNUPS_PER_HOUR) throw new AuthError('Too many new accounts right now. Try again later', 429);
     if (this.uidOf(e)) throw new AuthError('There is already an account with this email. Sign in instead', 409);
-    const password = await this.#hashOf(pw);
+    this.signups.push(now); // counted now: sign-ups sent at once all saw room under the limit when it was counted after
+    let password;
+    try { password = await this.#hashOf(pw); }
+    catch (err) { this.signups.splice(this.signups.indexOf(now), 1); throw err; }
     if (this.uidOf(e)) throw new AuthError('There is already an account with this email. Sign in instead', 409);
     const uid = crypto.randomBytes(8).toString('hex');
     this.data.users[uid] = { email: e, password, created: now };
-    this.signups.push(now);
     return { uid, token: this.#newSession(uid) };
   }
 
@@ -158,6 +207,7 @@ export class Accounts {
   startReset(email) {
     const e = normEmail(email);
     const now = this.now();
+    this.#sweep();
     const asked = (this.asked.get(e) ?? []).filter((t) => t > now - 3_600_000);
     const last = asked.at(-1) ?? 0;
     if (now - last < RESEND_GAP_MS) throw new AuthError('Wait a minute before asking for another code', 429, { retryInMs: RESEND_GAP_MS - (now - last) });

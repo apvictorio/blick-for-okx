@@ -10,13 +10,9 @@
 // ~1.5% under the market. This app only talks to demo, so a Convert preview would end in an error on the tap. When on,
 // it is tried first and a pair without it falls back to legs. Rehearsal mode simulates legs locally.
 import crypto from 'node:crypto';
-import { checkLimit } from './orders.mjs';
+import { checkLimit, floorTo } from './orders.mjs';
 
 export const SLIPPAGE_MAX = 0.01;
-const floorTo = (q, step) => {
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-  return Number((Math.floor(q / step + 1e-9) * step).toFixed(decimals));
-};
 const STABLE = new Set(['USDT', 'USDC']);
 /** The two-order route trades against USDT only: a USDC side would quietly spend or receive USDT instead. */
 const LEG_CASH = 'USDT';
@@ -45,6 +41,9 @@ export class Swap {
     if (from === to) throw new Error('Pick two different coins');
     const have = (await this.account.holdings())[from] ?? 0;
     if (!(have > 0)) throw new Error(`You have no ${from}`);
+    // both legs fill on the demo market: a coin it can't trade is refused before the preview, not after the tap
+    if (!STABLE.has(from)) await this.market.assertTradable?.(`${from}-USDT`, 'sell');
+    if (!STABLE.has(to)) await this.market.assertTradable?.(`${to}-USDT`, 'buy');
     const px = await this.usdPx(from, 'bid');
     let qty = spec.fraction ? have * spec.fraction : spec.usd ? spec.usd / px : Number(spec.qty);
     if (!(qty > 0)) throw new Error('How much?');
@@ -53,6 +52,10 @@ export class Swap {
     const usd = qty * px;
     checkLimit(usd, this.maxUsd);
     if (!STABLE.has(to)) await this.usdPx(to); // throws if OKX doesn't trade it
+    if (from !== LEG_CASH) { // the sell leg's minimum, said now rather than after the tap
+      const rules = await this.market.rules(`${from}-USDT`);
+      if (rules && floorTo(qty, rules.lotSz) < rules.minSz) throw new Error(`Below the minimum (${rules.minSz} ${from})`);
+    }
     return { from, to, qty, usd };
   }
 
@@ -60,7 +63,7 @@ export class Swap {
   async estimate(spec) {
     const p = await this.plan(spec);
     const pxTo = await this.usdPx(p.to, 'ask');
-    const fee = this.native ? 0.002 : 0.002; // ~2 taker fees on legs; Convert's spread is about the same
+    const fee = 0.002; // ~2 taker fees on legs; Convert's spread is about the same
     return { ...p, get: (p.usd * (1 - fee)) / pxTo, rate: (await this.usdPx(p.from, 'bid')) / pxTo };
   }
 
@@ -147,6 +150,7 @@ export class Swap {
       const bought = await this.place({ instId: `${p.to}-USDT`, tdMode: 'cash', ordType: 'market', side: 'buy', sz: String(spend), tgtCcy: 'quote_ccy', banAmend: true, clOrdId: 'g2b' + legsId });
       return { swapped: true, route: 'legs', from: p.from, to: p.to, gave, got: bought.qty ?? spend / (await this.usdPx(p.to, 'ask')) };
     } catch (e) {
+      if (p.from === LEG_CASH) throw new Error(`Buying ${p.to} failed: ${e.okxMsg ?? e.message}. Nothing was traded`);
       throw new Error(`Sold ${+gave.toPrecision(6)} ${p.from} for $${usdt.toFixed(2)}, but buying ${p.to} failed: ${e.okxMsg ?? e.message}. The $${usdt.toFixed(2)} is in USDT`);
     }
   }

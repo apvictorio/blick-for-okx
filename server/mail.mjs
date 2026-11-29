@@ -23,7 +23,7 @@ const TEXT = {
     changed: 'La contraseña de Blick se acaba de cambiar y se cerró la sesión en todos los teléfonos.\n\nSi no fuiste tú, pide un código nuevo en la pantalla de inicio y crea una contraseña que solo tú sepas.',
   },
 };
-const t = (lang) => TEXT[lang] ?? TEXT.en;
+const t = (lang) => (Object.hasOwn(TEXT, lang) ? TEXT[lang] : TEXT.en);
 
 export class Mail {
   constructor({ key = process.env.RESEND_API_KEY, from = process.env.MAIL_FROM, log = console.log, fetchFn = fetch } = {}) {

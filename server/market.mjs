@@ -87,6 +87,19 @@ export class Market {
     return this.routes.get(instId) ?? { src: 'demo' };
   }
 
+  /**
+   * Orders fill on the demo market: a pair priced from somewhere else, or with nobody on the side we'd take, is refused
+   * here, before a preview shows a price the order would never get.
+   */
+  async assertTradable(instId, side) {
+    const coin = instId.split('-')[0];
+    if ((await this.route(instId)).src !== 'demo') throw new Error(`${coin} has no trades on the OKX demo market, so it can't be traded here`);
+    const t = await this.ticker(instId);
+    if (side === 'buy' && !(t.ask > 0)) throw new Error(`Nobody is selling ${coin} on the OKX demo market right now`);
+    if (side === 'sell' && !(t.bid > 0)) throw new Error(`Nobody is buying ${coin} on the OKX demo market right now`);
+    return t;
+  }
+
   /** Coins whose demo price is frozen (no trade in 24 h). */
   async quietCoins() { await this.route('BTC-USDT'); return [...this.quiet]; }
 
@@ -128,8 +141,8 @@ export class Market {
     const add = [...want].filter((i) => !this.subscribed.has(i));
     const drop = [...this.subscribed].filter((i) => !want.has(i));
     this.subscribed = want;
-    if (!this.ws) return this.#connect();
-    if (this.ws.readyState !== 1) return;
+    if (!this.ws) { if (!this.reconnectTimer) this.#connect(); return; } // a reconnect is already on its way
+    if (this.ws.readyState !== 1) return; // onopen subscribes to whatever is wanted then
     if (add.length) this.#send('subscribe', add);
     if (drop.length) this.#send('unsubscribe', drop);
   }
@@ -170,14 +183,15 @@ export class Market {
     };
     ws.onclose = () => {
       clearInterval(ping);
+      if (this.ws !== ws) return; // an old socket: the current one has its own close
       this.ws = null;
       if (this.closed) return;
       const wait = Math.min(30_000, 1000 * 2 ** this.retry++);
       this.log(`price socket closed, reconnecting in ${wait} ms`);
-      setTimeout(() => this.#connect(), wait);
+      this.reconnectTimer = setTimeout(() => { this.reconnectTimer = null; this.#connect(); }, wait);
     };
     ws.onerror = () => {}; // onclose follows
   }
 
-  close() { this.closed = true; clearTimeout(this.pollTimer); this.ws?.close(); }
+  close() { this.closed = true; clearTimeout(this.pollTimer); clearTimeout(this.reconnectTimer); this.ws?.close(); }
 }

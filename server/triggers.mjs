@@ -38,10 +38,15 @@ export class Triggers {
     const rules = await this.market.rules(`${coin}-USDT`);
     if (!rules) throw new Error(`${coin} is not tradable here`);
     if (usd / price < rules.minSz) throw new Error(`Below the minimum (${rules.minSz} ${coin})`);
+    // a trigger watches the demo market's last price: a pair that never trades there would never fire
+    if (this.market.route && (await this.market.route(`${coin}-USDT`)).src !== 'demo') throw new Error(`${coin} has no trades on the OKX demo market, so an auto-buy would never fire`);
     const cash = (await this.account.holdings()).USDT ?? 0;
-    const waiting = (await this.list().catch(() => [])).filter((i) => i.status === 'waiting' && i.side === 'buy' && i.id !== replacing);
+    // the list is needed for the checks below: if OKX can't give it now, say so instead of skipping them
+    const all = await this.list().catch(() => { throw new Error('OKX did not list your auto-buys. Try again in a moment'); });
+    const waiting = all.filter((i) => i.status === 'waiting' && i.side === 'buy' && i.id !== replacing);
     if (waiting.length >= 10) throw new Error('At most 10 auto-buys waiting. Cancel one first');
-    const committed = waiting.reduce((t, i) => t + (i.usd ?? 0), 0);
+    // one set in coins (made in the OKX app) counts at its trigger price
+    const committed = waiting.reduce((t, i) => t + (i.usd ?? (i.qty ?? 0) * i.price), 0);
     if (usd > cash - committed) throw new Error(`Not enough USDT: $${cash.toFixed(2)}, of which $${committed.toFixed(2)} is set for other auto-buys`);
     return { coin, usd, price };
   }
@@ -75,6 +80,9 @@ export class Triggers {
     const made = await this.create(spec, id);
     try { await this.cancel(id, spec.coin0 ?? spec.coin); }
     catch (e) {
+      // the old one may be gone because it just fired: then the new one is what the person asked for, keep it
+      const old = (await this.list().catch(() => [])).find((i) => i.id === id);
+      if (old && old.status !== 'waiting') return { ...made, note: `The old auto-buy had already ${old.status === 'done' ? 'filled' : 'ended'}; the new one is set` };
       await this.cancel(made.id, spec.coin).catch(() => {});
       throw new Error(`Could not replace the auto-buy, the old one stays: ${e.okxMsg ?? e.message}`);
     }
@@ -139,18 +147,22 @@ export class Triggers {
   /** Demo mode: notices when a trigger order fired (it left the pending list) and tells the lens. */
   async poll() {
     if (!this.native) return;
-    let items;
-    try { items = await this.list(); } catch (e) { this.log('auto-buy poll failed:', e.message); return; }
-    const byId = new Map(items.map((i) => [i.id, i]));
-    for (const [id, was] of this.known) {
-      const now = byId.get(id);
-      if (now?.status === 'waiting') continue;
-      this.known.delete(id);
-      if (now && (now.status === 'done' || now.status === 'failed')) this.onFired(now);
-      else this.onChange(); // canceled (here or in the OKX app)
-      void was;
-    }
-    for (const i of items) if (i.status === 'waiting') this.known.set(i.id, i);
+    // one poll at a time: two overlapping ones could each see the same fire and say "bought" twice
+    if (this.polling) return this.polling;
+    this.polling = (async () => {
+      let items;
+      try { items = await this.list(); } catch (e) { this.log('auto-buy poll failed:', e.message); return; }
+      const byId = new Map(items.map((i) => [i.id, i]));
+      for (const id of this.known.keys()) {
+        const now = byId.get(id);
+        if (now?.status === 'waiting') continue;
+        this.known.delete(id);
+        if (now && (now.status === 'done' || now.status === 'failed')) this.onFired(now);
+        else this.onChange(); // canceled (here or in the OKX app)
+      }
+      for (const i of items) if (i.status === 'waiting') this.known.set(i.id, i);
+    })().finally(() => { this.polling = null; });
+    return this.polling;
   }
 
   start() { if (this.native) { void this.poll(); this.timer = setInterval(() => void this.poll(), POLL_MS); this.timer.unref(); } }

@@ -15,7 +15,7 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 | Portfolio: total, change today, each coin with value and PnL | `GET /api/v5/account/balance` (OKX returns spot PnL: `spotUpl`, `openAvgPx`) + live prices |
 | "Buy 50 dollars of bitcoin" → preview → **tap to confirm** | Local grammar (EN/PT/ES), market order in USD (`tgtCcy=quote_ccy`), `banAmend=true` |
 | Alerts: price crosses a level (once or every time), or moves x% up/down within 15 min, 1 h or 24 h. Edit, pause, delete on the phone; coin picker = your watchlist, then every OKX coin | Alert engine on the server (`server/alerts.mjs`), fed by the OKX price WebSocket, saved to disk |
-| **Auto-buy**: "buy $100 of BTC when it reaches 60,000", by voice (confirmed on the lens like an order) or on the phone with a review step | An **OKX trigger order** (`POST /api/v5/trade/order-algo`, `ordType=trigger`, market, in USDT): it waits on OKX, so it runs with this app and the glasses off, and shows in the OKX app. Trigger orders made in the OKX app show here too; the lens tells you when one filled. Checked first: balance, minimum, $1,000 cap. (Rehearsal mode simulates it locally.) |
+| **Auto-buy**: "buy $100 of BTC when it reaches 60,000", by voice (confirmed on the lens like an order) or on the phone with a review step | An **OKX trigger order** (`POST /api/v5/trade/order-algo`, `ordType=trigger`, market, in USDT): it waits on OKX, so it runs with this app and the glasses off, and shows in the OKX app. Trigger orders made in the OKX app show here too; the lens tells you when one filled. Checked first: balance (minus what other auto-buys set aside), minimum, your limit per trade. (Rehearsal mode simulates it locally.) |
 | **All coins by catalog**: Top 100 by market cap, then Layer 1, Layer 2, Meme, AI, DeFi, RWA, Gaming, DePIN, Privacy, Exchange tokens, then everything | Prices from OKX; market cap and categories from [CoinGecko](https://www.coingecko.com)'s public API (OKX's API has neither), matched by coin, not just ticker; cached on disk |
 | OKX announcements about the coins you hold | `GET /api/v5/support/announcements`, filtered |
 | **Voice**: hold the touchpad (or ring), speak, release. Orders, auto-buys, alerts ("tell me if bitcoin goes above 70k", "if ETH drops 5% in an hour"), list/delete alerts, watchlist, navigation, "what can I say". No coin said = the coin on screen | G2 mic (PCM 16 kHz) → backend → Whisper (transformers.js, CPU, no external API) with a vocabulary prompt → the same command grammar |
@@ -25,7 +25,7 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 
 **No AI on the money path, no agent.** Voice is speech-to-text plus a grammar (`server/grammar/`): one engine and one vocabulary file per language (`lang/pt.mjs`, `en.mjs`, `es.mjs`; a new language is a new file). It reads numbers as people say them ("setenta mil e quinhentos", "70.5k", "zero point five"), knows every coin OKX trades by ticker and by name (Top 100 names from the catalog), repairs typical mis-hearings ("Tolkien" → token, "AKB" → OKB, "árbitro um" → Arbitrum) and never takes a command word for a coin. A level said without a direction ("when bitcoin hits 70k") is read against the current price, and "70" said for bitcoin means 70 thousand. Whisper repeats its vocabulary prompt on silence or noise; that transcript is dropped. `node tools/voice-bench.mjs <folder>` runs recordings through speech-to-text and the grammar (22 synthesized pt commands + silence/noise: 29/29). The chart reading is deterministic: the same chart gives the same reading, and its sentences only describe (where price reacted, how many times); a test checks none of them reads as advice.
 
-Design rules: one thing on screen, a few words. Nothing vague becomes an order ("buy some bitcoin" asks "how much?"). A preview expires in 15 s and can be confirmed once. Voice orders are capped at $1,000.
+Design rules: one thing on screen, a few words. Nothing vague becomes an order ("buy some bitcoin" asks "how much?"). A preview expires in 15 s and can be confirmed once. Settings has an optional limit per trade (in US dollars) that every order, trade and auto-buy is checked against.
 
 ## Architecture
 
@@ -37,7 +37,11 @@ G2 glasses ⇄ BLE ⇄ Even app (WebView: this app, src/) ⇄ HTTP + SSE ⇄ bac
 - **`src/`** (TypeScript + Vite + Even Hub SDK): two surfaces in the same WebView.
   - **Glasses** (`main.ts`, `screens.ts`): one thing per screen, columns as separate boxes (the G2 font is proportional), only glyphs the firmware font has (`lensSafe()` drops the rest, also in the preview), works with the ring alone.
   - **Phone** (`phone.ts`): portfolio, candlestick chart with volume, your fills and alert levels ([TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/), Apache-2.0), alerts, and a live mirror of the lens.
-- Note: with a demo key, prices and candles come from OKX's **demo market**, which tracks the real one closely but is its own market; orders fill there.
+- Note: with a demo key, prices and candles come from OKX's **demo market**, which tracks the real one closely but is its own market; orders fill there. Where the demo market can't price a coin, `server/market.mjs` says so instead of showing $0:
+  - a pair it lists but where nothing ever traded (CC, SYRUP...) is priced and charted from the real market, and can't be ordered (it would fill on demo, at a different price);
+  - a fiat balance (the demo account starts with BRL) is priced as 1 / USDT-BRL;
+  - a pair with a price but no trade in 24 h is shown as **frozen** (its price is stale, often far from the real one);
+  - a pair with no data anywhere is left out of the lists.
 
 ## Setup
 

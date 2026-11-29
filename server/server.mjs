@@ -18,7 +18,7 @@ import { analyze, ADVICE } from './analysis.mjs';
 import * as stt from './stt.mjs';
 import { icon } from './icons.mjs';
 import { Fx, CURRENCIES } from './fx.mjs';
-import { Accounts, AuthError, bearer } from './auth.mjs';
+import { Accounts, AuthError, Limiter, bearer } from './auth.mjs';
 import { Mail } from './mail.mjs';
 import { Vault } from './vault.mjs';
 import { createSpace } from './space.mjs';
@@ -178,7 +178,8 @@ function serveApp(urlPath, res) {
     'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
     'X-Content-Type-Options': 'nosniff',
   });
-  fs.createReadStream(file).pipe(res);
+  // a file replaced by a rebuild while it is read: end the response instead of leaving it open
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 const CORS = {
@@ -189,24 +190,41 @@ const CORS = {
 };
 
 async function readBody(req, max) {
-  let raw = '';
-  for await (const c of req) { raw += c; if (raw.length > max) throw new AuthError('Too long', 413); }
+  const parts = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > max) throw new AuthError('Too long', 413); parts.push(c); }
+  // decoded once: a character split between two chunks stays whole
+  const raw = Buffer.concat(parts).toString('utf8');
   try { return raw ? JSON.parse(raw) : {}; } catch { throw new AuthError('Bad request'); }
 }
 
+// Who is asking, for the limits below: Cloudflare's header when the request came through the tunnel (it connects from
+// this machine), the socket's address otherwise. Not trusted from anywhere else: a client can't pick its own address.
+const clientIp = (req) => {
+  const peer = req.socket.remoteAddress ?? '';
+  const local = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
+  return (local && String(req.headers['cf-connecting-ip'] ?? '')) || peer || 'local';
+};
+const authTries = new Limiter({ max: 30, windowMs: 10 * 60_000 });  // sign-in, codes, email change: per address
+const signupsFrom = new Limiter({ max: 5, windowMs: 60 * 60_000 }); // new accounts per address
+const voiceBusy = new Set(); // accounts with a recording being read (one at a time each)
+/** Errors from our own checks and from OKX carry a message for people; a bug's (TypeError...) never reaches the app. */
+const BUG = [TypeError, RangeError, ReferenceError, SyntaxError];
+const publicMessage = (e) => (e.okxMsg ?? (BUG.some((B) => e instanceof B) ? 'Something went wrong. Try again' : e.message));
+
 const server = http.createServer(async (req, res) => {
-  const path = req.url.split('?')[0];
-  const query = new URL(req.url, 'http://x').searchParams;
+  let query;
+  try { query = new URL(req.url, 'http://x').searchParams; } catch { res.writeHead(400).end(); return; } // e.g. "GET http://a:99999/"
+  const urlPath = req.url.split('?')[0];
   const json = (status, out) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS }).end(JSON.stringify(out));
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS).end(); return; }
-  // a call that takes over a second goes to the log (path only: no query, no body, no account data)
+  // a call that takes over a second goes to the log (urlPath only: no query, no body, no account data)
   const t0 = Date.now();
-  if (path !== '/api/events') res.on('finish', () => { const ms = Date.now() - t0; if (ms > 1000) log(`slow ${req.method} ${path} ${ms} ms (${res.statusCode})`); });
+  if (urlPath !== '/api/events') res.on('finish', () => { const ms = Date.now() - t0; if (ms > 1000) log(`slow ${req.method} ${urlPath} ${ms} ms (${res.statusCode})`); });
 
   // ---- icons: public (a coin's logo is nobody's secret, and an <img> can't send the token)
-  if (req.method === 'GET' && path.startsWith('/api/icon/')) {
+  if (req.method === 'GET' && urlPath.startsWith('/api/icon/')) {
     let name = '';
-    try { name = decodeURIComponent(path.slice('/api/icon/'.length)); } catch { /* malformed: no icon */ }
+    try { name = decodeURIComponent(urlPath.slice('/api/icon/'.length)); } catch { /* malformed: no icon */ }
     const png = name ? await icon(name).catch(() => null) : null;
     if (!png) { res.writeHead(404, { 'Cache-Control': 'max-age=86400', ...CORS }).end(); return; }
     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=604800', ...CORS }).end(png);
@@ -214,7 +232,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- the live link
-  if (req.method === 'GET' && path === '/api/events') {
+  if (req.method === 'GET' && urlPath === '/api/events') {
     const t = tickets.get(String(query.get('ticket') ?? ''));
     tickets.delete(String(query.get('ticket') ?? ''));
     if (!t || t.exp < Date.now() || !accounts.emailOf(t.uid)) { res.writeHead(401, CORS).end(); return; }
@@ -226,38 +244,40 @@ const server = http.createServer(async (req, res) => {
 
   // ---- sign-in (open)
   const token = bearer(req);
-  if (path.startsWith('/api/auth/')) {
+  if (urlPath.startsWith('/api/auth/')) {
     try {
-      if (req.method === 'GET' && path === '/api/auth/state') {
+      if (req.method === 'GET' && urlPath === '/api/auth/state') {
         const uid = accounts.session(token);
         return json(200, { signedIn: Boolean(uid), email: uid ? accounts.emailOf(uid) : null });
       }
       if (req.method !== 'POST') return json(404, { error: 'Not found' });
+      if (urlPath !== '/api/auth/logout') authTries.hit(clientIp(req));
       const b = await readBody(req, 2_000);
-      if (path === '/api/auth/signup') {
+      if (urlPath === '/api/auth/signup') {
+        signupsFrom.hit(clientIp(req));
         const r = await accounts.signup(b.email, b.password);
         log(`[${r.uid.slice(0, 6)}] account created`);
         return json(200, { ok: true, token: r.token });
       }
-      if (path === '/api/auth/login') {
+      if (urlPath === '/api/auth/login') {
         const r = await accounts.login(b.email, b.password);
         log(`[${r.uid.slice(0, 6)}] signed in`);
         return json(200, { ok: true, token: r.token });
       }
-      if (path === '/api/auth/logout') { accounts.logout(token); return json(200, { ok: true }); }
-      if (path === '/api/auth/forgot') {
+      if (urlPath === '/api/auth/logout') { accounts.logout(token); return json(200, { ok: true }); }
+      if (urlPath === '/api/auth/forgot') {
         const r = accounts.startReset(b.email);
         await mail.code(r.email, r.code, b.lang);
         log(`[${r.uid.slice(0, 6)}] reset code sent`, mail.live ? '' : '(to this log: no mail key)');
         return json(200, { ok: true });
       }
-      if (path === '/api/auth/reset') {
+      if (urlPath === '/api/auth/reset') {
         const r = await accounts.finishReset(b.email, b.code, b.password);
         log(`[${r.uid.slice(0, 6)}] password reset by email code; every other session ended`);
         void mail.changed(accounts.emailOf(r.uid), b.lang).catch(() => {});
         return json(200, { ok: true, token: r.token });
       }
-      if (path === '/api/auth/email') {
+      if (urlPath === '/api/auth/email') {
         const uid = accounts.session(token);
         if (!uid) return json(401, { error: 'Sign in', signIn: true });
         return json(200, { ok: true, email: await accounts.setEmail(uid, b.password, b.email) });
@@ -265,27 +285,27 @@ const server = http.createServer(async (req, res) => {
       return json(404, { error: 'Not found' });
     } catch (e) {
       if (!(e instanceof AuthError)) log('auth error', e.message);
-      else log('auth refused', path.slice(10), e.status ?? 400, e.message);
+      else log('auth refused', urlPath.slice(10), e.status ?? 400, e.message);
       const known = e instanceof AuthError || /^Couldn't send the email/.test(e.message);
       return json(e.status ?? 400, { error: known ? e.message : 'Bad request', retryInMs: e.retryInMs, triesLeft: e.triesLeft });
     }
   }
 
   // ---- everything else: an account
-  if (!path.startsWith('/api/')) { if (req.method === 'GET' || req.method === 'HEAD') serveApp(path, res); else res.writeHead(404, CORS).end(); return; }
+  if (!urlPath.startsWith('/api/')) { if (req.method === 'GET' || req.method === 'HEAD') serveApp(urlPath, res); else res.writeHead(404, CORS).end(); return; }
   const uid = accounts.session(token);
   if (!uid) return json(401, { error: 'Sign in', signIn: true });
   try {
-    if (req.method === 'POST' && path === '/api/events/ticket') return json(200, { ticket: newTicket(uid) });
-    if (req.method === 'GET' && path === '/api/okx') {
+    if (req.method === 'POST' && urlPath === '/api/events/ticket') return json(200, { ticket: newTicket(uid) });
+    if (req.method === 'GET' && urlPath === '/api/okx') {
       const s = await spaceOf(uid);
       return json(200, { connected: s.mode !== 'rehearsal', mode: s.mode });
     }
     // alerts on Telegram (server/telegram.mjs)
-    if (req.method === 'GET' && path === '/api/telegram') return json(200, { available: telegram.on, linked: telegram.linked(uid), bot: telegram.username });
-    if (req.method === 'POST' && path === '/api/telegram/link') return json(200, { url: telegram.link(uid) });
-    if (req.method === 'POST' && path === '/api/telegram/unlink') return json(200, { unlinked: telegram.unlink(uid) });
-    if (req.method === 'POST' && path === '/api/okx/connect') {
+    if (req.method === 'GET' && urlPath === '/api/telegram') return json(200, { available: telegram.on, linked: telegram.linked(uid), bot: telegram.username });
+    if (req.method === 'POST' && urlPath === '/api/telegram/link') return json(200, { url: telegram.link(uid) });
+    if (req.method === 'POST' && urlPath === '/api/telegram/unlink') return json(200, { unlinked: telegram.unlink(uid) });
+    if (req.method === 'POST' && urlPath === '/api/okx/connect') {
       const b = await readBody(req, 2_000);
       const creds = { key: keyField(b.key, 'API key'), secret: keyField(b.secret, 'secret key'), passphrase: keyField(b.passphrase, 'passphrase') };
       const info = await checkKey(creds);
@@ -294,28 +314,32 @@ const server = http.createServer(async (req, res) => {
       await restartSpace(uid, 'okx');
       return json(200, { ok: true, mode: 'demo' });
     }
-    if (req.method === 'POST' && path === '/api/okx/disconnect') {
+    if (req.method === 'POST' && urlPath === '/api/okx/disconnect') {
       vault.remove(userDir(uid));
       log(`[${uid.slice(0, 6)}] OKX key removed`);
       await restartSpace(uid, 'okx');
       return json(200, { ok: true, mode: 'rehearsal' });
     }
     const space = await spaceOf(uid);
-    if (req.method === 'POST' && path === '/api/voice') {
-      const parts = []; let size = 0;
-      for await (const ch of req) { size += ch.length; if (size > 1_200_000) throw new Error('recording too long'); parts.push(ch); }
-      const pcm = Buffer.concat(parts);
-      if (pcm.length < 16000) throw new Error('too short');
-      return json(200, await space.voice(pcm, query.get('coin') ?? undefined));
+    if (req.method === 'POST' && urlPath === '/api/voice') {
+      if (voiceBusy.has(uid)) throw Object.assign(new Error('Still reading your last recording'), { status: 429 });
+      voiceBusy.add(uid);
+      try {
+        const parts = []; let size = 0;
+        for await (const ch of req) { size += ch.length; if (size > 1_200_000) throw new Error('recording too long'); parts.push(ch); }
+        const pcm = Buffer.concat(parts);
+        if (pcm.length < 16000) throw new Error('too short');
+        return json(200, await space.voice(pcm, query.get('coin') ?? undefined));
+      } finally { voiceBusy.delete(uid); }
     }
-    const key = `${req.method} ${path}`;
+    const key = `${req.method} ${urlPath}`;
     const handler = space.routes[key] ?? sharedRoutes[key];
     if (!handler) return json(404, { error: 'Not found' });
     const body = req.method === 'POST' ? await readBody(req, 10_000) : {};
     return json(200, await handler(body, query));
   } catch (e) {
-    log('error', path, e.message);
-    return json(e.status ?? 400, { error: e.okxMsg ?? e.message });
+    log('error', urlPath, e.message);
+    return json(e.status ?? 400, { error: publicMessage(e) });
   }
 });
 

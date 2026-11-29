@@ -10,7 +10,7 @@ export function checkLimit(usd, limit) {
 }
 export const TAKER_FEE_FALLBACK = 0.001;     // used only until /account/trade-fee answers
 
-const floorTo = (q, step) => {
+export const floorTo = (q, step) => {
   const decimals = Math.max(0, -Math.floor(Math.log10(step)));
   return Number((Math.floor(q / step + 1e-9) * step).toFixed(decimals));
 };
@@ -26,9 +26,11 @@ export class Orders {
     this.market = market; this.account = account; this.place = place; this.now = now;
     this.pending = new Map();
     // previews nobody confirmed are dropped a minute after they expire (each trade preview holds a quote)
-    const sweep = setInterval(() => { for (const [id, p] of this.pending) if (this.now() > p.expires + 60_000) this.pending.delete(id); }, 60_000);
-    sweep.unref?.();
+    this.sweep = setInterval(() => { for (const [id, p] of this.pending) if (this.now() > p.expires + 60_000) this.pending.delete(id); }, 60_000);
+    this.sweep.unref?.();
   }
+
+  dispose() { clearInterval(this.sweep); this.pending.clear(); }
 
   /** Builds the order and the text for the lens. Throws Error with a user-facing message when it can't be done. */
   async preview(intent) {
@@ -39,7 +41,9 @@ export class Orders {
     const instId = `${intent.coin}-USDT`;
     const rules = await this.market.rules(instId);
     if (!rules) throw new Error(`${intent.coin} is not tradable here`);
-    const [t, holdings, fee] = await Promise.all([this.market.ticker(instId), this.account.holdings(), this.account.takerFee(instId)]);
+    const [t, holdings, fee] = await Promise.all([
+      this.market.assertTradable ? this.market.assertTradable(instId, intent.action) : this.market.ticker(instId),
+      this.account.holdings(), this.account.takerFee(instId)]);
     const base = { instId, tdMode: 'cash', ordType: 'market', banAmend: true };
     let body, usd, qty;
 

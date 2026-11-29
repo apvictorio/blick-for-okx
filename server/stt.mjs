@@ -74,6 +74,18 @@ export function level(samples) {
  * PCM s16le bytes -> { text, level }. task 'translate': Whisper writes English whatever was spoken (Chinese, Turkish,
  * Russian, Vietnamese, Indonesian: languages the grammar has no words for), so one grammar reads them all.
  */
+// Whisper runs on the CPU: one recording at a time, a few waiting; past that the person is told to try again
+// (many uploads at once would otherwise starve the whole server, alerts and orders included).
+const RUN = { busy: false, queue: [] }, QUEUE_MAX = 6;
+async function oneAtATime(fn) {
+  if (RUN.busy) {
+    if (RUN.queue.length >= QUEUE_MAX) throw Object.assign(new Error('Voice is busy right now. Try again in a moment'), { status: 503 });
+    await new Promise((ok) => RUN.queue.push(ok));
+  }
+  RUN.busy = true;
+  try { return await fn(); } finally { const next = RUN.queue.shift(); if (next) next(); else RUN.busy = false; }
+}
+
 export async function transcribe(pcm, { lang = LANG_CODE, prompt, task = 'transcribe' } = {}) {
   // no vocabulary prompt when translating: in tests Whisper copied its coin names into the translation ("CNC, Solana, Dogecoin")
   prompt ??= USE_PROMPT && task !== 'translate' ? sttPrompt(lang || 'en') : '';
@@ -84,8 +96,10 @@ export async function transcribe(pcm, { lang = LANG_CODE, prompt, task = 'transc
   if (lv.loudMs < MIN_SPEECH_MS) return { text: '', level: lv };
   const { processor, model, tok } = await load();
   const init = initTokens(tok, lang, prompt, task);
-  const { input_features } = await processor(samples);
-  const out = await model.generate({ inputs: input_features, decoder_input_ids: [init], max_new_tokens: 96 });
+  const out = await oneAtATime(async () => {
+    const { input_features } = await processor(samples);
+    return model.generate({ inputs: input_features, decoder_input_ids: [init], max_new_tokens: 96 });
+  });
   const ids = Array.from(out.tolist()[0], Number).slice(init.length);
   let text = tok.decode(ids, { skip_special_tokens: true }).trim();
   if (prompt && isPromptEcho(text, prompt)) text = '';
