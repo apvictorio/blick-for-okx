@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Blick for OKX: your OKX account, at a glance</title>
+<title>Blick for OKX</title>
 <meta name="description" content="Blick puts your OKX portfolio on Even Realities G2 glasses. Look to check it, say what you want, tap once to confirm. OKX demo trading.">
 <meta property="og:title" content="Blick for OKX">
 <meta property="og:description" content="Your OKX account on Even Realities G2 glasses: see it at a glance, trade by voice, confirm with one tap.">
@@ -112,6 +112,37 @@
   .say { display: inline-flex; align-items: center; gap: 10px; width: fit-content; font-size: 16px; color: var(--lens); background: #03120a; border: 1px solid #12391f; border-radius: 99px; padding: 10px 18px 10px 14px; text-shadow: 0 0 10px rgba(77,255,124,.35); }
   .say svg { width: 16px; height: 16px; flex: none; }
 
+
+  /* ---------- a day with Blick: first-person scenes, real lens frames ---------- */
+  .day { display: grid; gap: 42vh; padding-bottom: 6vh; }
+  .scene { position: sticky; top: calc(118px + var(--i) * 12px); aspect-ratio: 16 / 9; max-height: 78vh; width: 100%; border-radius: 30px; overflow: hidden; background: #050505; border: 1px solid #1a1a1a; box-shadow: 0 -20px 60px -20px rgba(0,0,0,.9); isolation: isolate; }
+  .scene .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: brightness(.58) saturate(.9) contrast(1.05); transform: scale(1.06); transition: transform 7s ease-out, filter 1.2s; }
+  .scene.on .bg { transform: scale(1); }
+  .scene::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(0deg, rgba(0,0,0,.82) 0%, rgba(0,0,0,.25) 38%, rgba(0,0,0,0) 60%), radial-gradient(42% 46% at 70% 26%, rgba(0,0,0,.45), transparent 75%); }
+  .hud { position: absolute; z-index: 2; left: 47%; top: 6%; width: 46%; aspect-ratio: 2 / 1; filter: drop-shadow(0 0 5px rgba(77,255,124,.55)); opacity: 0; transform: translateY(10px) scale(.98); transition: opacity .7s .25s, transform .7s .25s; }
+  .scene.on .hud { opacity: 1; transform: none; }
+  .hud-f { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .35s; image-rendering: auto; }
+  .hud-f.on { opacity: .96; }
+  .gest { position: absolute; z-index: 3; right: 26px; bottom: 26px; display: flex; align-items: center; gap: 10px; font-size: 14px; color: #fff; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.18); border-radius: 99px; padding: 9px 16px 9px 12px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .gest i { width: 18px; height: 18px; border-radius: 99px; border: 3px solid var(--lens); box-shadow: 0 0 10px rgba(77,255,124,.6); }
+  .gest.pulse i { animation: ringp .9s ease-out; }
+  @keyframes ringp { 0% { transform: scale(.7); } 50% { transform: scale(1.25); } 100% { transform: scale(1); } }
+  .cap { position: absolute; z-index: 3; left: 40px; bottom: 34px; right: 280px; display: grid; gap: 10px; }
+  .cap time { font-weight: 650; color: var(--lime); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+  .cap h3 { font-size: clamp(26px, 3vw, 42px); letter-spacing: -0.03em; line-height: 1.04; }
+  .cap p { color: rgba(255,255,255,.78); max-width: 560px; }
+  .cap .say { margin-top: 4px; background: rgba(3,18,10,.75); }
+  .say { display: inline-flex; align-items: center; gap: 10px; width: fit-content; font-size: 16px; color: var(--lens); background: #03120a; border: 1px solid #12391f; border-radius: 99px; padding: 10px 18px 10px 14px; text-shadow: 0 0 10px rgba(77,255,124,.35); }
+  .say svg { width: 16px; height: 16px; flex: none; }
+  @media (max-width: 760px) {
+    .day { gap: 22px; padding-bottom: 0; }
+    .scene { position: relative; top: 0; aspect-ratio: 9 / 16; max-height: none; border-radius: 24px; }
+    .hud { left: 4%; width: 92%; top: 4%; }
+    .cap { left: 20px; right: 20px; bottom: 74px; }
+    .gest { left: 20px; right: auto; bottom: 20px; }
+    .scene::after { background: linear-gradient(0deg, rgba(0,0,0,.9) 0%, rgba(0,0,0,.3) 50%, rgba(0,0,0,.35) 100%); }
+  }
+
   /* ---------- the line ---------- */
   .line { padding: 150px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: center; background: radial-gradient(60% 80% at 50% 50%, rgba(188,255,47,.06), transparent); }
   .line h2 { font-size: clamp(38px, 5.6vw, 78px); max-width: 1040px; margin: 0 auto; }
@@ -158,7 +189,7 @@
 
   /* ---------- end ---------- */
   .end { position: relative; overflow: hidden; padding: 0; height: 78vh; min-height: 520px; display: grid; place-items: center; text-align: center; border-top: 1px solid var(--line); }
-  .end video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .38; }
+  .end .endbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .32; }
   .end::after { content: ''; position: absolute; inset: 0; background: radial-gradient(70% 70% at 50% 50%, rgba(0,0,0,.2), #000 95%); }
   .end .wrap { position: relative; z-index: 2; }
   .end h2 { font-size: clamp(48px, 7.4vw, 104px); }
@@ -264,49 +295,47 @@
 <section id="how">
   <div class="wrap">
     <div class="head">
-      <p class="eyebrow rv">How it works</p>
-      <h2 class="rv d1">The market moves all day. You don't have to stop for it.</h2>
+      <p class="eyebrow rv">A day with Blick</p>
+      <h2 class="rv d1">What you see, while your hands are busy.</h2>
+      <p class="lead rv d2">Real Blick screens, as they show on the right lens of your G2.</p>
     </div>
-    <div class="chapters">
-      <div class="ch">
-        <div class="media rv"><span class="tag">SEE</span><video src="/media/see.mp4" poster="/media/see.jpg" muted loop playsinline preload="none"></video></div>
-        <div class="copy">
-          <h3 class="rv">Your portfolio, one glance away.</h3>
-          <p class="rv d1">Total, today's change and every coin with its PnL, straight from your OKX account. Scroll the R1 ring to move between coins.</p>
-        </div>
-      </div>
-      <div class="ch flip">
-        <div class="media rv"><span class="tag">ACT</span><video src="/media/act.mp4" poster="/media/act.jpg" muted loop playsinline preload="none"></video></div>
-        <div class="copy">
-          <h3 class="rv">Say it. Check it. Tap.</h3>
-          <p class="rv d1">Hold the touchpad or the ring and speak. Blick shows exactly what will happen, at today's price, and one tap sends it to OKX. Nothing goes through without your tap.</p>
-          <span class="say rv d2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"buy 50 dollars of bitcoin"</span>
-        </div>
-      </div>
-      <div class="ch">
-        <div class="media rv"><span class="tag">NEVER MISS</span><video src="/media/miss.mp4" poster="/media/miss.jpg" muted loop playsinline preload="none"></video></div>
-        <div class="copy">
-          <h3 class="rv">Name your price. OKX buys it.</h3>
-          <p class="rv d1">An auto-buy becomes a real OKX trigger order. It waits on OKX, so it runs even with your glasses off.</p>
-          <span class="say rv d2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"when bitcoin hits 50k, buy 100 dollars"</span>
-        </div>
-      </div>
-      <div class="ch flip">
-        <div class="media rv"><span class="tag">ALERTS</span><video src="/media/read.mp4" poster="/media/read.jpg" muted loop playsinline preload="none"></video></div>
-        <div class="copy">
-          <h3 class="rv">Set it, then go back to your book.</h3>
-          <p class="rv d1">Alerts on a price level, or on a move within 15 minutes, 1 hour or 24 hours. Set them by voice or on the phone.</p>
-          <span class="say rv d2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"tell me if bitcoin goes above 100k"</span>
-        </div>
-      </div>
-      <div class="ch">
-        <div class="media rv"><span class="tag">CHARTS</span><video src="/media/meet.mp4" poster="/media/meet.jpg" muted loop playsinline preload="none"></video></div>
-        <div class="copy">
-          <h3 class="rv">A chart, in plain words.</h3>
-          <p class="rv d1">Support, resistance, trend and range, read from OKX candles by plain code. It describes what the chart did. It never tells you what to buy.</p>
-          <span class="say rv d2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"show me the bitcoin weekly chart"</span>
-        </div>
-      </div>
+    <div class="day">
+      <article class="scene" style="--i:0" data-seq="home:3200:Glance|cards:3400:Scroll the ring">
+        <picture><source media="(max-width: 700px)" srcset="/media/day/coffee_s.webp"><img class="bg" src="/media/day/coffee.webp" alt="" loading="lazy"></picture>
+        <div class="hud" aria-hidden="true"><img class="hud-f on" src="/media/lens/home.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/cards.png" alt="" loading="lazy"></div>
+        <div class="gest" aria-hidden="true"><i></i><span>Glance</span></div>
+        <div class="cap"><time>07:30</time><h3>Your portfolio, before the first sip.</h3><p>Total, today's change and every coin with its PnL, straight from OKX. No phone, no unlocking.</p></div>
+      </article>
+      <article class="scene" style="--i:1" data-seq="listen:1700:Hold the ring|gotit:1100:Release|buy:2600:Tap to confirm|sending:1100:Sending|bought:2600:Done">
+        <picture><source media="(max-width: 700px)" srcset="/media/day/dog_s.webp"><img class="bg" src="/media/day/dog.webp" alt="" loading="lazy"></picture>
+        <div class="hud" aria-hidden="true"><img class="hud-f on" src="/media/lens/listen.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/gotit.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/buy.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/sending.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/bought.png" alt="" loading="lazy"></div>
+        <div class="gest" aria-hidden="true"><i></i><span>Hold the ring</span></div>
+        <div class="cap"><time>08:45</time><h3>Hands full. Buy anyway.</h3><p>Hold the ring, say it, check the preview, tap. The order is on OKX before the next tree.</p><span class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"buy 50 dollars of bitcoin"</span></div>
+      </article>
+      <article class="scene" style="--i:2" data-seq="listen2:1800:Hold the ring|alertset:3200:Alert set">
+        <picture><source media="(max-width: 700px)" srcset="/media/day/meeting_s.webp"><img class="bg" src="/media/day/meeting.webp" alt="" loading="lazy"></picture>
+        <div class="hud" aria-hidden="true"><img class="hud-f on" src="/media/lens/listen2.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/alertset.png" alt="" loading="lazy"></div>
+        <div class="gest" aria-hidden="true"><i></i><span>Hold the ring</span></div>
+        <div class="cap"><time>11:10</time><h3>Set an alert under the table.</h3><p>A price level, or a move within 15 minutes, 1 hour or 24 hours. Then back to the meeting.</p><span class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"tell me if bitcoin rises to 61,000"</span></div>
+      </article>
+      <article class="scene" style="--i:3" data-seq="listen3:1700:Hold the ring|autobuy:2800:Tap to confirm|autoset:2600:Waiting on OKX">
+        <picture><source media="(max-width: 700px)" srcset="/media/day/cooking_s.webp"><img class="bg" src="/media/day/cooking.webp" alt="" loading="lazy"></picture>
+        <div class="hud" aria-hidden="true"><img class="hud-f on" src="/media/lens/listen3.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/autobuy.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/autoset.png" alt="" loading="lazy"></div>
+        <div class="gest" aria-hidden="true"><i></i><span>Hold the ring</span></div>
+        <div class="cap"><time>13:30</time><h3>Name your price. OKX buys it.</h3><p>An auto-buy becomes a real OKX trigger order. It waits on OKX, so it runs even with your glasses off.</p><span class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"when bitcoin falls to 57,000, buy 100 dollars"</span></div>
+      </article>
+      <article class="scene" style="--i:4" data-seq="listen4:1700:Hold the ring|chart:3600:Scroll to change">
+        <picture><source media="(max-width: 700px)" srcset="/media/day/gym_s.webp"><img class="bg" src="/media/day/gym.webp" alt="" loading="lazy"></picture>
+        <div class="hud" aria-hidden="true"><img class="hud-f on" src="/media/lens/listen4.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/chart.png" alt="" loading="lazy"></div>
+        <div class="gest" aria-hidden="true"><i></i><span>Hold the ring</span></div>
+        <div class="cap"><time>18:20</time><h3>The weekly chart, between sets.</h3><p>Ask for any coin and timeframe. Scroll the ring to change it.</p><span class="say"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>"show me the bitcoin weekly chart"</span></div>
+      </article>
+      <article class="scene" style="--i:5" data-seq="reading:4200:Chart reading|chart:3000:Double tap to go back">
+        <picture><source media="(max-width: 700px)" srcset="/media/day/couch_s.webp"><img class="bg" src="/media/day/couch.webp" alt="" loading="lazy"></picture>
+        <div class="hud" aria-hidden="true"><img class="hud-f on" src="/media/lens/reading.png" alt="" loading="lazy"><img class="hud-f" src="/media/lens/chart.png" alt="" loading="lazy"></div>
+        <div class="gest" aria-hidden="true"><i></i><span>Chart reading</span></div>
+        <div class="cap"><time>21:30</time><h3>A chart, in plain words.</h3><p>Support, resistance, trend and range, read from OKX candles by plain code. It describes. It never tells you what to buy.</p></div>
+      </article>
     </div>
   </div>
 </section>
@@ -397,7 +426,7 @@
 </section>
 
 <section class="end">
-  <video src="/media/hero.mp4" poster="/media/hero.jpg" muted loop playsinline preload="none" aria-hidden="true"></video>
+  <img class="endbg" src="/media/day/coffee.webp" alt="" loading="lazy">
   <div class="wrap">
     <h2 class="rv">The power of OKX,<br><em>at a glance.</em></h2>
     <div class="ctas rv d1">
@@ -432,6 +461,33 @@
     if (e.isIntersecting && !reduce) v.play().catch(() => {}); else v.pause();
   }), { threshold: 0.25 });
   document.querySelectorAll('video').forEach(v => { if (v.id !== 'filmFull') vo.observe(v); });
+
+
+  // a day with Blick: the active scene plays its real lens frames in order, with the ring gesture
+  const scenes = [...document.querySelectorAll('.scene')];
+  let timer = null, active = null;
+  function play(sc) {
+    if (active === sc) return;
+    clearTimeout(timer); active = sc;
+    scenes.forEach(s => s.classList.toggle('on', s === sc));
+    if (!sc) return;
+    const seq = sc.dataset.seq.split('|').map(x => x.split(':'));
+    const frames = [...sc.querySelectorAll('.hud-f')], gest = sc.querySelector('.gest');
+    let k = 0;
+    const step = () => {
+      frames.forEach((f, j) => f.classList.toggle('on', j === k));
+      gest.querySelector('span').textContent = seq[k][2];
+      gest.classList.remove('pulse'); void gest.offsetWidth; gest.classList.add('pulse');
+      const ms = +seq[k][1]; k = (k + 1) % seq.length;
+      if (!reduce) timer = setTimeout(step, k === 0 ? ms + 1200 : ms);
+    };
+    step();
+  }
+  const so = new IntersectionObserver(es => {
+    const vis = es.filter(e => e.isIntersecting).map(e => e.target);
+    if (vis.length) play(vis[vis.length - 1]);
+  }, { rootMargin: '-35% 0px -45% 0px' });
+  scenes.forEach(s => so.observe(s));
 
   // the film with sound
   const player = document.getElementById('player'), full = document.getElementById('filmFull'), bg = document.getElementById('filmBg');
