@@ -8,6 +8,27 @@ Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **0
 
 > **Try it now:** https://blick.h0rizonlabs.xyz → **Try the demo**. A shared account already connected to OKX demo trading, no sign-up (its email, password and key are locked). The app itself is at `/app`.
 
+## Screens
+
+Real screens from the app (OKX demo account), as the G2 lens and the phone show them:
+
+| Portfolio on the lens | Voice order: preview, then one tap |
+|---|---|
+| ![Portfolio on the lens](docs/img/lens-portfolio.png) | ![Buy preview on the lens](docs/img/lens-buy.png) |
+| **Auto-buy as an OKX trigger order** | **Chart reading (descriptive, never advice)** |
+| ![Auto-buy preview on the lens](docs/img/lens-autobuy.png) | ![Chart reading on the lens](docs/img/lens-chart-reading.png) |
+
+<p>
+<img src="docs/img/phone-portfolio.png" alt="Phone: portfolio" width="260">
+<img src="docs/img/phone-chart.png" alt="Phone: chart with fills, alert and auto-buy levels" width="260">
+</p>
+
+How it reads in a real moment (illustration: an AI-generated scene with the real Blick screen on the lens; the landing page has the whole day):
+
+![Walking the dog, buying by voice](docs/img/scene-buy-by-voice.webp)
+
+Demo video: https://www.youtube.com/watch?v=jMYGWLLB1gg
+
 > **Demo trading only.** Every private request carries OKX's `x-simulated-trading: 1` header, hard-coded. There is no live mode.
 
 ## What it does
