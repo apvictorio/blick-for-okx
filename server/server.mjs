@@ -92,7 +92,11 @@ let coinIndex = { at: 0, index: null };
 async function coinsForSpeech() {
   if (coinIndex.index && Date.now() - coinIndex.at < 300_000) return coinIndex.index;
   const tickers = (await allCoins().catch(() => [])).map((c) => c.coin);
-  coinIndex = { at: Date.now(), index: buildCoinIndex({ tickers, catalog: [...catalog.top.bySymbol] }) };
+  // names only for the Top 100 that OKX trades: the whole catalog (1,000 coins, many not on OKX) took common words
+  // ("bora" -> BORA, "movement" -> MOVE, "stable", "safe") and could sell a coin nobody named
+  const traded = new Set(tickers);
+  const named = [...catalog.top.bySymbol].filter(([sym, c]) => c.rank <= 100 && traded.has(sym));
+  coinIndex = { at: Date.now(), index: buildCoinIndex({ tickers, catalog: named }) };
   return coinIndex.index;
 }
 const candlesOf = (coin, bar, limit, until) => market.candles(coin, bar, limit, until);

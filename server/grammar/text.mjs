@@ -17,6 +17,8 @@ export function normalize(raw) {
   t = t.replace(/(\d+) (m|h|d|w|min)\b/g, '$1$2'); // timeframes stay glued: "15m", "4h", "1d", "1w"
   t = t.replace(/(\d+)min\b/g, '$1 min');
   t = t.replace(/[‘’´`]/g, "'").replace(/(\w)-(\w)/g, '$1 $2');
+  // ".5" / ",5" typed or written by Whisper: a leading decimal mark is 0.5, not 5
+  t = t.replace(/(^|\s)[.,](\d)/g, '$10.$2');
   // punctuation goes, except . and , between digits (thousands / decimals) and the apostrophe inside words
   t = t.replace(/(?<!\d)[.,]|[.,](?!\d)/g, ' ').replace(/[^a-z0-9.,%'#: ]/g, ' ').replace(/(^|\s)'|'(\s|$)/g, ' ');
   return t.replace(/\s+/g, ' ').trim();

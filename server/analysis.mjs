@@ -96,11 +96,13 @@ export function pattern(c, a, piv, struct) {
   return null;
 }
 
-const fmt = (v) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 1 ? v.toFixed(2) : v.toPrecision(3));
+// significant digits below 100: a stablecoin's zone reads 0.9998-1.000, not 1.00-1.00
+const fmt = (v) => (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 100 ? v.toFixed(2) : v.toPrecision(4));
 const day = (t) => new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 /** The whole reading. candles: oldest first, { time (s), open, high, low, close }. */
-export function analyze(candles, price = candles.at(-1)?.close) {
+export function analyze(candles, price) {
+  price ??= candles?.at(-1)?.close;
   if (!candles || candles.length < 20) return { zones: [], trend: null, structure: 'unclear', pattern: null, lines: ['Not enough candles for a reading yet.'] };
   const a = atr(candles);
   const piv = pivots(candles);

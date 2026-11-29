@@ -68,18 +68,44 @@ function grammar(codes) {
       articles: new Set(lexes.flatMap((l) => l.articles)),
       decimals: new Set(lexes.flatMap((l) => l.decimals ?? [])),
     },
+    // number words per language: merged, Spanish "once" (11) read "buy once bitcoin hits 60k" as a trigger at $11 and
+    // "dos" (2) read "vende o resto dos bitcoins" as 2. Digits, "k", "mil", "million" work in every language.
+    numIn: Object.fromEntries(lexes.map((l) => [l.code, null])),
     usd: new Set(words('usd').map((w) => deaccent(w))),
     vocab: Object.fromEntries(lexes.map((l) => [l.code, vocabOf(l)])),
+    // which language a sentence is in: its command words, number words and the small words only it has. Without those
+    // ("o", "dos" are Portuguese; "el", "los" Spanish), Spanish "dos" (2) made "vende o resto dos bitcoins" Spanish: sell 2
+    voters: Object.fromEntries(lexes.map((l) => [l.code, new Set([...[...vocabOf(l)].filter((w) => !BASE.has(w)), ...(FUNCTION[l.code] ?? [])])])),
   };
-  // grammar words are never coins ("semana" is two letters from "solana")
+  for (const l of lexes) G.numIn[l.code] = {
+    ...G.num,
+    numbers: { ...l.numbers }, connectors: new Set(l.connectors), halves: new Set(l.halves), articles: new Set(l.articles),
+    decimals: new Set(l.decimals ?? []),
+  };
+  // grammar words are never coins ("semana" is two letters from "solana"). Another language's NUMBER words are not
+  // reserved, though: Italian "sei" (6) made the SEI coin unsayable, and the order fell back to the coin on screen.
   G.reserved = new Set(Object.values(G.vocab).flatMap((v) => [...v]));
+  const numberOnly = (w, code) => lexes.some((l) => l.code !== code && w in l.numbers) && !OF.has(w) && !BASE.has(w)
+    && !lexes.some((l) => vocabOf(l, false).has(w));
+  G.reservedIn = Object.fromEntries(lexes.map((l) => [l.code, new Set([...G.reserved].filter((w) => G.vocab[l.code].has(w) || !numberOnly(w, l.code)))]));
   cache.set(key, G);
   return G;
 }
 
-function vocabOf(l) {
-  const all = [...Object.values(l.words).flat(), ...Object.values(l.timeframes).flat(), ...Object.keys(l.numbers),
-    ...Object.keys(l.scales), ...Object.keys(l.multipliers ?? {}), ...l.connectors, ...l.halves, ...l.articles,
+/** Words every language's vocabulary gets (vocabOf): they say nothing about which language it is. */
+const BASE = new Set(['o', 'a', 'os', 'as', 'the', 'el', 'la', 'los', 'las', 'me', 'my', 'meu', 'minha', 'mi', 'mis', 'eu', 'i', 'yo', 'pra', 'para',
+  'pro', 'por', 'for', 'to', 'quero', 'want', 'quiero', 'que', 'what', 'com', 'with', 'con', 'no', 'na', 'nos', 'nas', 'is', 'it',
+  'how', 'como', 'and', 'or', 'ou', 'all', 'some', 'can', 'please', 'favor', 'agora', 'now', 'ahora', 'ja', 'just']);
+/** The small words that tell one language from another. */
+const FUNCTION = {
+  pt: ['o', 'os', 'do', 'dos', 'da', 'das', 'no', 'na', 'nos', 'nas', 'meu', 'minha', 'meus', 'minhas', 'eu', 'pra', 'pro', 'quero', 'agora', 'com', 'ja'],
+  es: ['el', 'los', 'las', 'del', 'al', 'mi', 'mis', 'yo', 'quiero', 'ahora', 'con'],
+  en: ['the', 'my', 'i', 'want', 'now', 'with', 'of', 'please', 'it', 'is', 'and', 'what', 'how'],
+};
+
+function vocabOf(l, numbers = true) {
+  const all = [...Object.values(l.words).flat(), ...Object.values(l.timeframes).flat(),
+    ...(numbers ? [...Object.keys(l.numbers), ...Object.keys(l.scales), ...Object.keys(l.multipliers ?? {}), ...l.connectors, ...l.halves, ...l.articles] : []),
     'o', 'a', 'os', 'as', 'the', 'el', 'la', 'los', 'las', 'me', 'my', 'meu', 'minha', 'mi', 'mis', 'eu', 'i', 'yo', 'pra', 'para',
     'pro', 'por', 'for', 'to', 'quero', 'want', 'quiero', 'que', 'what', 'com', 'with', 'con', 'no', 'na', 'nos', 'nas', 'is', 'it',
     'how', 'como', 'and', 'or', 'ou', 'all', 'some', 'can', 'please', 'por favor', 'favor', 'agora', 'now', 'ahora', 'ja', 'just',
@@ -88,7 +114,19 @@ function vocabOf(l) {
   return new Set(all.flatMap((p) => deaccent(p.toLowerCase()).split(' ')));
 }
 
-const windowOf = { '15m': '15m', '1H': '1h', '4H': '1h', '1D': '24h', '1W': '24h' };
+const windowOf = { '15m': '15m', '1H': '1h', '1D': '24h' }; // 4H and 1W have no move-alert window: asked, not changed
+
+const CENTS = new Set(['cent', 'cents', 'centavo', 'centavos', 'centimo', 'centimos', 'centime', 'centimes', 'centesimo', 'centesimi', 'cent']);
+/** Questions and what-ifs around a trade, in the three voice languages with a grammar of their own. */
+const HYPO = phraseMatcher(['what would', 'what if', 'how much', 'how many', 'can i', 'could i', 'should i', 'would it', 'if i',
+  'quanto custa', 'quanto', 'quantos', 'e se', 'se eu', 'posso', 'devo', 'deveria', 'vale a pena',
+  'cuanto cuesta', 'cuanto', 'cuantos', 'y si', 'si yo', 'puedo', 'debo', 'deberia', 'vale la pena']);
+/** "in 15 minutes", "em 2 horas", "daqui a 10 min": a delay, not a chart timeframe ("no diário" stays a timeframe). */
+const IN_TIME = /\b(in|em|en|daqui a|dentro de)\s+(\d+|\w+)\s*(min|mins|minute|minutes|minuto|minutos|hour|hours|hora|horas|h|day|days|dia|dias)\b/;
+/** Time said with an order: orders go now (an auto-buy waits for a price, not a time). */
+const LATER = phraseMatcher(['tomorrow', 'tonight', 'later', 'next week', 'next month', 'every day', 'every week', 'every month', 'daily', 'each week', 'each day',
+  'amanha', 'mais tarde', 'semana que vem', 'proxima semana', 'todo dia', 'todos os dias', 'toda semana', 'todo mes', 'daqui a',
+  'manana', 'mas tarde', 'la semana que viene', 'proxima semana', 'cada dia', 'todos los dias', 'cada semana', 'cada mes', 'dentro de']);
 
 export function parseIntent(phrase, ctx = {}) {
   const codes = ctx.langs?.length ? ctx.langs : DEFAULT_LANGS;
@@ -116,7 +154,7 @@ export function parseIntent(phrase, ctx = {}) {
     tokens = mark(tokens, r.start, r.end, `#tf:${r.name}`);
   }
   // coins
-  const coins = findCoins(tokens, index, G.reserved, capsOf(phrase));
+  const coins = findCoins(tokens, index, G.reservedIn[lang] ?? G.reserved, capsOf(phrase));
   for (const c of coins) tokens = mark(tokens, c.start, c.end, `#coin:${c.coin}`);
   const said = coins[0]?.coin ?? null;
   const coin = said ?? ctx.coin ?? null;
@@ -127,7 +165,8 @@ export function parseIntent(phrase, ctx = {}) {
 
   // numbers, and what each one is: dollars, percent, an amount of coin
   const unitAt = (j) => (tokens[j] ?? '').startsWith('#coin') || G.usd.has(tokens[j]) || tokens[j] === '%';
-  const spans = findNumbers(tokens, G.num, unitAt, lang).map((s) => ({ ...s, unit: unitOf(s, tokens, f, G) }))
+  const num = G.numIn[lang] ?? G.num;
+  const spans = findNumbers(tokens, num, unitAt, lang).map((s) => ({ ...s, unit: unitOf(s, tokens, f, G) }))
     // a lone "half" before "of"/"my" is half of what you hold ("sell half of my solana"), not 0.5 coins ("half a bitcoin")
     .filter((s) => !(s.end - s.start === 1 && G.num.halves.has(tokens[s.start]) && (OF.has(tokens[s.end]) || ['my', 'meu', 'minha', 'mi'].includes(tokens[s.end]) || s.end >= tokens.length)));
   // "um bitcoin e meio", "one bitcoin and a half": the half belongs to the number before the coin
@@ -145,6 +184,20 @@ export function parseIntent(phrase, ctx = {}) {
 
   const ask = (reason, extra = {}) => out({ action: 'unknown', reason, ...extra });
   const buy = has('buy'), sell = has('sell');
+  const order = buy || sell || has('swap');
+  // "50 cents of doge": no lexicon knows cents, and the 50 would be dollars
+  if (spans.some((s) => CENTS.has(tokens[s.end]))) return ask('currency');
+  if (order) {
+    // a question or a what-if about a trade is never the trade ("what would happen if I sell 1 eth", "quanto custa comprar...")
+    if (HYPO(tokens).length) return ask('question');
+    // orders go now: "tomorrow", "every week", "in 15 minutes" would be dropped and the order sent at once
+    if (LATER(t.split(' ')).length || IN_TIME.test(t)) return ask('later'); // the words as said ("semana" is also a timeframe)
+    // two coins in one order is a correction or two orders ("solana, no, ethereum", "bitcoin and ethereum"): never pick one
+    const named = new Set(coins.map((c) => c.coin).filter((c) => c !== 'USDT' && c !== 'USDC'));
+    if (!has('swap') && named.size > 1) return ask('two_coins');
+    // an order and an alert in one sentence would become an auto-buy ("buy $50 of BTC and set an alert at 70k")
+    if (!has('swap') && has('alert') && !has('condition')) return ask('one_thing');
+  }
 
   if (has('help')) return out({ action: 'help' });
 
@@ -166,7 +219,7 @@ export function parseIntent(phrase, ctx = {}) {
     const unitAfter = (sp) => (f.days.some((m) => m.start === sp.end) ? 1 : f.weeks.some((m) => m.start === sp.end) ? 7 : f.months.some((m) => m.start === sp.end) ? 30 : 0);
     const counted = spans.find((sp) => unitAfter(sp));
     let days = counted ? counted.value * unitAfter(counted) : has('months') ? 30 : has('weeks') ? 7 : tf === '1D' ? 1 : tf === '1W' ? 7 : null;
-    if (days != null) days = Math.max(1, Math.min(365, Math.round(days)));
+    if (days != null) days = Math.max(1, Math.min(300, Math.round(days))); // OKX gives at most 300 daily candles in one call
     const otherNumbers = spans.filter((sp) => sp !== counted).length;
     const mine = has('mine') || has('portfolio') || has('have');
     if (has('news')) return out({ action: 'news', ...(said ? { coin: said } : {}) });
@@ -216,7 +269,12 @@ export function parseIntent(phrase, ctx = {}) {
   }
 
   // deleting and listing alerts
-  if (has('alertsNoun') && has('remove')) return out({ action: 'unalert', ...(said ? { coin: said } : {}), all: has('all') || !said });
+  // "delete this alert" is the coin on screen, never every alert: all only when said ("delete all alerts")
+  if (has('alertsNoun') && has('remove')) {
+    if ((has('all') || has('mine')) && !said) return out({ action: 'unalert', all: true }); // "delete all / my alerts"
+    const c = said ?? ctx.coin;
+    return c ? out({ action: 'unalert', coin: c, all: false }) : ask('coin');
+  }
   if (has('alertsNoun') && !spans.length && !buy && !sell && !has('create') && !has('condition') && !has('down') && !has('up') && !has('move'))
     return out({ action: 'alerts', ...(said ? { coin: said } : {}) });
 
@@ -250,6 +308,7 @@ export function parseIntent(phrase, ctx = {}) {
       const v = pct.value / 100;
       if (!(v > 0 && v <= 1)) return ask('price', { coin });
       const dir = directionBefore(pct.start, f);
+      if (tf && !windowOf[tf]) return ask('window', { coin });
       return out({ action: 'move', coin, pct: v, direction: dir === 'down' ? 'down' : dir === 'up' ? 'up' : 'any', window: windowOf[tf] ?? '24h' });
     }
     const price = plain.at(-1);
@@ -291,7 +350,8 @@ export function parseIntent(phrase, ctx = {}) {
     if (side === 'buy') return n >= 1 ? out({ action: 'buy', coin, usd: n }) : amount.unit === 'of' ? out({ action: 'buy', coin, qty: n }) : ask('amount', { coin, usdOnly: true });
     // "vende 15 de solana": 15 dollars or 15 SOL? Below 1 it is clearly coins; otherwise ask, never guess
     if (amount.unit === 'of') return n < 1 ? out({ action: 'sell', coin, qty: n }) : ask('sell_unit', { coin, n, side: 'sell' });
-    return out({ action: 'sell', coin, qty: n });
+    // "vende 10" with nothing after: 10 dollars or 10 coins? Below 1 it is coins; otherwise ask, never guess
+    return n < 1 ? out({ action: 'sell', coin, qty: n }) : ask('sell_unit', { coin, n, side: 'sell' });
   }
 
   if (has('analysis')) return out({ action: 'analysis', ...(coin ? { coin } : {}), ...(tf ? { tf } : {}) });
@@ -343,7 +403,7 @@ function detect(t, G, codes) {
   const toks = t.split(' ');
   let best = codes[0], score = -1;
   for (const c of codes) {
-    const v = G.vocab[c];
+    const v = G.voters[c];
     const s = v ? toks.filter((w) => v.has(w)).length : 0;
     if (s > score) { best = c; score = s; }
   }

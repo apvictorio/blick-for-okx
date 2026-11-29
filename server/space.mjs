@@ -267,6 +267,9 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
         const last = await lastOf(coin);
         const price = fixScale(intent.price, last);
         const direction = intent.direction ?? (price >= last ? 'above' : 'below');
+        // "if bitcoin goes up 2000" read as a level: already on the other side, it would never fire. Said, not saved
+        if ((direction === 'above' && price <= last) || (direction === 'below' && price >= last))
+          return { kind: 'info', lines: [`${coin} is already ${direction} ${fmtUsd(price, price < 1 ? 6 : 2)} (now ${pxTxt(last)}). Say the price to be told at`] };
         const r = alerts.add({ kind: 'price', coin, direction, price, repeat: false });
         await refreshWatch();
         send('alerts', null);
@@ -342,7 +345,8 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
     }))).filter(Boolean).sort((a, b) => b.chg - a.chg);
     if (!ranked.length) return { kind: 'info', lines: ['No price history for your coins now'] };
     const pick = order === 'best' ? ranked.slice(0, 3) : order === 'worst' ? ranked.slice(-3).reverse() : ranked.slice(0, 8);
-    const title = order === 'best' ? `Your best coins, last ${days} days` : order === 'worst' ? `Your worst coins, last ${days} days` : `Your coins, last ${days} days`;
+    const span = days === 1 ? 'last 24 hours' : `last ${days} days`;
+    const title = order === 'best' ? `Your best coins, ${span}` : order === 'worst' ? `Your worst coins, ${span}` : `Your coins, ${span}`;
     return { kind: 'list', title, lines: pick.map((x) => `${x.coin}   ${pctTxt(x.chg)}`) };
   }
 
@@ -357,8 +361,8 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       now += r.qty * px; then += r.qty * (a ?? px);
     }
     if (!(then > 0)) return { kind: 'info', lines: ['Your portfolio is empty'] };
-    return { kind: 'list', title: `Your portfolio, last ${days} days`, lines: [
-      `Now ${usdTxt(now)}`, `${days} days ago ${usdTxt(then)}`, `Change ${usdTxt(now - then)} (${pctTxt(now / then - 1)})`, 'With what you hold today',
+    return { kind: 'list', title: `Your portfolio, ${days === 1 ? 'last 24 hours' : `last ${days} days`}`, lines: [
+      `Now ${usdTxt(now)}`, `${days === 1 ? '24 hours' : `${days} days`} ago ${usdTxt(then)}`, `Change ${usdTxt(now - then)} (${pctTxt(now / then - 1)})`, 'With what you hold today',
     ] };
   }
 

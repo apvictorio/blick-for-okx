@@ -56,7 +56,10 @@ function readNumber(tokens, i, lex, unitAt) {
   let total = 0, cur = 0, j = i, prev = null, any = false, sc = 0; // sc = last scale said (mil, million)
   while (j < tokens.length) {
     let k = kind(tokens[j], lex);
-    if (!k && lex.articles.has(tokens[j]) && ['scale', 'mult'].includes(kind(tokens[j + 1] ?? '', lex)?.t)) k = { t: 'word', v: 1 };
+    if (!k && lex.articles.has(tokens[j]) && ['scale', 'mult'].includes(kind(tokens[j + 1] ?? '', lex)?.t)) {
+      if (prev?.t === 'half') { j++; continue; } // "half a million" = 0.5 x 1,000,000 (the "a" is not one more)
+      k = { t: 'word', v: 1 };
+    }
     if (!k) break;
     if (k.t === 'dec') {
       // "zero vírgula zero um" = 0.01, "dois ponto cinco mil" = 2,500: digits after the decimal word, one by one
@@ -67,9 +70,9 @@ function readNumber(tokens, i, lex, unitAt) {
         else if (d?.t === 'word' && d.v < 10 && Number.isInteger(d.v)) digits += String(d.v);
         else break;
       }
-      if (!any || !digits) break;
-      cur += Number(`0.${digits}`);
-      prev = { t: 'digits', v: 0 }; j = m; continue;
+      if (!digits) break;
+      cur += Number(`0.${digits}`); // also with nothing before: "point five" = 0.5 (was 5: the decimal word was dropped)
+      any = true; prev = { t: 'digits', v: 0 }; j = m; continue;
     }
     if (k.t === 'conn') {
       // "e"/"and"/"y" continues a number only the way people count: after a scale ("mil e quinhentos", "70 mil e 500")

@@ -48,7 +48,7 @@ test('pt: orders, alerts, watchlist, navigation', () => {
     'compra dois mil e quinhentos dólares de ethereum': { action: 'buy', coin: 'ETH', usd: 2500 },
     'compra um bitcoin': { action: 'buy', coin: 'BTC', qty: 1 },
     'compra 0,1 de bitcoin': { action: 'buy', coin: 'BTC', qty: 0.1 },
-    'compra dos bitcoins': { action: 'buy', coin: 'BTC', qty: 2 },
+    'compra dos bitcoins': { action: 'unknown', reason: 'amount', coin: 'BTC' }, // pt "dos" = of the; es "dos" = 2: asked, never guessed
     'compra 50 de shiba inu': { action: 'buy', coin: 'SHIB', usd: 50 },
     'vende metade do solana': { action: 'sell', coin: 'SOL', fraction: 0.5 },
     'vende tudo de ether': { action: 'sell', coin: 'ETH', fraction: 1 },
@@ -328,7 +328,7 @@ test('questions: answered, never turned into orders or alerts', () => {
     'quanto eu tenho de solana': { action: 'holding', coin: 'SOL' },
     // still orders and alerts, even with question words around
     'compra 50 dólares do que mais caiu': { action: 'unknown' },
-    'me avisa se o bitcoin cair 5% na semana': { action: 'move' },
+    'me avisa se o bitcoin cair 5% na semana': { action: 'unknown' }, // no weekly window: asked, not turned into 24 h
     'vende o pior': { action: 'unknown' },
   };
   for (const [p, want] of Object.entries(cases)) {

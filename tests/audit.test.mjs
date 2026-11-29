@@ -79,3 +79,45 @@ test('price socket: a watch() during the reconnect wait does not open a second s
   assert.equal(opened.length, 1, 'no extra socket while the reconnect waits');
   m.close();
 });
+
+// ---- voice: phrases that became the wrong order (audit 28/11)
+import { parseIntent } from '../server/grammar/index.mjs';
+const ALL = ['pt', 'en', 'es', 'fr', 'it', 'de']; // what the server loads
+const said = (p, coin) => { const { lang, ...r } = parseIntent(p, { langs: ALL, coin }); return r; };
+
+test('voice: number words of another language are not numbers', () => {
+  assert.deepEqual(said('buy 100 dollars once bitcoin hits 60k'), { action: 'autobuy', coin: 'BTC', usd: 100, price: 60000 }); // es "once" = 11
+  assert.equal(said('vende o resto dos bitcoins').action, 'unknown'); // es "dos" = 2
+  assert.deepEqual(said('compra dos mil quinientos dolares de bitcoin'), { action: 'buy', coin: 'BTC', usd: 2500 }); // Spanish still Spanish
+});
+
+test('voice: decimals and scales as said', () => {
+  assert.deepEqual(said('buy point five solana'), { action: 'buy', coin: 'SOL', qty: 0.5 });
+  assert.deepEqual(said('compra ponto cinco solana'), { action: 'buy', coin: 'SOL', qty: 0.5 });
+  assert.deepEqual(said('buy .5 eth'), { action: 'buy', coin: 'ETH', qty: 0.5 });
+  assert.deepEqual(said('buy half a million shiba'), { action: 'buy', coin: 'SHIB', qty: 500000 });
+  assert.equal(said('buy 50 cents of doge').action, 'unknown');
+});
+
+test('voice: corrections, two coins, two things, questions and times are asked, never sent', () => {
+  for (const p of ['buy 50 dollars of solana, no, ethereum', 'compra 50 de solana, não, ethereum', 'buy bitcoin and ethereum 50 dollars',
+    'buy $50 of BTC and set an alert at 70k', 'buy 50 dollars of eth at 3k and 50 of sol', 'what would happen if i sell 1 eth',
+    'how much bitcoin can i buy with 100 dollars', 'quanto custa comprar 50 dólares de bitcoin', 'buy 50 dollars of bitcoin tomorrow',
+    'buy 50 dollars of bitcoin in 15 minutes', 'compra 50 dólares de bitcoin toda semana', 'sell 50']) {
+    assert.equal(said(p, 'BTC').action, 'unknown', p);
+  }
+  // what must keep working
+  assert.deepEqual(said('compra 50 dólares de bitcoin no diário'), { action: 'buy', coin: 'BTC', usd: 50 });
+  assert.deepEqual(said('troca metade do eth por solana'), { action: 'swap', from: 'ETH', to: 'SOL', fraction: 0.5 });
+});
+
+test('voice: "delete this alert" is the coin on screen, not every alert', () => {
+  assert.deepEqual(said('delete this alert', 'BTC'), { action: 'unalert', coin: 'BTC', all: false });
+  assert.deepEqual(said('delete all alerts', 'BTC'), { action: 'unalert', all: true });
+  assert.equal(said('delete this alert').action, 'unknown'); // no coin anywhere: which one?
+});
+
+test('voice: a move window that does not exist is asked, not changed', () => {
+  assert.equal(said('alert me if bitcoin drops 5% in 4 hours').action, 'unknown');
+  assert.equal(said('me avisa se o bitcoin cair 5% em uma hora').window, '1h');
+});
