@@ -21,7 +21,7 @@ import { drawTile, drawCoinCard, coinStrip, type Glyph, type Tile } from './tile
 const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
 const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
-import { api, bus, quiet, loadQuiet, type Amount, type Portfolio, type Row, type Summary } from './bus';
+import { api, bus, quiet, loadQuiet, noteQuiet, chg24, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 import { streamLens } from './mirror';
 import { ensureSignedIn } from './auth';
@@ -32,7 +32,7 @@ type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' |
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => unknown };
-type MarketCoin = { coin: string; last: number; chg24h: number };
+type MarketCoin = { coin: string; last: number; chg24h: number; quiet?: boolean };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -72,7 +72,7 @@ const history = new Map<string, { at: number; closes: number[] }>();
 const held = () => (portfolio?.rows ?? []).filter((r) => r.ccy !== 'USDT' && r.qty > 0);
 const rowOf = (ccy: string): Row | undefined => portfolio?.rows.find((r) => r.ccy === ccy && r.qty > 0);
 const last = (ccy: string) => live.get(`${ccy}-USDT`)?.last ?? market.find((m) => m.coin === ccy)?.last ?? (portfolio?.rows.find((r) => r.ccy === ccy)?.px || undefined);
-const chg = (ccy: string, fallback = 0) => { const l = live.get(`${ccy}-USDT`); return l ? l.last / l.open24h - 1 : market.find((m) => m.coin === ccy)?.chg24h ?? fallback; };
+const chg = (ccy: string, fallback = 0) => { const l = live.get(`${ccy}-USDT`); return l ? chg24(l) : market.find((m) => m.coin === ccy)?.chg24h ?? fallback; };
 const valueOf = (r: Row) => (r.ccy === 'USDT' ? r.usd : r.qty * (last(r.ccy) ?? r.usd / r.qty));
 
 /** The 24h move, or "frozen" when the demo market has had no trade on the coin in 24 h (its price is stale). */
@@ -164,7 +164,7 @@ async function showPick(key: Screen, title: string, list: Item[], o: PickOpts = 
   pickBack = o.back ?? null;
   // coming back to a list (double tap from a coin) lands on the item you opened, not on the top
   pickKey = o.memo ?? (key === 'ALL' ? `ALL:${allCat.id}:${allOffset}` : key); // not the title: it carries live values
-  sel = key === 'ACTIONS' ? 0 : Math.min(lastSel.get(pickKey) ?? o.start ?? 0, list.length - 1);
+  sel = key === 'ACTIONS' ? 0 : Math.max(0, Math.min(lastSel.get(pickKey) ?? o.start ?? 0, list.length - 1));
   pickFirst = Math.max(0, sel - PICK_ROWS + 1);
   pickTitle = title;
   await drawPick();
@@ -218,7 +218,7 @@ async function assets(fresh = true, back?: () => unknown): Promise<void> {
     return {
       name: r.ccy, glyph: 'coins',
       desc: r.ccy === 'USDT'
-        ? `${qty(r.qty)} USDT  ·  ready to buy with`
+        ? `${qty(r.qty)} USDT ready to buy with`
         : `${p ? `${price(p)}  ·  ` : ''}${fmt(share * 100, 0, 0)}% of the portfolio${pnl}`,
       draw: () => drawCoinCard({ ccy: r.ccy, value: money(v), change: ch === null ? null : move(ch), qty: `${qty(r.qty)} ${r.ccy}`, icon: logos.get(r.ccy) }),
       run: () => (r.ccy !== 'USDT' ? openCoin(r.ccy, 'ASSETS') : info('USDT', [`${money(r.usd)} ready to buy with`])),
@@ -266,7 +266,8 @@ async function openAllCoins(offset: number): Promise<void> {
     .catch((e) => { err = e.message; return { total: 0, rows: [] }; });
   if (screen !== atAll) return;
   if (err) return showNote(`${allCat.name}\n${err}`, '', 3500); // back to the list of sections
-  for (const c of r.rows) if (!market.some((m) => m.coin === c.coin)) market.push(c); // prices for the coin screen
+  noteQuiet(r.rows);
+  for (const c of r.rows) { const i = market.findIndex((m) => m.coin === c.coin); if (i < 0) market.push(c); else market[i] = c; } // prices for the coin screen, fresh
   const pages = Math.max(1, Math.ceil(r.total / PAGE)), page = Math.floor(offset / PAGE) + 1;
   return showPick('ALL', `${allCat.name.toUpperCase()}  ·  page ${page} of ${pages}  ·  ★ = watchlist`, [
     ...r.rows.map((c) => ({ label: `${c.fav ? '★' : '☆'}  ${c.coin}     ${price(c.last)}     ${move24(c.coin, c.chg24h)}`, run: (): Promise<void> => openCoin(c.coin, 'ALL') })),
@@ -314,7 +315,7 @@ async function drawCoin(full = true) {
   const { ccy } = coin;
   const r = rowOf(ccy);
   const p = last(ccy) ?? 0;
-  await loadQuiet();
+  void loadQuiet(); // usually loaded already; never awaited here: a confirm may open while it loads
   const frozen = quiet.has(ccy);
   await screens.show(L_COIN(MENU), {
     label: `${ccy}   ${tf}`,
@@ -487,7 +488,9 @@ async function chooseFromCat(title: string, cat: { id: string; name: string }, o
   const at = screen;
   const r = await api<{ total: number; rows: MarketCoin[] }>(`/api/coins?cat=${cat.id}&offset=${offset}&limit=${PAGE}`).catch(() => ({ total: 0, rows: [] as MarketCoin[] }));
   if (screen !== at) return;
-  for (const m of r.rows) if (!live.has(`${m.coin}-USDT`)) live.set(`${m.coin}-USDT`, { instId: `${m.coin}-USDT`, last: m.last, open24h: m.last / (1 + m.chg24h) } as any);
+  noteQuiet(r.rows);
+  // prices for the coin screen: a list's price replaces an older list's, never a live tick
+  for (const m of r.rows) { const k = `${m.coin}-USDT`, cur = live.get(k) as any; if (!cur || cur.fromList) live.set(k, { last: m.last, open24h: m.last / (1 + m.chg24h), fromList: true } as any); }
   const rows = r.rows.filter((m) => !o.exclude?.includes(m.coin));
   const more = offset + PAGE < r.total;
   return showPick('PICK', `${cat.name.toUpperCase()}  ·  ${title}`, [
@@ -655,7 +658,7 @@ async function autoLevel(c: string, usd: number): Promise<void> {
     await showNote('Checking...', '', 0, undefined, 'thinking');
     afterPreview = () => autoMenu();
     try { await handleResult(await api<any>('/api/triggers/preview', { coin: c, usd, price: v })); } // the confirm screen, like an order
-    catch (e: any) { note = null; await noteThen(`Can't do that\n${e.message}`, () => autoMenu(), 'oops'); }
+    catch (e: any) { afterPreview = null; note = null; await noteThen(`Can't do that\n${e.message}`, () => autoMenu(), 'oops'); }
   }), { back: () => autoAmount(c), memo: `autolevel:${c}` });
 }
 
@@ -734,7 +737,7 @@ function tradeAmount(from: string, to: string): Promise<void> {
       await showNote('Getting a quote from OKX...', '', 0, undefined, 'thinking');
       afterPreview = tradeBack;
       try { await handleResult(await api<any>('/api/swap/preview', { from, to, fraction: f })); }
-      catch (e: any) { note = null; await showNote(`Can't trade\n${e.message}`, '', 4500, undefined, 'oops'); }
+      catch (e: any) { afterPreview = null; note = null; await showNote(`Can't trade\n${e.message}`, '', 4500, undefined, 'oops'); }
     },
   })));
 }
@@ -885,9 +888,13 @@ function drawConfirm() {
 
 // ---------- notes and info
 
-/** Where "back" goes from a note: the coin if one is open, else Home. */
-const backTarget = () => (screen === 'CATS' ? () => openCats()
-  : coin && (screen === 'COIN' || screen === 'ACTIONS' || screen === 'CONFIRM' || screen === 'NOTE') ? () => drawCoin() : () => home());
+/** Where "back" goes from a note: the coin if one is open, Home from Home, else the screen the note covered. */
+const backTarget = (): (() => unknown) => {
+  if (coin && (screen === 'COIN' || screen === 'ACTIONS' || screen === 'CONFIRM' || screen === 'NOTE')) return () => drawCoin();
+  if (['HOME', 'NOTE', 'CONFIRM', 'AMOUNT', 'SETUP'].includes(screen)) return () => home();
+  const was = screen;
+  return () => { screen = was; return redrawScreen(); };
+};
 
 async function showNote(text: string, foot = '', ms = 4000, onTap?: () => void, mascot?: MascotState) {
   const back = note?.back ?? backTarget();
@@ -1100,6 +1107,7 @@ const clip = (t: string) => (t.length > 34 ? t.slice(0, 33).trimEnd() + '...' : 
 
 async function handleResult(r: any, heard?: string) {
   if (amount) { amount = null; bus.emit('amount', null); } // a new command replaces an amount being chosen
+  if (r?.kind !== 'preview') afterPreview = null; // no preview came: nothing will come back to where it was asked
   {
     if (r.kind === 'preview') {
       // one preview at a time: a newer one replaces the old, which is cancelled on the server too
@@ -1109,7 +1117,13 @@ async function handleResult(r: any, heard?: string) {
       screen = 'CONFIRM';
       clearInterval(confirmTimer);
       confirmTimer = setInterval(() => {
-        if (!pending || screen !== 'CONFIRM') return clearInterval(confirmTimer);
+        if (!pending) return clearInterval(confirmTimer);
+        if (screen !== 'CONFIRM') { // left by another path (a phone command, the chart's Buy/Sell): nothing waits for a tap any more
+          clearInterval(confirmTimer);
+          void api('/api/order/cancel', { id: pending.preview.id }).catch(() => {});
+          pending = null; bus.emit('preview', null);
+          return;
+        }
         if (Date.now() > pending.until) { void cancel('Time is up. Nothing was sent.'); return; }
         void drawConfirm();
       }, 1000);
@@ -1159,7 +1173,7 @@ async function openReading(ccy?: string, t?: (typeof TFS)[number]) {
     api<{ lines: string[]; zones: { lo: number; hi: number; name: string }[]; trend: Overlay['trend'] }>(`/api/analysis?coin=${c}&bar=${tf}`).catch(() => null),
     api<(Candle & { time: number })[]>(`/api/candles?coin=${c}&bar=${tf}&limit=60`).catch(() => []),
   ]);
-  if (screen !== 'READ' || reading !== c) return;
+  if (screen !== 'READ' || reading !== c || label !== `${c}  ${tf}  ·  chart reading`) return; // a newer coin or timeframe
   if (!r) return screens.show(L_READ, { label, lines: "Couldn't read this chart now." });
   await screens.show(L_READ, { label: `${label}  ·  not advice`, lines: r.lines.slice(0, 3).join('\n') || 'Nothing clear on this chart.' });
   const k = fxRate(), lp = last(c);
@@ -1251,7 +1265,7 @@ async function menuItem(id: number) {
     const on = [...trig.map((t) => ({ ...t, kind: 'buy' })), ...alerts.filter((a) => a.active && a.kind !== 'buy')];
     if (!on.length) return info('Alerts and auto-buys', ['None on. Set them on the phone.']);
     return info('Alerts and auto-buys', on.slice(0, 6).map((a) => a.kind === 'buy' ? `· ${a.side === 'sell' ? 'Sell' : 'Buy'} ${a.usd != null ? dollars(a.usd) + ' ' : ''}${a.coin} at ${priceUsd(a.price)}`
-      : a.kind === 'price' ? `· ${a.coin} ${a.direction} ${priceUsd(a.price)}${a.repeat ? ' (repeats)' : ''}`
+      : a.kind === 'price' ? `· ${a.coin} ${a.direction === 'above' ? 'rises above' : 'falls below'} ${priceUsd(a.price)}${a.repeat ? ' (repeats)' : ''}`
       : `· ${a.coin} ${a.direction === 'up' ? '+' : a.direction === 'down' ? '-' : 'moves '}${fmt(a.pct * 100, 0, 2)}% in ${a.window}`));
   }
 }
@@ -1358,8 +1372,9 @@ function onEvent(ev: EvenHubEvent) {
 let fxCodeNow = 'USD';
 function listen() {
   let lastDraw = 0, retry = 1000, connectedOnce = false, heard = Date.now(), es: EventSource | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined, attempt = 0;
   const connect = async () => {
+    const me = ++attempt; // a newer connect() while this one waits for its ticket wins: never two links
     clearTimeout(retryTimer);
     es?.close(); // the old one, if any: never two
     es = null;
@@ -1368,6 +1383,7 @@ function listen() {
       if (r.status === 401) { location.reload(); return null; } // signed out elsewhere: back to the sign-in page
       return r.ok ? ((await r.json()) as { ticket: string }).ticket : null;
     }).catch(() => null);
+    if (me !== attempt) return;
     if (!tk) { retryTimer = setTimeout(() => void connect(), retry); retry = Math.min(retry * 2, 15_000); return; }
     const mine = new EventSource(url(`/api/events?ticket=${tk}`));
     es = mine;
@@ -1401,7 +1417,7 @@ function listen() {
       if (screen === 'SETUP') return; // alerts left from before the key was removed: the lens stays on the setup screen
       if (screen === 'CONFIRM' || amount || rec || note?.busy) return; // never over a confirm, an amount, the mic or an order going out
       const l = live.get(`${a.coin}-USDT`);
-      const day = l ? `   ${move(l.last / l.open24h - 1)} 24h` : '';
+      const day = l ? `   ${move(chg24(l))} 24h` : '';
       const text = a.kind === 'buy'
         ? (a.ok ? `● Auto-buy ${a.coin} done\nbought ${dollars(a.usd)} at ${price(a.avgPx)}` : `● Auto-buy ${a.coin} not done\n${a.error}`)
         : a.kind === 'price'

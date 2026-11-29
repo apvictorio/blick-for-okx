@@ -30,6 +30,7 @@ type Dict = Record<string, string>;
 
 const pt: Dict = {
   // ---- frozen demo prices
+  "No answer from the server. If it was an order, check Activity before trying again": "O servidor não respondeu. Se era uma ordem, veja a Atividade antes de tentar de novo",
   "frozen": "congelado",
   "No trades on OKX demo in 24 h: price frozen": "Sem negócios no demo da OKX em 24 h: preço congelado",
   "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Sem negócios no mercado demo da OKX nas últimas 24 h: este preço está congelado e pode estar longe do mercado real. Ordens continuam saindo pelo preço do demo.",
@@ -448,6 +449,7 @@ const pt: Dict = {
 
 const es: Dict = {
   // ---- frozen demo prices
+  "No answer from the server. If it was an order, check Activity before trying again": "El servidor no respondió. Si era una orden, revisa la Actividad antes de volver a intentarlo",
   "frozen": "congelado",
   "No trades on OKX demo in 24 h: price frozen": "Sin operaciones en el demo de OKX en 24 h: precio congelado",
   "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Sin operaciones en el mercado demo de OKX en las últimas 24 h: este precio está congelado y puede estar lejos del mercado real. Las órdenes se ejecutan igual al precio del demo.",
@@ -930,17 +932,10 @@ function localMoney(v: string): string {
   return m[1] + m[2] + cashUsd(n, m[4]?.length ?? 0); // server sentences are about orders and alerts: dollars
 }
 
-/** English text -> the interface language (unchanged when there is no translation). */
-export function tr(s: string, depth = 0): string {
-  if (lang === 'en' || !s || !/[A-Za-z]/.test(s)) return s;
-  const e = exact.get(s);
-  if (e !== undefined) return e;
-  const core = s.trim();
-  if (core !== s) { const c = exact.get(core); if (c !== undefined) return s.replace(core, c); }
-  const mk = MARKER.exec(s);
-  if (mk) return mk[1] + tr(s.slice(mk[1].length), depth);
+function fromTemplates(s: string, depth: number, only?: (key: string) => boolean): string | null {
   const seps = SEPARATORS.filter((x) => s.includes(x));
   for (const t of templates as (typeof templates[number] & { key: string })[]) {
+    if (only && !only(t.key)) continue;
     if (seps.some((x) => !t.key.includes(x))) continue; // e.g. "{c} falls to {p}" must not swallow "X  ·  BTC falls to..."
     const m = t.re.exec(s);
     if (m) return t.out.replace(/\{(\w+)\}/g, (_, n) => {
@@ -949,6 +944,21 @@ export function tr(s: string, depth = 0): string {
       return localMoney(depth < 3 && c ? v.replace(c, tr(c, depth + 1)) : v);
     });
   }
+  return null;
+}
+
+/** English text -> the interface language (unchanged when there is no translation). */
+export function tr(s: string, depth = 0): string {
+  if (lang === 'en' || !s || !/[A-Za-z]/.test(s)) return s;
+  const e = exact.get(s);
+  if (e !== undefined) return e;
+  const core = s.trim();
+  if (core !== s) { const c = exact.get(core); if (c !== undefined) return s.replace(core, c); }
+  const mk = MARKER.exec(s);
+  // a key that has the marker itself ("☆  Add {c} to your watchlist") is tried before the marker is set aside
+  if (mk) return fromTemplates(s, depth, (k) => MARKER.test(k)) ?? mk[1] + tr(s.slice(mk[1].length), depth);
+  const t = fromTemplates(s, depth);
+  if (t !== null) return t;
   if (s.includes('\n')) return s.split('\n').map((l) => tr(l, depth + 1)).join('\n');
   if (MISS_ON && /[a-z]{3}/.test(s)) misses.add(s);
   return s;

@@ -5,7 +5,7 @@ import {
   CandlestickSeries, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
-import { api, bus, quiet, loadQuiet, type Portfolio, type Row } from './bus';
+import { api, bus, quiet, loadQuiet, noteQuiet, chg24, type Portfolio, type Row } from './bus';
 import { signOut, mountAccount } from './auth';
 import { mountSetup } from './setup';
 import { initTopbar } from './topbar';
@@ -70,7 +70,7 @@ let priceLines: IPriceLine[] = [];
 let sheetTimer: ReturnType<typeof setInterval> | undefined;
 
 const valueOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? r.qty * l.last : r.usd; };
-const chgOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? l.last / l.open24h - 1 : r.chg24h; };
+const chgOf = (r: Row) => { const l = live.get(`${r.ccy}-USDT`); return l ? chg24(l) : r.chg24h; };
 
 // ---------- shell
 
@@ -303,8 +303,10 @@ async function loadChart() {
 }
 
 /** Chart reading (same engine as the glasses): zones as dashed levels, trend line, plain sentences. */
+let readingSeq = 0;
 async function applyReading() {
   if (!candles || !chart) return;
+  const seq = ++readingSeq; // a toggle or a new chart while this one loads: only the newest draws its levels
   for (const l of readingLines) candles.removePriceLine(l);
   readingLines = [];
   trendSeries?.setData([]);
@@ -313,7 +315,7 @@ async function applyReading() {
   if (!readingOn) return;
   const key = `${chartCoin}:${bar}`;
   const r = await api<Reading>(`/api/analysis?coin=${chartCoin}&bar=${bar}`).catch(() => null);
-  if (!r || key !== `${chartCoin}:${bar}` || !readingOn) return;
+  if (!r || seq !== readingSeq || key !== `${chartCoin}:${bar}` || !readingOn) return;
   for (const z of r.zones) {
     const color = z.kind === 'support' ? css('--up') : z.kind === 'resistance' ? css('--down') : css('--mut');
     readingLines.push(candles.createPriceLine({ price: z.hi, color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: `${z.name} ×${z.touches}` }));
@@ -359,7 +361,7 @@ function renderChartHeader() {
   const frozen = quiet.has(chartCoin);
   $('#chart-quiet').hidden = !frozen;
   if (frozen) { chip.textContent = 'frozen'; chip.className = 'chip warn'; }
-  else if (l) { const c = l.last / l.open24h - 1; chip.textContent = `${pct(c)} 24h`; chip.className = `chip ${tone(c)}`; }
+  else if (l) { const c = chg24(l); chip.textContent = `${pct(c)} 24h`; chip.className = `chip ${tone(c)}`; }
   else if (chip.textContent === 'frozen') { chip.textContent = ''; chip.className = 'chip'; }
 }
 

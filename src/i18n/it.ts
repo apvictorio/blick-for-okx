@@ -1,5 +1,6 @@
 // Italian interface texts. Keys are the English text (see src/i18n.ts); "{x}" parts are filled in by the app.
 const dict: Record<string, string> = {
+  "No answer from the server. If it was an order, check Activity before trying again": "Nessuna risposta dal server. Se era un ordine, controlla l'Attività prima di riprovare",
   "frozen": "congelato",
   "No trades on OKX demo in 24 h: price frozen": "Nessuno scambio sulla demo OKX in 24 h: prezzo congelato",
   "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Nessuno scambio sul mercato demo OKX nelle ultime 24 h: questo prezzo è congelato e può essere lontano dal mercato reale. Gli ordini vengono comunque eseguiti al prezzo della demo.",

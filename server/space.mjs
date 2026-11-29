@@ -492,7 +492,7 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
       if (!okx.hasKey) {
         const ann = await fetchAnnouncements(shared.publicOkx, 3);
         return (q.get('scope') === 'all' ? ann.slice(0, 20).map((a) => ({ ...a, coins: [] })) : relevant(ann, mine).slice(0, 10))
-          .map((a) => ({ id: a.url ?? a.title, time: Number(a.pTime) || 0, title: a.title, summary: '', url: a.url ?? '', importance: 'normal',
+          .map((a) => ({ id: a.url ?? a.title, time: Number(a.pTime) || 0, title: a.title, summary: '', url: /^https?:\/\//.test(a.url ?? '') ? a.url : '', importance: 'normal',
             coins: (a.coins ?? []).map((c) => ({ ccy: c, sentiment: 'neutral' })), source: 'okx-announcements' }));
       }
       return q.get('scope') === 'all' ? news(okx, { limit: 25 }) : newsFor(okx, mine);

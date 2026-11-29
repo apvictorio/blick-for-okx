@@ -1,5 +1,6 @@
 // Russian interface texts. Keys are the English text (see src/i18n.ts); "{x}" parts are filled in by the app.
 const dict: Record<string, string> = {
+  "No answer from the server. If it was an order, check Activity before trying again": "Сервер не ответил. Если это был ордер, проверьте Активность перед повтором",
   "frozen": "заморожена",
   "No trades on OKX demo in 24 h: price frozen": "Нет сделок на демо OKX за 24 ч: цена заморожена",
   "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "На демо-рынке OKX не было сделок за последние 24 ч: эта цена заморожена и может сильно отличаться от реального рынка. Ордера всё равно исполняются по демо-цене.",

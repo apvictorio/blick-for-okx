@@ -1,5 +1,6 @@
 // Vietnamese interface texts. Keys are the English text (see src/i18n.ts); "{x}" parts are filled in by the app.
 const dict: Record<string, string> = {
+  "No answer from the server. If it was an order, check Activity before trying again": "Máy chủ không trả lời. Nếu đó là lệnh, hãy xem Hoạt động trước khi thử lại",
   "frozen": "đóng băng",
   "No trades on OKX demo in 24 h: price frozen": "Không có giao dịch trên demo OKX trong 24 giờ: giá đóng băng",
   "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Không có giao dịch trên thị trường demo OKX trong 24 giờ qua: giá này bị đóng băng và có thể khác xa thị trường thật. Lệnh vẫn khớp theo giá demo.",

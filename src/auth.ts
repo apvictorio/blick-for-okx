@@ -10,6 +10,8 @@ import { MARK_SVG } from './mark';
 import { parseCreds, pickPhoto, readQr, scanLive } from './qrscan';
 import qrcode from 'qrcode-generator';
 
+let tgPoll: ReturnType<typeof setInterval> | undefined; // the Telegram link wait (one at a time)
+
 /**
  * Under sign-in and sign-up in a browser: a QR of this very address, to open the app on the G2 through the Even app's
  * developer mode (its QR is the plain URL). Inside the Even app it would point at itself, so it is not shown there.
@@ -273,7 +275,8 @@ async function telegramCard(): Promise<HTMLElement> {
       else window.open(r.url, '_blank');
       msg.replaceChildren(h('span', {}, 'In Telegram, tap Start. Link: '), h('a', { href: r.url, target: '_blank', rel: 'noopener' }, r.url));
       const until = Date.now() + 10 * 60_000;
-      const poll = setInterval(async () => {
+      clearInterval(tgPoll); // a second tap restarts the wait, it doesn't add another one
+      const poll = tgPoll = setInterval(async () => {
         const now = await get('/api/telegram') as (Reply & { linked?: boolean }) | null;
         if (now?.linked || Date.now() > until || !box.isConnected) { clearInterval(poll); if (now?.linked) void draw(); }
       }, 3000);

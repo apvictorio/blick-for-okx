@@ -25,6 +25,12 @@ export async function loadQuiet() {
   quiet.clear(); for (const c of list) quiet.add(c);
 }
 
+/** Rows from /api/coins carry quiet: true: known without waiting for /api/quiet. */
+export function noteQuiet(rows: { coin: string; quiet?: boolean }[]) { for (const r of rows) if (r.quiet) quiet.add(r.coin); }
+
+/** The 24h move from a ticker; 0 when OKX has no opening price yet (a new listing), never Infinity or NaN. */
+export const chg24 = (t: { last: number; open24h: number }) => (t.open24h > 0 && t.last > 0 ? t.last / t.open24h - 1 : 0);
+
 export type Events = {
   portfolio: Portfolio;
   tick: Tick;
