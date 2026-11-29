@@ -85,7 +85,7 @@ npm run typecheck
 ## Security
 
 - Each account's OKX key is sealed on the backend (AES-256-GCM, master secret outside the data folder). It never reaches the app, the glasses or the log. Keys that can withdraw, or live-trading keys, are refused.
-- Passwords: scrypt; sessions: random bearer tokens, only their hash stored, 30 days; 5 wrong tries per email then a doubling wait; the sign-in and forgot-password answers never reveal whether an email has an account.
+- Passwords: scrypt; sessions: random bearer tokens, only their hash stored, 30 days; 5 wrong tries per email then a doubling wait; sign-in and forgot-password say when an email has no account (a deliberate choice for usability), with the same per-email and per-address limits.
 - Demo environment only, enforced in code (`server/okx.mjs`).
 - Orders need a preview the user saw + a tap, within 15 s, once. `clOrdId` makes a duplicate confirm a no-op at OKX too.
 - No financial advice: the app never suggests what to buy.
