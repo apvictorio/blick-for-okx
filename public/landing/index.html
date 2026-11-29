@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blick for OKX: your OKX account, at a glance</title>
+<meta name="description" content="Blick puts your OKX portfolio on Even Realities G2 glasses. Look to check it, say what you want, tap once to confirm. OKX demo trading.">
+<meta property="og:title" content="Blick for OKX">
+<meta property="og:description" content="Your OKX account on Even Realities G2 glasses: see it at a glance, trade by voice, confirm with one tap.">
+<meta name="theme-color" content="#000000">
+<script>
+  // Inside the Even app (G2 WebView) this address is the app itself, not the page about it.
+  if (window.flutter_inappwebview || /EvenHub|EvenRealities/i.test(navigator.userAgent)) location.replace('/app');
+</script>
+<style>
+  @font-face { font-family: Funnel; font-weight: 300 800; src: url(/fonts/FunnelSans-var.woff2) format('woff2'); font-display: swap; }
+  :root {
+    --bg: #000; --s1: #0b0b0b; --s2: #121212; --line: #1e1e1e; --line2: #2a2a2a;
+    --tx: #fff; --mu: #8b8b8b; --mu2: #5c5c5c;
+    --lime: #BCFF2F; --pink: #FC46AB;
+    --lens: #4dff7c; --lens-dim: #2a9e4b; --lens-faint: #164d27;
+    --r: 22px; --max: 1180px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--tx); font: 400 17px/1.55 Funnel, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; border-radius: 8px; }
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 28px; }
+  h1, h2, h3 { font-weight: 650; letter-spacing: -0.025em; line-height: 1.05; margin: 0; }
+  h2 { font-size: clamp(34px, 4.6vw, 58px); }
+  h3 { font-size: 21px; letter-spacing: -0.01em; line-height: 1.2; }
+  p { margin: 0; }
+  .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--lime); }
+  .lead { color: var(--mu); font-size: clamp(17px, 1.6vw, 20px); max-width: 620px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; height: 50px; padding: 0 26px; border-radius: 99px; font-weight: 600; font-size: 16px; text-decoration: none; transition: transform .2s, background .2s, border-color .2s; border: 1px solid transparent; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn-lime { background: var(--lime); color: #000; }
+  .btn-ghost { border-color: var(--line2); color: var(--tx); }
+  .btn-ghost:hover { border-color: var(--mu); }
+  .btn svg { width: 16px; height: 16px; }
+
+  /* ---------- live ticker ---------- */
+  .ticker { position: relative; height: 36px; border-bottom: 1px solid var(--line); overflow: hidden; font-size: 13px; background: #000; }
+  .ticker-live { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 7px; padding: 0 16px 0 20px; background: linear-gradient(90deg, #000 75%, transparent); color: var(--mu); font-weight: 600; }
+  .ticker-live i { width: 7px; height: 7px; border-radius: 9px; background: var(--lime); box-shadow: 0 0 8px var(--lime); animation: pulse 2s infinite; }
+  .ticker-track { display: flex; width: max-content; height: 100%; align-items: center; animation: slide 60s linear infinite; padding-left: 120px; }
+  .ticker:hover .ticker-track { animation-play-state: paused; }
+  .tk { display: inline-flex; gap: 8px; padding: 0 22px; white-space: nowrap; }
+  .tk b { font-weight: 650; }
+  .tk span { color: var(--mu); font-variant-numeric: tabular-nums; }
+  .up { color: var(--lime) !important; } .dn { color: var(--pink) !important; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* ---------- nav ---------- */
+  nav { position: sticky; top: 0; z-index: 50; background: rgba(0,0,0,.78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid transparent; transition: border-color .3s; }
+  nav.stuck { border-color: var(--line); }
+  nav .wrap { display: flex; align-items: center; height: 68px; gap: 34px; }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand .for { color: var(--mu); font-weight: 500; }
+  .brand svg { width: 30px; height: 30px; }
+  .navlinks { display: flex; gap: 26px; font-size: 15px; color: var(--mu); }
+  .navlinks a { text-decoration: none; transition: color .2s; }
+  .navlinks a:hover { color: var(--tx); }
+  .navend { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+  .navend .gh { color: var(--mu); display: grid; place-items: center; }
+  .navend .gh:hover { color: var(--tx); }
+  .navend .gh svg { width: 22px; height: 22px; }
+  .navend .btn { height: 40px; padding: 0 18px; font-size: 15px; }
+
+  /* ---------- the lens (G2 display, 576 x 288) ---------- */
+  .lens { container-type: inline-size; position: relative; aspect-ratio: 2 / 1; width: 100%; border-radius: 26px; background: radial-gradient(120% 140% at 50% 0%, #07140b 0%, #020503 60%, #000 100%); border: 1px solid #12301c; box-shadow: 0 0 0 1px #000, 0 30px 80px -20px rgba(77,255,124,.22), inset 0 0 60px rgba(77,255,124,.05); overflow: hidden; }
+  .lens::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
+  .scr { position: absolute; inset: 0; padding: 5.5cqw 6cqw; color: var(--lens); font-size: 4.2cqw; line-height: 1.25; text-shadow: 0 0 1.4cqw rgba(77,255,124,.55); opacity: 0; transform: translateY(1.2cqw); transition: opacity .18s, transform .18s; }
+  .scr.on { opacity: 1; transform: none; transition: opacity .4s .2s, transform .4s .2s; }
+  .scr .k { font-size: 3cqw; letter-spacing: .08em; text-transform: uppercase; color: var(--lens-dim); }
+  .scr .big { font-size: 11.5cqw; font-weight: 650; letter-spacing: -0.02em; line-height: 1; margin: 1.2cqw 0 1.6cqw; font-variant-numeric: tabular-nums; }
+  .scr .mid { font-size: 6cqw; font-weight: 600; line-height: 1.1; }
+  .scr .dim { color: var(--lens-dim); }
+  .scr .row { display: flex; justify-content: space-between; gap: 3cqw; font-variant-numeric: tabular-nums; }
+  .scr .rows { display: grid; gap: 1.4cqw; margin-top: 2cqw; }
+  .scr .card { border: .35cqw solid var(--lens); border-radius: 2.2cqw; padding: 3cqw 3.4cqw; }
+  .scr .bar { height: 1.6cqw; border: .3cqw solid var(--lens); border-radius: 1cqw; margin-top: 2.4cqw; position: relative; overflow: hidden; }
+  .scr .bar i { position: absolute; inset: 0; background: var(--lens); transform-origin: left; }
+  .scr.on .bar i { animation: drain 6s linear forwards; }
+  @keyframes drain { to { transform: scaleX(0); } }
+  .scr .foot { position: absolute; left: 6cqw; right: 6cqw; bottom: 4.6cqw; font-size: 3.2cqw; color: var(--lens-dim); display: flex; justify-content: space-between; }
+  .scr .say { font-size: 5.2cqw; }
+  .scr .say::after { content: '▍'; animation: pulse 1s steps(1) infinite; margin-left: .4cqw; }
+  .mascot-wrap { display: flex; align-items: center; gap: 4cqw; }
+  .mascot { width: 26cqw; height: auto; image-rendering: pixelated; flex: none; }
+  .mascot.hop { animation: hop .6s steps(2) infinite; }
+  @keyframes hop { 50% { transform: translateY(-1.2cqw); } }
+  .waves span { display: inline-block; width: 1.2cqw; height: 3cqw; margin-right: 1cqw; background: var(--lens); border-radius: .4cqw; animation: wave 1s ease-in-out infinite; }
+  .waves span:nth-child(2) { animation-delay: .15s; } .waves span:nth-child(3) { animation-delay: .3s; }
+  @keyframes wave { 50% { transform: scaleY(2.2); } }
+  .chartsvg { width: 100%; height: 26cqw; display: block; margin: 1cqw 0 1.4cqw; overflow: visible; }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; padding: 86px 0 110px; overflow: hidden; }
+  .hero::before { content: ''; position: absolute; inset: -20% -10% auto 40%; height: 900px; background: radial-gradient(closest-side, rgba(77,255,124,.10), transparent 70%); pointer-events: none; }
+  .hero-grid { display: grid; grid-template-columns: 1.02fr 1fr; gap: 64px; align-items: center; }
+  .hero h1 { font-size: clamp(46px, 6.6vw, 88px); }
+  .hero h1 em { font-style: normal; color: var(--lime); }
+  .hero .lead { margin: 26px 0 36px; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 34px; font-size: 14px; color: var(--mu); }
+  .badges span { display: inline-flex; align-items: center; gap: 8px; }
+  .badges span::before { content: ''; width: 6px; height: 6px; border-radius: 2px; background: var(--lime); }
+  .hero-device { position: relative; }
+  .gesture { display: flex; justify-content: center; gap: 10px; margin-top: 22px; }
+  .gesture span { font-size: 13px; color: var(--mu2); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; transition: all .3s; }
+  .gesture span.on { color: #000; background: var(--lens); border-color: var(--lens); box-shadow: 0 0 18px rgba(77,255,124,.5); }
+
+  /* ---------- sections ---------- */
+  section { padding: 120px 0; border-top: 1px solid var(--line); }
+  .head { display: grid; gap: 18px; margin-bottom: 60px; max-width: 760px; }
+
+  /* the day: sticky lens on the right, moments scroll on the left */
+  .day { display: grid; grid-template-columns: 1fr 1.05fr; gap: 70px; }
+  .moments { display: grid; gap: 0; }
+  .moment { min-height: 62vh; display: flex; flex-direction: column; justify-content: center; gap: 14px; opacity: .28; transition: opacity .5s; }
+  .moment.on { opacity: 1; }
+  .moment time { font: 600 15px/1 Funnel, sans-serif; color: var(--lime); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+  .moment h3 { font-size: clamp(28px, 3vw, 40px); letter-spacing: -0.02em; line-height: 1.08; }
+  .moment p { color: var(--mu); max-width: 440px; }
+  .moment .lens-m { display: none; }
+  .day-stick { position: sticky; top: calc(50vh - 150px); height: fit-content; }
+  .day-stick .cap { margin-top: 18px; text-align: center; font-size: 14px; color: var(--mu2); }
+
+  /* three steps */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .step { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); padding: 30px; display: grid; gap: 14px; align-content: start; transition: border-color .3s, transform .3s; }
+  .step:hover { border-color: var(--line2); transform: translateY(-4px); }
+  .step .n { width: 40px; height: 40px; border-radius: 12px; background: var(--lime); color: #000; display: grid; place-items: center; font-weight: 700; }
+  .step p { color: var(--mu); }
+  .step .ex { font-size: 15px; color: var(--lens); background: #04100a; border: 1px solid #10301b; border-radius: 12px; padding: 10px 14px; text-shadow: 0 0 8px rgba(77,255,124,.4); }
+
+  /* even AI line */
+  .vs { text-align: center; padding: 140px 0; }
+  .vs h2 { font-size: clamp(36px, 5.4vw, 72px); max-width: 980px; margin: 0 auto; }
+  .vs h2 .m { color: var(--mu2); }
+  .vs .lead { margin: 26px auto 0; text-align: center; }
+
+  /* features */
+  .feats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .feat { background: #000; padding: 30px 26px 34px; display: grid; gap: 12px; align-content: start; transition: background .3s; }
+  .feat:hover { background: var(--s1); }
+  .feat svg { width: 28px; height: 28px; color: var(--lime); }
+  .feat p { color: var(--mu); font-size: 15px; }
+
+  /* glasses */
+  .g2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 60px; align-items: center; }
+  .glasses { width: 100%; height: auto; }
+  .glasses .frame { fill: none; stroke: #4a4a4a; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .glasses .glass { fill: rgba(255,255,255,.025); }
+  .glasses .lt { fill: #4dff7c; font-family: Funnel, sans-serif; font-weight: 650; }
+  .glasses .disp { fill: rgba(77,255,124,.14); stroke: var(--lens); stroke-width: 1.5; filter: drop-shadow(0 0 10px rgba(77,255,124,.6)); }
+  .glasses .hot { fill: var(--lime); }
+  .glasses .pulse { fill: none; stroke: var(--lime); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: ring 2.4s ease-out infinite; }
+  @keyframes ring { from { transform: scale(.6); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
+  .parts { display: grid; gap: 26px; }
+  .part { display: grid; grid-template-columns: 38px 1fr; gap: 16px; }
+  .part .n { width: 32px; height: 32px; border-radius: 99px; border: 1px solid var(--lime); color: var(--lime); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+  .part p { color: var(--mu); margin-top: 6px; font-size: 16px; }
+
+  /* safety */
+  .safe { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  .safe > div { border: 1px solid var(--line); border-radius: var(--r); padding: 32px; display: grid; grid-template-columns: 46px 1fr; gap: 18px; }
+  .safe .ic { width: 46px; height: 46px; border-radius: 14px; background: #10140a; display: grid; place-items: center; color: var(--lime); }
+  .safe .ic svg { width: 22px; height: 22px; }
+  .safe p { color: var(--mu); margin-top: 8px; font-size: 16px; }
+  .safe code { font-size: 14px; color: var(--tx); background: var(--s2); padding: 2px 7px; border-radius: 6px; }
+
+  /* start */
+  .start { display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: stretch; }
+  .start ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: s; }
+  .start li { counter-increment: s; display: grid; grid-template-columns: 52px 1fr; gap: 16px; padding: 24px 0; border-bottom: 1px solid var(--line); }
+  .start li:first-child { padding-top: 0; }
+  .start li::before { content: counter(s, decimal-leading-zero); font-weight: 700; color: var(--lime); font-size: 18px; font-variant-numeric: tabular-nums; }
+  .start li p { color: var(--mu); font-size: 16px; margin-top: 4px; }
+  .qrbox { background: var(--s1); border: 1px solid var(--line); border-radius: var(--r); padding: 34px; display: grid; gap: 18px; justify-items: center; text-align: center; align-content: center; }
+  .qrbox .qr { width: 190px; height: 190px; border-radius: 14px; overflow: hidden; background: #fff; }
+  .qrbox .qr svg { width: 100%; height: 100%; display: block; }
+  .qrbox p { color: var(--mu); font-size: 15px; max-width: 280px; }
+
+  /* faq */
+  .faq { max-width: 860px; }
+  details { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 20px; padding: 26px 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: '+'; color: var(--lime); font-size: 26px; line-height: 1; transition: transform .3s; }
+  details[open] summary::after { transform: rotate(45deg); }
+  details p { color: var(--mu); padding: 0 0 26px; max-width: 720px; }
+
+  /* end */
+  .end { text-align: center; padding: 150px 0 140px; position: relative; overflow: hidden; }
+  .end::before { content: ''; position: absolute; left: 50%; top: 50%; width: 900px; height: 600px; transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(188,255,47,.10), transparent); pointer-events: none; }
+  .end h2 { font-size: clamp(44px, 7vw, 96px); }
+  .end h2 em { font-style: normal; color: var(--lime); }
+  .end .ctas { justify-content: center; margin-top: 40px; }
+  footer { border-top: 1px solid var(--line); padding: 44px 0 60px; color: var(--mu2); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 18px 40px; justify-content: space-between; }
+  footer a { color: var(--mu); text-decoration: none; }
+  footer a:hover { color: var(--tx); }
+  footer .links { display: flex; gap: 24px; }
+
+  /* reveal */
+  .rv { opacity: 0; transform: translateY(26px); transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); }
+  .rv.in { opacity: 1; transform: none; }
+  .rv.d1 { transition-delay: .08s; } .rv.d2 { transition-delay: .16s; } .rv.d3 { transition-delay: .24s; }
+
+  @media (max-width: 960px) {
+    .hero-grid, .day, .g2, .start { grid-template-columns: 1fr; }
+    .hero { padding: 56px 0 80px; }
+    .navlinks { display: none; }
+    .steps { grid-template-columns: 1fr; }
+    .feats { grid-template-columns: 1fr 1fr; }
+    .safe { grid-template-columns: 1fr; }
+    .day-stick { display: none; }
+    .moment { min-height: auto; padding: 34px 0; opacity: 1; }
+    .moment .lens-m { display: block; margin-top: 10px; }
+    section { padding: 84px 0; }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding: 0 20px; }
+    .feats { grid-template-columns: 1fr; }
+    .brand .for { display: none; }
+    .navend .gh { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .rv { opacity: 1; transform: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="ticker" aria-label="Live prices from OKX">
+  <div class="ticker-live"><i></i>OKX live</div>
+  <div class="ticker-track" id="tk"></div>
+</div>
+
+<nav id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Blick for OKX">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="14" y="6" width="13" height="88" rx="6.5" fill="#fff"/><circle cx="56" cy="63" r="25" fill="none" stroke="#fff" stroke-width="13"/><rect x="44" y="59" width="24" height="8" rx="4" fill="#4dff7c"/></svg>
+      <span>Blick <span class="for">for OKX</span></span>
+    </a>
+    <div class="navlinks">
+      <a href="#day">The day</a>
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#safety">Safety</a>
+      <a href="#faq">FAQ</a>
+    </div>
+    <div class="navend">
+      <a class="gh" href="https://github.com/apvictorio/blick-for-okx" aria-label="GitHub" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+      <a class="btn btn-lime" href="/app">Open the app</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow rv">For Even Realities G2</p>
+      <h1 class="rv d1" style="margin-top:18px">Your OKX account,<br><em>at a glance.</em></h1>
+      <p class="lead rv d2">Blick puts your OKX portfolio on the lens of your G2 glasses. Look to check it, say what you want, tap once to confirm. Your phone stays in your pocket.</p>
+      <div class="ctas rv d3">
+        <a class="btn btn-lime" href="/app">Open the app <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
+        <a class="btn btn-ghost" href="#day">See a day with Blick</a>
+      </div>
+      <div class="badges rv d3">
+        <span>OKX API v5, demo trading</span>
+        <span>Voice in 11 languages</span>
+        <span>Works with the R1 ring</span>
+      </div>
+    </div>
+    <div class="hero-device rv d2">
+      <div class="lens" id="heroLens" role="img" aria-label="The Blick lens: portfolio, a voice order, the preview and the confirmation"></div>
+      <div class="gesture" aria-hidden="true">
+        <span data-g="look">Glance</span><span data-g="hold">Hold &amp; speak</span><span data-g="tap">Tap</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="day">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow rv">One day with Blick</p>
+      <h2 class="rv d1">The market moves all day. You don't have to stop for it.</h2>
+    </div>
+    <div class="day">
+      <div class="moments" id="moments">
+        <article class="moment" data-s="home">
+          <time>07:30</time>
+          <h3>Coffee in one hand. Your portfolio in view.</h3>
+          <p>Total, today's change and every coin with its PnL, straight from your OKX account. No unlocking, no app to open.</p>
+          <div class="lens-m"></div>
+        </article>
+        <article class="moment" data-s="order">
+          <time>09:15</time>
+          <h3>"Buy 50 dollars of bitcoin."</h3>
+          <p>Hold the touchpad or the ring and say it. Blick shows exactly what will happen, at today's price. One tap sends it to OKX.</p>
+          <div class="lens-m"></div>
+        </article>
+        <article class="moment" data-s="alert">
+          <time>11:40</time>
+          <h3>Set it, then look away.</h3>
+          <p>"Tell me if ETH drops 5% in an hour." Alerts on a price level or a move in 15 minutes, 1 hour or 24 hours, by voice or on the phone.</p>
+          <div class="lens-m"></div>
+        </article>
+        <article class="moment" data-s="auto">
+          <time>16:20</time>
+          <h3>Your price came. OKX bought it.</h3>
+          <p>"Buy $100 of BTC when it reaches 57,000" becomes a real OKX trigger order. It waits on OKX, so it runs even with your glasses off.</p>
+          <div class="lens-m"></div>
+        </article>
+        <article class="moment" data-s="chart">
+          <time>21:10</time>
+          <h3>A chart, in plain words.</h3>
+          <p>Support, resistance, trend and range, read from OKX candles by plain code. It describes what the chart did. It never tells you what to buy.</p>
+          <div class="lens-m"></div>
+        </article>
+      </div>
+      <div class="day-stick">
+        <div class="lens" id="dayLens" role="img" aria-label="The lens for this moment"></div>
+        <p class="cap">What you see on the right lens</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow rv">How it works</p>
+      <h2 class="rv d1">Glance. Say it. Tap.</h2>
+      <p class="lead rv d2">Three moves, made for a display you look at for a second and a ring on your finger.</p>
+    </div>
+    <div class="steps">
+      <div class="step rv"><div class="n">1</div><h3>Glance</h3><p>One thing on screen, a few words. Your total first, then each coin. Scroll the ring to move.</p><div class="ex">$82,204 · +0.5% today</div></div>
+      <div class="step rv d1"><div class="n">2</div><h3>Say it</h3><p>Hold, speak, release. Orders, auto-buys, alerts, charts and questions, in your own words.</p><div class="ex">"sell half my SOL"</div></div>
+      <div class="step rv d2"><div class="n">3</div><h3>Tap</h3><p>Nothing goes through without your tap. Double tap cancels, and a preview expires in 15 seconds.</p><div class="ex">Tap to confirm · double tap to cancel</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="vs">
+  <div class="wrap">
+    <h2 class="rv"><span class="m">Even AI answers questions.</span><br>Blick acts on your OKX account.</h2>
+    <p class="lead rv d1">It reads your real OKX balance and sends the order to OKX, after your tap. No AI on the money path: the same sentence always gives the same order.</p>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow rv">What it does</p>
+      <h2 class="rv d1">Your trading session, on the lens.</h2>
+    </div>
+    <div class="feats rv">
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><h3>Voice orders</h3><p>Market buys and sells in dollars or coins. Vague requests get a question, never an order.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg><h3>Auto-buy</h3><p>A real OKX trigger order. Trigger orders made in the OKX app show up too.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg><h3>Alerts</h3><p>A price level, once or every time, or a move within 15 min, 1 h or 24 h.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V4M4 20h16"/><path d="M8 15l3-4 3 2 5-6"/></svg><h3>Chart reading</h3><p>Support, resistance, trend line, double top or bottom. Descriptive, never advice.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><h3>News and sentiment</h3><p>OKX news about the coins you hold and watch, one story per card.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></svg><h3>Phone companion</h3><p>Candles with your fills and alert levels, settings, and a live mirror of the lens.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><h3>11 languages</h3><p>English, Português, Español, 中文, Français, Italiano, Deutsch, Türkçe, Русский, Tiếng Việt, Bahasa Indonesia.</p></div>
+      <div class="feat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/></svg><h3>8 currencies</h3><p>USD, BRL, EUR, CNY, TRY, AUD, AED and PLN, with rates from OKX itself.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="glasses">
+  <div class="wrap g2">
+    <div class="rv">
+      <svg class="glasses" viewBox="0 0 600 260" aria-label="Even Realities G2 glasses: display on the right lens, touchpad on the temple, microphones">
+        <path class="frame" d="M40 70 h20 q10 0 14 10 l10 40 q16 70 96 70 q70 0 84 -66 q6 -24 36 -24 q30 0 36 24 q14 66 84 66 q80 0 96 -70 l10 -40 q4 -10 14 -10 h20"/>
+        <path class="frame glass" d="M84 80 q-4 100 96 102 q72 -2 82 -92 q-60 -18 -178 -10z"/>
+        <path class="frame glass" d="M338 90 q10 90 82 92 q100 -2 96 -102 q-118 -8 -178 10z"/>
+        <path class="frame" d="M556 70 q30 0 34 30 l2 60"/>
+        <rect class="disp" x="372" y="108" width="104" height="52" rx="6"/>
+        <text class="lt" x="382" y="126" font-size="9" opacity=".7">PORTFOLIO</text><text class="lt" x="382" y="149" font-size="20">$82,204</text>
+        <circle class="hot" cx="575" cy="96" r="5"/><circle class="pulse" cx="575" cy="96" r="5"/>
+        <circle class="hot" cx="300" cy="100" r="5"/><circle class="pulse" cx="300" cy="100" r="5" style="animation-delay:.8s"/>
+        <text x="424" y="232" fill="#8b8b8b" font-size="15" text-anchor="middle" font-family="Funnel, sans-serif">1</text>
+        <text x="575" y="62" fill="#8b8b8b" font-size="15" text-anchor="middle" font-family="Funnel, sans-serif">2</text>
+        <text x="300" y="68" fill="#8b8b8b" font-size="15" text-anchor="middle" font-family="Funnel, sans-serif">3</text>
+      </svg>
+    </div>
+    <div>
+      <p class="eyebrow rv">Built for G2</p>
+      <h2 class="rv d1" style="margin:18px 0 40px">Made for the glasses, not shrunk onto them.</h2>
+      <div class="parts">
+        <div class="part rv"><div class="n">1</div><div><h3>The display</h3><p>576 × 288 of green light. Blick shows one thing at a time, drawn for the G2's own font.</p></div></div>
+        <div class="part rv d1"><div class="n">2</div><div><h3>Touchpad and R1 ring</h3><p>Tap to open or confirm, double tap to go back, scroll to move, hold to talk. The ring alone is enough.</p></div></div>
+        <div class="part rv d2"><div class="n">3</div><div><h3>The microphones</h3><p>Speech to text runs on our own server, then a fixed grammar turns it into a command. No external AI hears you.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="safety">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow rv">Safety</p>
+      <h2 class="rv d1">Careful with money, by design.</h2>
+    </div>
+    <div class="safe">
+      <div class="rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg></div><div><h3>OKX demo trading only</h3><p>Every private request carries OKX's <code>x-simulated-trading</code> header, fixed in code. There is no live mode.</p></div></div>
+      <div class="rv d1"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><div><h3>Your key stays sealed</h3><p>Your OKX key is sealed on our server with AES-256-GCM and never reaches the phone, the glasses or the logs. Keys that can withdraw are refused.</p></div></div>
+      <div class="rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11V5a2 2 0 0 1 4 0v6m0-2a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7 6 6 0 0 1-5-3l-2-4a1.8 1.8 0 0 1 3-2l1 1.5"/></svg></div><div><h3>Nothing without your tap</h3><p>Every order needs a preview you saw and a tap, within 15 seconds, once. An optional limit per trade covers orders, swaps and auto-buys.</p></div></div>
+      <div class="rv d1"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg></div><div><h3>No advice</h3><p>Blick never suggests what to buy. Chart readings only describe where the price reacted.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow rv">Get started</p>
+      <h2 class="rv d1">On your glasses in a few minutes.</h2>
+    </div>
+    <div class="start">
+      <ol class="rv">
+        <li><div><h3>Create your Blick account</h3><p>Email and password. That's all.</p></div></li>
+        <li><div><h3>Make an OKX demo trading key</h3><p>On okx.com: Trade, Demo trading, Demo Trading API, Create. Permissions Read and Trade. The app walks you through it with pictures.</p></div></li>
+        <li><div><h3>Connect it</h3><p>Paste the key in Settings, or scan the QR code OKX shows with it.</p></div></li>
+        <li><div><h3>Open Blick on your G2</h3><p>In the Even Realities app, or try it first in the browser or the Even Hub simulator. No glasses needed to look around.</p></div></li>
+      </ol>
+      <div class="qrbox rv d1">
+        <div class="qr"><svg viewBox="-3 -3 35 35" shape-rendering="crispEdges" aria-hidden="true"><rect x="-3" y="-3" width="35" height="35" fill="#fff"/><path d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM9 0h1v1h-1zM10 0h1v1h-1zM12 0h1v1h-1zM14 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM16 1h1v1h-1zM17 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM14 2h1v1h-1zM15 2h1v1h-1zM17 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM18 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM11 5h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM20 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM12 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM16 7h1v1h-1zM17 7h1v1h-1zM19 7h1v1h-1zM20 7h1v1h-1zM0 8h1v1h-1zM3 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM8 8h1v1h-1zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM19 8h1v1h-1zM21 8h1v1h-1zM23 8h1v1h-1zM2 9h1v1h-1zM4 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM17 9h1v1h-1zM18 9h1v1h-1zM20 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM25 9h1v1h-1zM28 9h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM15 10h1v1h-1zM17 10h1v1h-1zM18 10h1v1h-1zM19 10h1v1h-1zM22 10h1v1h-1zM23 10h1v1h-1zM25 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1zM2 11h1v1h-1zM7 11h1v1h-1zM9 11h1v1h-1zM11 11h1v1h-1zM13 11h1v1h-1zM16 11h1v1h-1zM18 11h1v1h-1zM22 11h1v1h-1zM26 11h1v1h-1zM27 11h1v1h-1zM2 12h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM11 12h1v1h-1zM14 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM18 12h1v1h-1zM19 12h1v1h-1zM20 12h1v1h-1zM22 12h1v1h-1zM25 12h1v1h-1zM27 12h1v1h-1zM28 12h1v1h-1zM1 13h1v1h-1zM2 13h1v1h-1zM4 13h1v1h-1zM5 13h1v1h-1zM10 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM14 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM19 13h1v1h-1zM20 13h1v1h-1zM21 13h1v1h-1zM0 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM7 14h1v1h-1zM8 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM12 14h1v1h-1zM13 14h1v1h-1zM14 14h1v1h-1zM16 14h1v1h-1zM21 14h1v1h-1zM24 14h1v1h-1zM25 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM7 15h1v1h-1zM10 15h1v1h-1zM12 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM24 15h1v1h-1zM25 15h1v1h-1zM27 15h1v1h-1zM2 16h1v1h-1zM3 16h1v1h-1zM4 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM11 16h1v1h-1zM13 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM21 16h1v1h-1zM27 16h1v1h-1zM1 17h1v1h-1zM4 17h1v1h-1zM9 17h1v1h-1zM12 17h1v1h-1zM13 17h1v1h-1zM14 17h1v1h-1zM16 17h1v1h-1zM17 17h1v1h-1zM18 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM23 17h1v1h-1zM25 17h1v1h-1zM28 17h1v1h-1zM0 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM10 18h1v1h-1zM14 18h1v1h-1zM16 18h1v1h-1zM18 18h1v1h-1zM24 18h1v1h-1zM27 18h1v1h-1zM28 18h1v1h-1zM2 19h1v1h-1zM7 19h1v1h-1zM11 19h1v1h-1zM14 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM24 19h1v1h-1zM27 19h1v1h-1zM28 19h1v1h-1zM0 20h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM7 20h1v1h-1zM9 20h1v1h-1zM10 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM26 20h1v1h-1zM8 21h1v1h-1zM10 21h1v1h-1zM14 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM19 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM12 22h1v1h-1zM16 22h1v1h-1zM18 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM11 23h1v1h-1zM14 23h1v1h-1zM15 23h1v1h-1zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM26 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM10 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM28 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM8 25h1v1h-1zM12 25h1v1h-1zM18 25h1v1h-1zM20 25h1v1h-1zM21 25h1v1h-1zM22 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM26 25h1v1h-1zM27 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM9 26h1v1h-1zM10 26h1v1h-1zM12 26h1v1h-1zM13 26h1v1h-1zM14 26h1v1h-1zM18 26h1v1h-1zM21 26h1v1h-1zM24 26h1v1h-1zM25 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM9 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM16 27h1v1h-1zM17 27h1v1h-1zM20 27h1v1h-1zM21 27h1v1h-1zM23 27h1v1h-1zM24 27h1v1h-1zM27 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM12 28h1v1h-1zM15 28h1v1h-1zM17 28h1v1h-1zM18 28h1v1h-1zM20 28h1v1h-1zM24 28h1v1h-1zM25 28h1v1h-1zM27 28h1v1h-1z" fill="#000"/></svg></div>
+        <h3>Open the app</h3>
+        <p>Scan with your phone, or open blick.h0rizonlabs.xyz/app in any browser.</p>
+        <a class="btn btn-lime" href="/app">Open the app</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow rv">Questions</p>
+      <h2 class="rv d1">Good to know.</h2>
+    </div>
+    <div class="faq rv">
+      <details><summary>Do I need the glasses?</summary><p>No. Blick runs in any browser and in the Even Hub simulator, with a live view of the lens next to the phone screens. The glasses make it hands-free.</p></details>
+      <details><summary>Is it real money?</summary><p>No. Blick only talks to OKX demo trading, with demo funds. Real OKX keys are refused.</p></details>
+      <details><summary>What can Blick do with my OKX key?</summary><p>Read your balance and place spot orders and trigger orders on demo, only after your tap. Keys with withdraw permission are refused, so it can never move funds out.</p></details>
+      <details><summary>Which languages does it understand?</summary><p>The app and the lens come in 11 languages. Voice understands its own words in English, Portuguese, Spanish, French, Italian and German; the other five are translated to English first.</p></details>
+      <details><summary>Is it open source?</summary><p>Yes, MIT licensed, on <a href="https://github.com/apvictorio/blick-for-okx" target="_blank" rel="noopener">GitHub</a>.</p></details>
+      <details><summary>Is Blick made by OKX?</summary><p>No. Blick is an independent app built for OKX users, on OKX's public API, for the Heads Up hackathon by Even Realities and TVM Ventures.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="end">
+  <div class="wrap">
+    <h2 class="rv">The power of OKX,<br><em>at a glance.</em></h2>
+    <div class="ctas rv d1">
+      <a class="btn btn-lime" href="/app">Open the app</a>
+      <a class="btn btn-ghost" href="https://github.com/apvictorio/blick-for-okx" target="_blank" rel="noopener">View on GitHub</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div>Blick for OKX · <i>Blick</i> is German for a glance. Built for the Heads Up hackathon (Even Realities × TVM Ventures).<br>Independent app, not made or endorsed by OKX. OKX demo trading only. Not financial advice.</div>
+    <div class="links"><a href="/app">App</a><a href="https://github.com/apvictorio/blick-for-okx" target="_blank" rel="noopener">GitHub</a><a href="#faq">FAQ</a></div>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // ---------- the lens mascot, same 8-bit block as on the glasses ----------
+  const BODY = ['...ggggggggkkkk....','...ggggggggkkkk....','.ggggggggggggkkkk..','.gggwwwgwwwggkkkk..','.gggwwwgwwwggkkkk..','.gggwwwgwwwggkkkk..','.gggwwwgwwwggkkkk..','.gggwwwgwwwggkkkk..','.gggwwwgwwwggkkkk..','.ggggggggggggkkkk..','ggggggggggggggggggg'];
+  const LEGS = 'g.g.g.........g.g.g';
+  const C = { g: '#4dff7c', k: '#1f8a3e', w: '#000' };
+  function mascot(cls = '') {
+    let r = '';
+    BODY.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === '.') return;
+      let f = C[ch];
+      if (ch === 'w' && (x === 5 || x === 9) && y >= 4 && y <= 7) f = '#4dff7c'; // bar pupil
+      r += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${f}"/>`;
+    }));
+    [...LEGS].forEach((ch, x) => { if (ch === 'g') r += `<rect x="${x}" y="11" width="1" height="1" fill="#4dff7c"/>`; });
+    return `<svg class="mascot ${cls}" viewBox="0 0 19 12" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
+  }
+
+  // ---------- lens screens (text as the app draws it) ----------
+  const fmt = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const P = { BTC: 58920, ETH: 1655, SOL: 71.6 }; // replaced by live OKX prices when they load
+  const S = {
+    home: () => `<div class="k">Portfolio · OKX demo</div><div class="big">$82,204</div><div class="dim">+0.5% today</div>
+      <div class="rows"><div class="row"><span>BTC</span><span>$${fmt(P.BTC)}</span><span class="dim">+1.2%</span></div>
+      <div class="row"><span>ETH</span><span>$${fmt(P.ETH)}</span><span class="dim">-0.4%</span></div>
+      <div class="row"><span>SOL</span><span>$${fmt(P.SOL, 2)}</span><span class="dim">+2.1%</span></div></div>`,
+    listen: () => `<div class="mascot-wrap">${mascot()}<div><div class="mid">Listening<span class="waves"> <span></span><span></span><span></span></span></div>
+      <div class="say" style="margin-top:2cqw">buy 50 dollars of bitcoin</div></div></div><div class="foot"><span>Release to send</span></div>`,
+    order: () => `<div class="card"><div class="k">Buy BTC · market</div><div class="big" style="margin-bottom:1cqw">$50.00</div>
+      <div class="dim">≈ ${(50 / P.BTC).toFixed(6)} BTC at $${fmt(P.BTC)}</div><div class="bar"><i></i></div></div>
+      <div class="foot"><span>Tap: confirm</span><span>Double tap: cancel</span></div>`,
+    done: () => `<div class="mascot-wrap">${mascot('hop')}<div><div class="mid">Bought $50.00 of BTC</div>
+      <div class="dim" style="margin-top:1.4cqw">Filled on OKX ✓</div></div></div>`,
+    alert: () => `<div class="mascot-wrap">${mascot()}<div><div class="k">Alert set</div><div class="mid" style="margin-top:1cqw">ETH drops 5%<br>within 1 hour</div>
+      <div class="dim" style="margin-top:1.4cqw">Now $${fmt(P.ETH)}</div></div></div>`,
+    auto: () => `<div class="card"><div class="k">Auto-buy filled</div><div class="mid" style="margin:1.4cqw 0">$100.00 of BTC</div>
+      <div class="dim">at $57,000 · OKX trigger order</div></div><div class="foot"><span>Ran on OKX while your glasses were off</span></div>`,
+    chart: () => `<div class="row"><span class="k">BTC · 1W</span><span>$${fmt(P.BTC)}</span></div>
+      <svg class="chartsvg" viewBox="0 0 200 70" preserveAspectRatio="none"><path d="M0 18 L200 18" stroke="#2a9e4b" stroke-dasharray="3 3" fill="none"/>
+      <path d="M0 58 L200 58" stroke="#2a9e4b" stroke-dasharray="3 3" fill="none"/>
+      <path d="M0 44 L18 30 L34 38 L52 22 L68 34 L86 56 L104 46 L122 58 L140 40 L158 48 L176 30 L200 36" stroke="#4dff7c" stroke-width="2" fill="none"/></svg>
+      <div>Support near $56,800, held 3 times</div><div class="dim">Range since October</div>`,
+  };
+
+  function mount(el) {
+    el.innerHTML = Object.keys(S).map(k => `<div class="scr" data-k="${k}"></div>`).join('');
+    return k => {
+      el.querySelectorAll('.scr').forEach(s => {
+        const on = s.dataset.k === k;
+        if (on) s.innerHTML = S[k]();
+        s.classList.toggle('on', on);
+      });
+    };
+  }
+
+  // hero: a loop of one voice order, start to finish
+  const hero = mount(document.getElementById('heroLens'));
+  const G = [...document.querySelectorAll('.gesture span')];
+  const seq = [['home', 'look', 3200], ['listen', 'hold', 3000], ['order', 'tap', 3200], ['done', 'tap', 2600]];
+  let i = 0;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function step() {
+    const [k, g, ms] = seq[i % seq.length];
+    hero(k); G.forEach(s => s.classList.toggle('on', s.dataset.g === g));
+    i++; if (!reduce) setTimeout(step, ms);
+  }
+  step();
+
+  // the day: the sticky lens follows the moment in the middle of the screen
+  const day = mount(document.getElementById('dayLens'));
+  const moments = [...document.querySelectorAll('.moment')];
+  moments.forEach(m => { const e = m.querySelector('.lens-m'); e.innerHTML = '<div class="lens"></div>'; mount(e.firstChild)(m.dataset.s); });
+  day('home');
+  const mo = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    moments.forEach(m => m.classList.toggle('on', m === e.target));
+    day(e.target.dataset.s);
+  }), { rootMargin: '-45% 0px -45% 0px' });
+  moments.forEach(m => mo.observe(m));
+
+  // reveal on scroll
+  const ro = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); ro.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
+  document.querySelectorAll('.rv').forEach(e => ro.observe(e));
+  const nav = document.getElementById('nav');
+  addEventListener('scroll', () => nav.classList.toggle('stuck', scrollY > 40), { passive: true });
+
+  // live prices: OKX public market data (real market), straight from the browser
+  const COINS = ['BTC', 'ETH', 'SOL', 'OKB', 'XRP', 'DOGE', 'TON', 'ADA', 'AVAX', 'LINK'];
+  async function prices() {
+    try {
+      const r = await fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT');
+      const j = await r.json();
+      const by = {};
+      for (const t of j.data || []) if (t.instId.endsWith('-USDT')) by[t.instId.slice(0, -5)] = t;
+      const items = COINS.filter(c => by[c]).map(c => {
+        const t = by[c], last = +t.last, ch = (last / +t.sodUtc0 - 1) * 100;
+        if (P[c] !== undefined) P[c] = last;
+        const d = last >= 100 ? 0 : last >= 1 ? 2 : 4;
+        return `<span class="tk"><b>${c}</b><span>$${fmt(last, d)}</span><span class="${ch >= 0 ? 'up' : 'dn'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span></span>`;
+      }).join('');
+      if (items) document.getElementById('tk').innerHTML = items + items;
+    } catch { document.querySelector('.ticker').style.display = 'none'; }
+  }
+  prices(); setInterval(prices, 30000);
+})();
+</script>
+</body>
+</html>

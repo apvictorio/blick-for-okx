@@ -19,7 +19,7 @@ let tgPoll: ReturnType<typeof setInterval> | undefined; // the Telegram link wai
 function glassesQr(): HTMLElement | null {
   if ((window as any).flutter_inappwebview) return null;
   const q = qrcode(0, 'M');
-  q.addData(location.origin + '/');
+  q.addData(location.origin + '/app');
   q.make();
   const n = q.getModuleCount(), m = 4; // the quiet zone a reader needs around it
   let d = '';

@@ -170,6 +170,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 function serveApp(urlPath, res) {
   let rel = '';
   try { rel = decodeURIComponent(urlPath); } catch { rel = '/'; }
+  // the address alone is the page about Blick (dist/landing/); the app lives at /app (and any other path, as before)
+  if (rel === '/' || rel === '/index.html') rel = '/landing/index.html';
   let file = path.resolve(DIST, '.' + path.posix.normalize('/' + rel));
   if (file !== DIST && !file.startsWith(DIST + path.sep)) file = DIST;
   let st = null;
