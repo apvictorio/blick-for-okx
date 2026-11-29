@@ -6,6 +6,8 @@ Your OKX portfolio on Even Realities G2 smart glasses: see it at a glance, buy o
 
 Built for the **Heads Up Hackathon** (Even Realities × TVM Ventures), track **03 · Exchanges & Stocks**.
 
+> **Try it now:** https://blick.h0rizonlabs.xyz → **Try the demo**. A shared account already connected to OKX demo trading, no sign-up (its email, password and key are locked). The app itself is at `/app`.
+
 > **Demo trading only.** Every private request carries OKX's `x-simulated-trading: 1` header, hard-coded. There is no live mode.
 
 ## What it does
