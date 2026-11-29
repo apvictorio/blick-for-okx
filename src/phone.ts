@@ -1063,7 +1063,8 @@ let currencies: string[] = ['USD'];
 
 function initSettings() {
   const save = async (patch: Partial<import('./bus').Settings>) => {
-    try { settings = await api<import('./bus').Settings>('/api/settings', patch); renderSettings(); }
+    // applied from the answer too (the shared demo account answers without pushing the change to everyone)
+    try { settings = await api<import('./bus').Settings>('/api/settings', patch); bus.emit('settings', settings); renderSettings(); }
     catch (e: any) { toast(e.message); }
   };
   $('#set-lang').addEventListener('change', (e) => void save({ lang: (e.target as HTMLSelectElement).value }));

@@ -340,6 +340,16 @@ const server = http.createServer(async (req, res) => {
       && ['/api/okx/connect', '/api/okx/disconnect', '/api/telegram/link'].includes(urlPath)) {
       return json(403, { error: 'The demo account can\'t be changed' });
     }
+    // the shared demo account: a language change is for this visitor only (answered, not saved, not pushed to the
+    // other visitors); currency and the limit per trade stay fixed, so one visitor can't change them for everyone
+    if (DEMO_EMAIL && accounts.emailOf(uid) === DEMO_EMAIL && req.method === 'POST' && urlPath === '/api/settings') {
+      const b = await readBody(req, 2_000);
+      if (b.currency !== undefined || b.maxOrderUsd !== undefined) return json(403, { error: 'Currency and the limit per trade are fixed in the demo account' });
+      const ok = (v) => v === undefined || (typeof v === 'string' && /^(app|[a-z]{2})$/.test(v));
+      if (!ok(b.lang) || !ok(b.voice)) return json(400, { error: 'Unknown language' });
+      const now = await (await spaceOf(uid)).routes['GET /api/settings']();
+      return json(200, { ...now, ...(b.lang ? { lang: b.lang } : {}), ...(b.voice ? { voice: b.voice } : {}) });
+    }
     if (req.method === 'POST' && urlPath === '/api/telegram/link') return json(200, { url: telegram.link(uid) });
     if (req.method === 'POST' && urlPath === '/api/telegram/unlink') return json(200, { unlinked: telegram.unlink(uid) });
     if (req.method === 'POST' && urlPath === '/api/okx/connect') {
