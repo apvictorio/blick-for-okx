@@ -71,7 +71,7 @@ const history = new Map<string, { at: number; closes: number[] }>();
 
 const held = () => (portfolio?.rows ?? []).filter((r) => r.ccy !== 'USDT' && r.qty > 0);
 const rowOf = (ccy: string): Row | undefined => portfolio?.rows.find((r) => r.ccy === ccy && r.qty > 0);
-const last = (ccy: string) => live.get(`${ccy}-USDT`)?.last ?? market.find((m) => m.coin === ccy)?.last;
+const last = (ccy: string) => live.get(`${ccy}-USDT`)?.last ?? market.find((m) => m.coin === ccy)?.last ?? (portfolio?.rows.find((r) => r.ccy === ccy)?.px || undefined);
 const chg = (ccy: string, fallback = 0) => { const l = live.get(`${ccy}-USDT`); return l ? l.last / l.open24h - 1 : market.find((m) => m.coin === ccy)?.chg24h ?? fallback; };
 const valueOf = (r: Row) => (r.ccy === 'USDT' ? r.usd : r.qty * (last(r.ccy) ?? r.usd / r.qty));
 

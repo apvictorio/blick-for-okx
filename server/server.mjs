@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Okx } from './okx.mjs';
-import { Market } from './market.mjs';
+import { Market, livePublic } from './market.mjs';
 import { Catalog, CATEGORIES } from './catalog.mjs';
 import { buildCoinIndex } from './intent.mjs';
 import { analyze, ADVICE } from './analysis.mjs';
@@ -50,14 +50,25 @@ let tickersCache = { at: 0, rows: [] };
 async function allCoins() {
   if (Date.now() - tickersCache.at > 15_000) {
     const all = await publicOkx.public('/api/v5/market/tickers', { instType: 'SPOT' });
+    // a pair the demo market lists but never traded has no price there: the real market's, or out of the list
+    const dead = all.some((t) => t.instId.endsWith('-USDT') && !(+t.last > 0));
+    const real = dead ? new Map((await liveTickers().catch(() => [])).map((t) => [t.instId, t])) : new Map();
     tickersCache = { at: Date.now(), rows: all
       .filter((t) => t.instId.endsWith('-USDT') && !STABLES.has(t.instId.split('-')[0]))
+      .map((t) => (+t.last > 0 ? t : real.get(t.instId)))
+      .filter((t) => +t?.last > 0)
       .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.open24h ? +t.last / +t.open24h - 1 : 0, vol: +t.volCcy24h || 0 }))
       .sort((a, b) => b.vol - a.vol) };
   }
   return tickersCache.rows;
 }
 let liveCache = { at: 0, rows: [] };
+let liveRaw = { at: 0, rows: null };
+/** The real market's spot tickers as OKX sends them, cached 15 s (shared by the two lists). */
+async function liveTickers() {
+  if (!liveRaw.rows || Date.now() - liveRaw.at > 15_000) liveRaw = { at: Date.now(), rows: await livePublic('/api/v5/market/tickers', { instType: 'SPOT' }) };
+  return liveRaw.rows;
+}
 /**
  * The REAL market's spot tickers (public, no key, no demo header), most traded first. Everything else follows OKX's
  * demo market, where the account trades; "what moved the most" is a question about the real market, and the demo
@@ -65,10 +76,7 @@ let liveCache = { at: 0, rows: [] };
  */
 async function liveCoins() {
   if (Date.now() - liveCache.at > 60_000) {
-    const r = await fetch('https://www.okx.com/api/v5/market/tickers?instType=SPOT', { signal: AbortSignal.timeout(10_000) });
-    const j = await r.json();
-    if (j.code !== '0') throw new Error(`OKX ${j.code}: ${j.msg}`);
-    liveCache = { at: Date.now(), rows: j.data
+    liveCache = { at: Date.now(), rows: (await liveTickers())
       .filter((t) => t.instId.endsWith('-USDT') && !STABLES.has(t.instId.split('-')[0]) && +t.open24h > 0)
       .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.last / +t.open24h - 1, vol: +t.volCcy24h || 0 }))
       .sort((a, b) => b.vol - a.vol) };
@@ -87,9 +95,7 @@ async function coinsForSpeech() {
   coinIndex = { at: Date.now(), index: buildCoinIndex({ tickers, catalog: [...catalog.top.bySymbol] }) };
   return coinIndex.index;
 }
-const candlesOf = async (coin, bar, limit) =>
-  (await publicOkx.public('/api/v5/market/candles', { instId: `${coin}-USDT`, bar, limit }))
-    .map((r) => ({ time: Math.floor(+r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] })).reverse();
+const candlesOf = (coin, bar, limit, until) => market.candles(coin, bar, limit, until);
 /** The socket follows what any account needs. */
 function rewatch() {
   const all = new Set();
@@ -143,10 +149,7 @@ const sharedRoutes = {
     const bar = ['15m', '1H', '4H', '1D', '1W'].includes(q.get('bar')) ? q.get('bar') : '1H';
     const until = Number(q.get('until')) || 0;
     const limit = Math.min(until ? 100 : 300, Math.max(10, Number(q.get('limit')) || 24));
-    const rows = until
-      ? await publicOkx.public('/api/v5/market/history-candles', { instId: `${coin}-USDT`, bar, limit, after: until })
-      : await publicOkx.public('/api/v5/market/candles', { instId: `${coin}-USDT`, bar, limit });
-    return rows.map((r) => ({ time: Math.floor(+r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] })).reverse();
+    return candlesOf(coin, bar, limit, until);
   },
   'GET /api/currencies': async () => CURRENCIES,
   'GET /api/catalog': async () => ({ sections: [{ id: 'top', name: 'Top 100' }, ...CATEGORIES, { id: 'all', name: 'All' }], source: 'CoinGecko' }),

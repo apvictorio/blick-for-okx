@@ -188,9 +188,11 @@ export async function createSpace({ uid, dir, creds, shared, log: baseLog }) {
   let wants = new Set();
   async function refreshWatch() {
     const h = await account.holdings().catch(() => ({}));
-    // only what has a COIN-USDT pair: a fiat balance (the demo account starts with BRL) made OKX refuse "BRL-USDT"
+    // what has a COIN-USDT pair, plus a fiat balance (the demo account starts with BRL), priced from USDT-BRL by Market
     const traded = new Set((await allCoins().catch(() => [])).map((c) => c.coin));
-    const coins = Object.keys(h).filter((c) => !['USDT', 'USDC'].includes(c) && h[c] > 0 && (!traded.size || traded.has(c)));
+    const priced = await Promise.all(Object.keys(h).map(async (c) => [c, (await market.route(`${c}-USDT`).catch(() => null))?.invert]));
+    const fiat = new Set(priced.filter(([, inv]) => inv).map(([c]) => c));
+    const coins = Object.keys(h).filter((c) => !['USDT', 'USDC'].includes(c) && h[c] > 0 && (!traded.size || traded.has(c) || fiat.has(c)));
     wants = new Set([...coins.map((c) => `${c}-USDT`), ...alerts.instIds()]);
     shared.rewatch();
     return coins;

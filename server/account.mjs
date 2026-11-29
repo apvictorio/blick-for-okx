@@ -53,7 +53,8 @@ export class Account {
       for (const d of b?.details ?? []) {
         if (+d.eqUsd < 0.01) continue;
         const t = d.ccy === 'USDT' ? null : await this.market.ticker(`${d.ccy}-USDT`).catch(() => null);
-        rows.push({ ccy: d.ccy, qty: +d.eq, usd: +d.eqUsd, open: t ? +d.eq * t.open24h : +d.eqUsd, chg24h: t ? t.last / t.open24h - 1 : 0, upl: +(d.spotUpl || 0), uplRatio: +(d.spotUplRatio || 0) });
+        const ok = t && t.last > 0 && t.open24h > 0; // no price on any market: OKX's own value, no move
+        rows.push({ ccy: d.ccy, qty: +d.eq, usd: +d.eqUsd, px: d.ccy === 'USDT' ? 1 : ok ? t.last : +d.eq ? +d.eqUsd / +d.eq : 0, open: ok ? +d.eq * t.open24h : +d.eqUsd, chg24h: ok ? t.last / t.open24h - 1 : 0, upl: +(d.spotUpl || 0), uplRatio: +(d.spotUplRatio || 0) });
       }
     }
     rows.sort((a, b) => b.usd - a.usd);

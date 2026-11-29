@@ -2,7 +2,7 @@ import { call } from './config';
 // The phone UI and the glasses UI live in the same WebView. The glasses side owns the flow (main.ts);
 // the phone side listens to what happens and calls the same actions. One source of truth, two surfaces.
 
-export type Row = { ccy: string; qty: number; usd: number; upl: number; uplRatio: number; chg24h: number };
+export type Row = { ccy: string; qty: number; usd: number; upl: number; uplRatio: number; chg24h: number; px?: number };
 export type Portfolio = { mode: string; total: number; chg24h: number; rows: Row[] };
 /** trigger + direction: an auto-buy said by voice (an OKX trigger order), confirmed like an order. */
 export type Summary = {
