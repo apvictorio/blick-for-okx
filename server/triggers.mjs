@@ -153,7 +153,7 @@ export class Triggers {
       let items;
       try { items = await this.list(); } catch (e) { this.log('auto-buy poll failed:', e.message); return; }
       const byId = new Map(items.map((i) => [i.id, i]));
-      for (const id of this.known.keys()) {
+      for (const id of [...this.known.keys()]) {
         const now = byId.get(id);
         if (now?.status === 'waiting') continue;
         this.known.delete(id);

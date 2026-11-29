@@ -20,7 +20,7 @@ import { drawTile, drawCoinCard, coinStrip, type Glyph, type Tile } from './tile
 // numbers drawn on the lens: in a locale the G2 font can draw
 const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
 const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
-import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
+import { candleChart, hero, loadFont, type Candle, type Overlay } from './render';
 import { api, bus, quiet, loadQuiet, noteQuiet, chg24, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 import { streamLens } from './mirror';
@@ -28,7 +28,7 @@ import { ensureSignedIn } from './auth';
 import { call, url } from './config';
 
 type Preview = { id: string; summary: Summary; expiresInMs: number };
-type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADETO' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ' | 'NEWS' | 'ARTICLE' | 'SETUP';
+type Screen = 'HOME' | 'TILES' | 'PICK' | 'ASSETS' | 'MARKET' | 'CATS' | 'ALL' | 'COIN' | 'ACTIONS' | 'TRADEAMT' | 'AMOUNT' | 'CONFIRM' | 'NOTE' | 'INFO' | 'READ' | 'NEWS' | 'ARTICLE' | 'SETUP';
 type From = 'ASSETS' | 'MARKET' | 'ALL';
 type Gesture = 'tap' | 'double' | 'up' | 'down';
 type Item = { label: string; run: () => unknown };
@@ -48,7 +48,6 @@ const priceUsd = (n: number) => cashUsd(n, decimals(n), undefined, true);
 const move = (r: number) => Math.abs(r) < 0.0005 ? `${fmt(0, 1)}%` : `${r > 0 ? '△' : '▽'} ${fmt(Math.abs(r) * 100, 1)}%`;
 const qty = (n: number) => fmtSig(n, 4);
 const bar = (left: number, total: number, width = 12) => { const n = Math.round((left / total) * width); return '█'.repeat(n) + '▒'.repeat(width - n); };
-const NAMES: Record<string, string> = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'XRP', DOGE: 'Dogecoin', OKB: 'OKB', TON: 'Toncoin', ADA: 'Cardano', USDT: 'Tether' };
 const log = (s: string) => bus.emit('log', s);
 
 // ---------- state
@@ -67,7 +66,6 @@ let pending: { preview: Preview; until: number } | null = null;
 let note: { onTap?: () => void; timer?: ReturnType<typeof setTimeout>; back: () => void; busy?: boolean } | null = null;
 let confirmTimer: ReturnType<typeof setInterval> | undefined;
 const live = new Map<string, { last: number; open24h: number }>();
-const history = new Map<string, { at: number; closes: number[] }>();
 
 const held = () => (portfolio?.rows ?? []).filter((r) => r.ccy !== 'USDT' && r.qty > 0);
 const rowOf = (ccy: string): Row | undefined => portfolio?.rows.find((r) => r.ccy === ccy && r.qty > 0);
@@ -85,15 +83,6 @@ const MENU: MenuItem[] = [{ id: 1, label: 'Refresh' }, { id: 2, label: 'OKX news
 async function loadPortfolio() {
   portfolio = await api<Portfolio>('/api/portfolio').catch((e) => { log('portfolio: ' + e.message); return portfolio; });
   if (portfolio) bus.emit('portfolio', portfolio);
-}
-
-async function closes(ccy: string): Promise<number[]> {
-  const h = history.get(ccy);
-  if (h && Date.now() - h.at < 5 * 60_000) return h.closes;
-  const rows = await api<{ close: number }[]>(`/api/candles?coin=${ccy}&bar=1H&limit=24`).catch(() => []);
-  const c = rows.map((r) => r.close);
-  if (c.length) history.set(ccy, { at: Date.now(), closes: c });
-  return c;
 }
 
 function totals() {
@@ -148,7 +137,7 @@ function shown<T extends Candle>(rows: T[]): T[] {
 }
 
 /** The screens drawn by showPick/drawPick. */
-const PICK_SCREENS = new Set<Screen>(['PICK', 'MARKET', 'CATS', 'ALL', 'ACTIONS', 'TRADETO', 'TRADEAMT']);
+const PICK_SCREENS = new Set<Screen>(['PICK', 'MARKET', 'CATS', 'ALL', 'ACTIONS', 'TRADEAMT']);
 let pickTitle = '';
 let pickFirst = 0; // first visible row
 let pickKey = '';
@@ -1255,7 +1244,7 @@ async function cancel(why = 'Cancelled. Nothing was sent.') {
 
 async function menuItem(id: number) {
   const at = screen;
-  if (id === 1) { await loadPortfolio(); history.clear(); if (screen !== at) return; return screen === 'COIN' ? drawCoin() : home(); }
+  if (id === 1) { await loadPortfolio(); if (screen !== at) return; return screen === 'COIN' ? drawCoin() : home(); }
   if (id === 2) return openNews(screen === 'COIN' ? () => drawCoin() : screen === 'ASSETS' ? () => assets() : () => home());
   if (id === 3) {
     const alerts = await api<any[]>('/api/alerts').catch(() => []);
@@ -1287,14 +1276,14 @@ function gesture(g: Gesture, listIndex?: number) {
       else if (g === 'tap') { lastSel.set(tilesKey, tileSel); void tiles[tileSel]?.run(); }
       else if (g === 'double') void tilesBack();
       return;
-    case 'PICK': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADETO': case 'TRADEAMT':
+    case 'PICK': case 'MARKET': case 'CATS': case 'ALL': case 'ACTIONS': case 'TRADEAMT':
       if (g === 'up' || g === 'down') {
         const next = Math.max(0, Math.min(items.length - 1, sel + (g === 'down' ? 1 : -1))); // stops at the ends, no wrap
         if (next !== sel) { sel = next; void drawPick(); }
       } else if (g === 'tap') { lastSel.set(pickKey, sel); void items[sel]?.run(); }
       else if (g === 'double' && pickBack) void pickBack();
       else if (g === 'double') void (screen === 'ALL' ? openCats() : screen === 'MARKET' || screen === 'CATS' ? mainMenu()
-        : screen === 'TRADEAMT' ? tradeTo(tradeFrom) : screen === 'TRADETO' ? actions() : drawCoin());
+        : screen === 'TRADEAMT' ? tradeTo(tradeFrom) : drawCoin());
       return;
     case 'COIN': {
       if (g === 'up' || g === 'down') {

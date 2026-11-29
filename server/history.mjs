@@ -79,12 +79,13 @@ export class History {
       })));
       return { rows: rows.slice(0, limit), more: rows.length > limit, source: 'rehearsal' };
     }
-    if (!after && this.cache && Date.now() - this.cache.at < CACHE_MS) return this.cache.page;
+    // the first page is cached as rows, not as a page: the lens asks for 20, the phone for 30
+    const pageOf = (rows, full) => ({ rows: rows.slice(0, limit), more: full || rows.length > limit, source: 'okx' });
+    if (!after && this.cache && Date.now() - this.cache.at < CACHE_MS) return pageOf(this.cache.rows, this.cache.full);
     // 100 from OKX for a page of `limit`: a swap's sell may sit past the page edge
     const raw = await this.okx.get('/api/v5/trade/orders-history-archive', { instType: 'SPOT', limit: 100, after: after ? String(after) : undefined });
     const rows = groupSwaps(raw.filter((o) => +o.accFillSz > 0).map(rowOf));
-    const page = { rows: rows.slice(0, limit), more: raw.length === 100 || rows.length > limit, source: 'okx' };
-    if (!after) this.cache = { at: Date.now(), page };
-    return page;
+    if (!after) this.cache = { at: Date.now(), rows, full: raw.length === 100 };
+    return pageOf(rows, raw.length === 100);
   }
 }

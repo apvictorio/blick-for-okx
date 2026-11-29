@@ -238,11 +238,6 @@ export class Screens {
 // ---------- layouts (576 x 288; 16 px safe margin). Up to 4 images + 8 other containers.
 const M = 16;
 
-export const L_LOADING: Layout = { name: 'loading', boxes: [
-  { id: 2, name: 'title', x: M, y: 110, w: 544, h: 40 },
-  { id: 3, name: 'sub', x: M, y: 150, w: 544, h: 40, brightness: 2 },
-] };
-
 /** Level 1, Home: what the portfolio is worth, how it moved, and how it is split between assets. Nothing else. */
 // The total big; under it up to four coins: logo, ticker and 24h as images (redrawn at most every 30 s), worth and
 // quantity as text (follows the price at text cost).
