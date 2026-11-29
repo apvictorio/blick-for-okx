@@ -139,7 +139,7 @@
     .label { font-size: 12px; font-weight: 500; color: var(--mut); margin: 0 0 6px; }
     .big { font-weight: 600; font-size: 40px; letter-spacing: -.03em; line-height: 1.05; }
     .chip { display: inline-block; font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--raise); }
-    .chip.up { background: rgba(188,255,47,.12); } .chip.down { background: rgba(252,70,171,.12); }
+    .chip.up { background: rgba(188,255,47,.12); } .chip.down { background: rgba(252,70,171,.12); } .chip.warn { color: var(--warn); background: rgba(255,170,0,.12); }
     .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
     .alloc { display: flex; height: 6px; border-radius: 99px; overflow: hidden; gap: 3px; margin: 16px 0 10px; }
@@ -429,6 +429,7 @@
                 <button class="seg" data-bar="4H">4H</button><button class="seg" data-bar="1D">1D</button><button class="seg" data-bar="1W">1W</button><button class="seg" id="reading-toggle" aria-pressed="false" title="Support, resistance and trend line">Reading</button>
               </div>
             </div>
+            <p class="hint warn" id="chart-quiet" hidden style="margin-top:8px">No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.</p>
             <div id="chart" style="margin-top:10px"></div>
           </div>
           <div class="card" id="reading-card" hidden>

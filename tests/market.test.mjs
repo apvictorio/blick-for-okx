@@ -32,3 +32,9 @@ test('BRL priced as 1 / USDT-BRL; an empty demo tick never becomes a price of 0'
   assert.equal((await m.ticker('BTC-USDT')).last, 60000);
   m.close();
 });
+
+test('frozen: a demo price with no trade in 24 h; a traded one or one with no price is not', async () => {
+  const { quietOf } = await import('../server/market.mjs');
+  const q = quietOf([T('TIA-USDT', 5.5, { vol24h: '0' }), T('BTC-USDT', 60000, { vol24h: '120' }), T('CC-USDT', '', { vol24h: '0' }), T('USDT-BRL', 5, { vol24h: '0' })]);
+  assert.deepEqual([...q], ['TIA']);
+});

@@ -1,5 +1,9 @@
 // Turkish interface texts. Keys are the English text (see src/i18n.ts); "{x}" parts are filled in by the app.
 const dict: Record<string, string> = {
+  "frozen": "donmuş",
+  "No trades on OKX demo in 24 h: price frozen": "OKX demoda 24 saattir işlem yok: fiyat donmuş",
+  "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "OKX demo piyasasında son 24 saatte işlem yok: bu fiyat donmuş ve gerçek piyasadan çok farklı olabilir. Emirler yine demo fiyatından gerçekleşir.",
+  "No trades on the OKX demo market in 24 h: this price is frozen": "OKX demo piyasasında 24 saattir işlem yok: bu fiyat donmuş",
   'Portfolio': 'Portföy',
   'Chart': 'Grafik',
   'Trade': 'Takas',

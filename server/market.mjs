@@ -28,6 +28,14 @@ export function candleRows(rows, invert = false) {
     : { time: Math.floor(+r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] }).reverse();
 }
 
+/**
+ * Frozen pairs: the demo market has a price for them but nothing traded in 24 h, so the price is stale (often far from
+ * the real market: TIA 5.50 on demo, 0.33 for real) and the chart is a flat line. Kept on demo (orders fill there), flagged.
+ */
+export function quietOf(demoTickers) {
+  return new Set(demoTickers.filter((t) => t.instId.endsWith('-USDT') && +t.last > 0 && !(+t.vol24h > 0)).map((t) => t.instId.split('-')[0]));
+}
+
 /** Which source each pair uses, from the two ticker lists (demo, live). Pure, for the tests. */
 export function routesOf(demoTickers, liveTickers) {
   const demo = new Map(demoTickers.map((t) => [t.instId, t]));
@@ -51,7 +59,7 @@ function tickerOf(d, instId = d.instId, invert = false) {
 export class Market {
   constructor(okx, { onTick = () => {}, WebSocketImpl = globalThis.WebSocket, log = () => {}, live = livePublic, now = () => Date.now() } = {}) {
     this.okx = okx; this.onTick = onTick; this.WS = WebSocketImpl; this.log = log; this.live = live; this.now = now;
-    this.routes = new Map(); this.routesAt = 0; this.routing = null;
+    this.routes = new Map(); this.quiet = new Set(); this.routesAt = 0; this.routing = null;
     this.polled = new Set(); this.pollTimer = null;
     this.tickers = new Map();   // instId -> { last, ask, bid, open24h, sodUtc0, ts }
     this.rulesCache = new Map();
@@ -71,13 +79,16 @@ export class Market {
   async route(instId) {
     if (this.now() - this.routesAt > ROUTES_TTL) {
       this.routing ??= Promise.all([this.okx.public('/api/v5/market/tickers', { instType: 'SPOT' }), this.live('/api/v5/market/tickers', { instType: 'SPOT' })])
-        .then(([d, l]) => { this.routes = routesOf(d, l); this.routesAt = this.now(); })
+        .then(([d, l]) => { this.routes = routesOf(d, l); this.quiet = quietOf(d); this.routesAt = this.now(); })
         .catch((e) => { this.log('price routes unavailable:', e.message); this.routesAt = this.now() - ROUTES_TTL + 10_000; })
         .finally(() => { this.routing = null; });
       if (!this.routesAt || !this.routes.size) await this.routing;
     }
     return this.routes.get(instId) ?? { src: 'demo' };
   }
+
+  /** Coins whose demo price is frozen (no trade in 24 h). */
+  async quietCoins() { await this.route('BTC-USDT'); return [...this.quiet]; }
 
   /** Latest ticker; REST if the socket has nothing fresh (<10 s). Throws when no market has a price for it. */
   async ticker(instId) {

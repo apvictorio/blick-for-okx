@@ -14,6 +14,17 @@ export type Settings = { lang: string; voice: string; currency: string; maxOrder
 export type Tick = { instId: string; last: number; open24h: number };
 export type Amount = { side: 'buy' | 'sell'; coin: string; mode: 'usd' | 'pct'; value: number; max: number; price: number; holdQty: number; cash: number };
 
+/** Coins whose OKX demo price is frozen (nothing traded there in 24 h): the app says so next to the price. */
+export const quiet = new Set<string>();
+let quietAt = 0;
+export async function loadQuiet() {
+  if (Date.now() - quietAt < 5 * 60_000) return;
+  quietAt = Date.now();
+  const list = await api<string[]>('/api/quiet').catch(() => null);
+  if (!list) { quietAt = 0; return; }
+  quiet.clear(); for (const c of list) quiet.add(c);
+}
+
 export type Events = {
   portfolio: Portfolio;
   tick: Tick;

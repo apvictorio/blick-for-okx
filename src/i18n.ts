@@ -29,6 +29,11 @@ const LENS_FOLDED = new Set<Lang>(['tr', 'vi']);
 type Dict = Record<string, string>;
 
 const pt: Dict = {
+  // ---- frozen demo prices
+  "frozen": "congelado",
+  "No trades on OKX demo in 24 h: price frozen": "Sem negócios no demo da OKX em 24 h: preço congelado",
+  "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Sem negócios no mercado demo da OKX nas últimas 24 h: este preço está congelado e pode estar longe do mercado real. Ordens continuam saindo pelo preço do demo.",
+  "No trades on the OKX demo market in 24 h: this price is frozen": "Sem negócios no mercado demo da OKX em 24 h: este preço está congelado",
   // ---- bar, headers, settings
   Portfolio: 'Carteira', Chart: 'Gráfico', Trade: 'Trocar', Markets: 'Mercados', Alerts: 'Alertas', Settings: 'Configurações',
   'Auto-buy': 'Compra automática', Glasses: 'Óculos', 'App language': 'Idioma do app',
@@ -442,6 +447,11 @@ const pt: Dict = {
 };
 
 const es: Dict = {
+  // ---- frozen demo prices
+  "frozen": "congelado",
+  "No trades on OKX demo in 24 h: price frozen": "Sin operaciones en el demo de OKX en 24 h: precio congelado",
+  "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Sin operaciones en el mercado demo de OKX en las últimas 24 h: este precio está congelado y puede estar lejos del mercado real. Las órdenes se ejecutan igual al precio del demo.",
+  "No trades on the OKX demo market in 24 h: this price is frozen": "Sin operaciones en el mercado demo de OKX en 24 h: este precio está congelado",
   '{a} at {p} · fee ~{f}': '{a} a {p} · comisión ~{f}', 'Auto-buy: bought {m} of {c} at {p}': 'Compra automática: compró {m} de {c} a {p}',
   ' · made in the OKX app': ' · creada en la app de OKX', ' · last {w}': ' · última {w}',
   'Limit per trade (US$)': 'Límite por operación (US$)', 'No limit': 'Sin límite',

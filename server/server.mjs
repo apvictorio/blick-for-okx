@@ -55,9 +55,9 @@ async function allCoins() {
     const real = dead ? new Map((await liveTickers().catch(() => [])).map((t) => [t.instId, t])) : new Map();
     tickersCache = { at: Date.now(), rows: all
       .filter((t) => t.instId.endsWith('-USDT') && !STABLES.has(t.instId.split('-')[0]))
-      .map((t) => (+t.last > 0 ? t : real.get(t.instId)))
+      .map((t) => (+t.last > 0 ? { ...t, quiet: !(+t.vol24h > 0) } : real.get(t.instId)))
       .filter((t) => +t?.last > 0)
-      .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.open24h ? +t.last / +t.open24h - 1 : 0, vol: +t.volCcy24h || 0 }))
+      .map((t) => ({ coin: t.instId.split('-')[0], last: +t.last, chg24h: +t.open24h ? +t.last / +t.open24h - 1 : 0, vol: +t.volCcy24h || 0, ...(t.quiet && { quiet: true }) }))
       .sort((a, b) => b.vol - a.vol) };
   }
   return tickersCache.rows;
@@ -152,6 +152,8 @@ const sharedRoutes = {
     return candlesOf(coin, bar, limit, until);
   },
   'GET /api/currencies': async () => CURRENCIES,
+  'GET /api/quiet': () => market.quietCoins(), // demo prices frozen (no trade in 24 h): the app flags them
+
   'GET /api/catalog': async () => ({ sections: [{ id: 'top', name: 'Top 100' }, ...CATEGORIES, { id: 'all', name: 'All' }], source: 'CoinGecko' }),
 };
 

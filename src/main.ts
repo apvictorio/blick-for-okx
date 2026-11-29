@@ -21,7 +21,7 @@ import { drawTile, drawCoinCard, coinStrip, type Glyph, type Tile } from './tile
 const fmt = (n: number, min = 0, max = min) => fmtAny(n, min, max, lensLocale());
 const fmtSig = (n: number, sig: number) => fmtSigAny(n, sig, lensLocale());
 import { allocation, candleChart, hero, loadFont, type Candle, type Overlay } from './render';
-import { api, bus, type Amount, type Portfolio, type Row, type Summary } from './bus';
+import { api, bus, quiet, loadQuiet, type Amount, type Portfolio, type Row, type Summary } from './bus';
 import { initPhone } from './phone';
 import { streamLens } from './mirror';
 import { ensureSignedIn } from './auth';
@@ -74,6 +74,9 @@ const rowOf = (ccy: string): Row | undefined => portfolio?.rows.find((r) => r.cc
 const last = (ccy: string) => live.get(`${ccy}-USDT`)?.last ?? market.find((m) => m.coin === ccy)?.last ?? (portfolio?.rows.find((r) => r.ccy === ccy)?.px || undefined);
 const chg = (ccy: string, fallback = 0) => { const l = live.get(`${ccy}-USDT`); return l ? l.last / l.open24h - 1 : market.find((m) => m.coin === ccy)?.chg24h ?? fallback; };
 const valueOf = (r: Row) => (r.ccy === 'USDT' ? r.usd : r.qty * (last(r.ccy) ?? r.usd / r.qty));
+
+/** The 24h move, or "frozen" when the demo market has had no trade on the coin in 24 h (its price is stale). */
+const move24 = (coin: string, c: number) => (quiet.has(coin) ? 'frozen' : move(c));
 
 const MENU: MenuItem[] = [{ id: 1, label: 'Refresh' }, { id: 2, label: 'OKX news' }, { id: 3, label: 'My alerts' }];
 
@@ -236,7 +239,7 @@ async function openMarket(): Promise<void> {
   if (screen !== at) return; // you moved on while it loaded
   watch = market.map((m) => m.coin);
   return showPick('MARKET', 'PORTFOLIO  /  WATCHLIST', market.length
-    ? market.map((m) => ({ label: `${rowOf(m.coin) ? '●' : '○'}  ${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
+    ? market.map((m) => ({ label: `${rowOf(m.coin) ? '●' : '○'}  ${m.coin}     ${price(m.last)}     ${move24(m.coin, m.chg24h)}`, run: (): Promise<void> => openCoin(m.coin, 'MARKET') }))
     : [{ label: 'Empty  ·  add coins from All coins', run: (): Promise<void> => openCats() }]);
 }
 
@@ -266,7 +269,7 @@ async function openAllCoins(offset: number): Promise<void> {
   for (const c of r.rows) if (!market.some((m) => m.coin === c.coin)) market.push(c); // prices for the coin screen
   const pages = Math.max(1, Math.ceil(r.total / PAGE)), page = Math.floor(offset / PAGE) + 1;
   return showPick('ALL', `${allCat.name.toUpperCase()}  ·  page ${page} of ${pages}  ·  ★ = watchlist`, [
-    ...r.rows.map((c) => ({ label: `${c.fav ? '★' : '☆'}  ${c.coin}     ${price(c.last)}     ${move(c.chg24h)}`, run: (): Promise<void> => openCoin(c.coin, 'ALL') })),
+    ...r.rows.map((c) => ({ label: `${c.fav ? '★' : '☆'}  ${c.coin}     ${price(c.last)}     ${move24(c.coin, c.chg24h)}`, run: (): Promise<void> => openCoin(c.coin, 'ALL') })),
     ...(offset + PAGE < r.total ? [{ label: '▶  Next page', run: (): Promise<void> => openAllCoins(offset + PAGE) }] : []),
     ...(offset > 0 ? [{ label: '◀  First page', run: (): Promise<void> => openAllCoins(0) }] : []),
   ]);
@@ -311,10 +314,13 @@ async function drawCoin(full = true) {
   const { ccy } = coin;
   const r = rowOf(ccy);
   const p = last(ccy) ?? 0;
+  await loadQuiet();
+  const frozen = quiet.has(ccy);
   await screens.show(L_COIN(MENU), {
     label: `${ccy}   ${tf}`,
-    chg: `${move(chg(ccy, r?.chg24h))}  24h`,
-    foot: r ? `You hold ${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : '',
+    chg: frozen ? 'frozen' : `${move(chg(ccy, r?.chg24h))}  24h`,
+    // a frozen demo price says so, unless the line is needed for what you hold
+    foot: r ? `You hold ${qty(r.qty)} ${ccy}  ·  ${money(r.qty * p)}  ·  P&L ${move(r.uplRatio)}` : frozen ? 'No trades on OKX demo in 24 h: price frozen' : '',
   });
   const text = price(p);
   if (screen !== 'COIN' || coin?.ccy !== ccy) return; // a confirm or another coin opened while the text went out
@@ -485,7 +491,7 @@ async function chooseFromCat(title: string, cat: { id: string; name: string }, o
   const rows = r.rows.filter((m) => !o.exclude?.includes(m.coin));
   const more = offset + PAGE < r.total;
   return showPick('PICK', `${cat.name.toUpperCase()}  ·  ${title}`, [
-    ...rows.map((m) => ({ label: `${m.coin}     ${price(m.last)}     ${move(m.chg24h)}`, run: () => done(m.coin) })),
+    ...rows.map((m) => ({ label: `${m.coin}     ${price(m.last)}     ${move24(m.coin, m.chg24h)}`, run: () => done(m.coin) })),
     ...(more ? [{ label: '▶  Next page', run: () => chooseFromCat(title, cat, offset + PAGE, done, back, o) }] : []),
   ], { back: offset ? () => chooseFromCat(title, cat, 0, done, back, o) : back, memo: `cat:${title}:${cat.id}:${offset}` });
 }

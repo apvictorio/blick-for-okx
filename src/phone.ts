@@ -5,7 +5,7 @@ import {
   CandlestickSeries, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
   type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type Time, type UTCTimestamp,
 } from 'lightweight-charts';
-import { api, bus, type Portfolio, type Row } from './bus';
+import { api, bus, quiet, loadQuiet, type Portfolio, type Row } from './bus';
 import { signOut, mountAccount } from './auth';
 import { mountSetup } from './setup';
 import { initTopbar } from './topbar';
@@ -262,6 +262,7 @@ const MAX_BARS = 2000;
 
 let chartSeq = 0, chartCoinShown = '';
 async function loadChart() {
+  void loadQuiet().then(() => renderChartHeader());
   ensureChart();
   renderCoinPicker();
   const coin = chartCoin, tf = bar, seq = ++chartSeq;
@@ -355,7 +356,11 @@ function renderChartHeader() {
   }
   $('#chart-price').textContent = last ? px(last) : '…';
   const chip = $('#chart-chg');
-  if (l) { const c = l.last / l.open24h - 1; chip.textContent = `${pct(c)} 24h`; chip.className = `chip ${tone(c)}`; }
+  const frozen = quiet.has(chartCoin);
+  $('#chart-quiet').hidden = !frozen;
+  if (frozen) { chip.textContent = 'frozen'; chip.className = 'chip warn'; }
+  else if (l) { const c = l.last / l.open24h - 1; chip.textContent = `${pct(c)} 24h`; chip.className = `chip ${tone(c)}`; }
+  else if (chip.textContent === 'frozen') { chip.textContent = ''; chip.className = 'chip'; }
 }
 
 function renderPosition() {
@@ -385,7 +390,7 @@ function liveCandle(last: number) {
 
 // ---------- markets: your watchlist + every coin on OKX (search, ☆ to follow)
 
-type CoinRow = { coin: string; last: number; chg24h: number; fav?: boolean; rank?: number | null; mcap?: number | null };
+type CoinRow = { coin: string; last: number; chg24h: number; quiet?: boolean; fav?: boolean; rank?: number | null; mcap?: number | null };
 const cap = (n: number) => n >= 1e12 ? `${cash(n / 1e12, 2)}T` : n >= 1e9 ? `${cash(n / 1e9, 1)}B` : `${cash(n / 1e6, 0)}M`;
 let coinSection = 'top';
 let sections: { id: string; name: string }[] = [];
@@ -397,7 +402,7 @@ function coinLi(c: CoinRow) {
   const fav = watchSet.has(c.coin);
   const star = h('button', { class: `star${fav ? ' on' : ''}`, 'aria-label': fav ? `Remove ${c.coin} from watchlist` : `Add ${c.coin} to watchlist` }, fav ? '★' : '☆');
   star.addEventListener('click', (e) => { e.stopPropagation(); void toggleFav(c.coin); });
-  const li = h('li', {}, star, h('span', { class: 'coin' }, coinIcon(c.coin, 28), h('span', {}, h('b', {}, c.coin), c.rank ? h('small', { class: 'mut' }, `#${c.rank}${c.mcap ? ` · ${cap(c.mcap)}` : ''}`) : '')), h('span', { class: 'num r' }, px(c.last)), h('span', { class: `num r ${tone(c.chg24h)}` }, pct(c.chg24h)));
+  const li = h('li', {}, star, h('span', { class: 'coin' }, coinIcon(c.coin, 28), h('span', {}, h('b', {}, c.coin), c.rank ? h('small', { class: 'mut' }, `#${c.rank}${c.mcap ? ` · ${cap(c.mcap)}` : ''}`) : '')), h('span', { class: 'num r' }, px(c.last)), c.quiet ? h('span', { class: 'num r mut', title: 'No trades on the OKX demo market in 24 h: this price is frozen' }, 'frozen') : h('span', { class: `num r ${tone(c.chg24h)}` }, pct(c.chg24h)));
   li.addEventListener('click', () => { chartCoin = c.coin; bus.actions?.focusCoin(c.coin); setTab('chart'); });
   return li;
 }

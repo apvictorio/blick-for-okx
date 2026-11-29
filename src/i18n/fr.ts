@@ -1,5 +1,9 @@
 // French interface texts. Keys are the English text (see src/i18n.ts); "{x}" parts are filled in by the app.
 const dict: Record<string, string> = {
+  "frozen": "figé",
+  "No trades on OKX demo in 24 h: price frozen": "Aucun échange sur la démo OKX en 24 h : prix figé",
+  "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Aucun échange sur le marché démo OKX ces dernières 24 h : ce prix est figé et peut être loin du marché réel. Les ordres sont quand même exécutés au prix de la démo.",
+  "No trades on the OKX demo market in 24 h: this price is frozen": "Aucun échange sur le marché démo OKX en 24 h : ce prix est figé",
   'Portfolio': 'Portefeuille',
   'Chart': 'Graphique',
   'Trade': 'Échanger',

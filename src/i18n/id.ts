@@ -1,5 +1,9 @@
 // Indonesian interface texts. Keys are the English text (see src/i18n.ts); "{x}" parts are filled in by the app.
 const dict: Record<string, string> = {
+  "frozen": "beku",
+  "No trades on OKX demo in 24 h: price frozen": "Tidak ada transaksi di demo OKX dalam 24 jam: harga beku",
+  "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "Tidak ada transaksi di pasar demo OKX dalam 24 jam terakhir: harga ini beku dan bisa jauh dari pasar asli. Order tetap terisi di harga demo.",
+  "No trades on the OKX demo market in 24 h: this price is frozen": "Tidak ada transaksi di pasar demo OKX dalam 24 jam: harga ini beku",
   'Portfolio': 'Portofolio',
   'Chart': 'Grafik',
   'Trade': 'Trading',

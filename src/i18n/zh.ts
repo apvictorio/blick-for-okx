@@ -1,5 +1,9 @@
 // Chinese (Simplified) interface texts. Keys are the English text (see src/i18n.ts); "{x}" parts are filled in by the app.
 const dict: Record<string, string> = {
+  "frozen": "已冻结",
+  "No trades on OKX demo in 24 h: price frozen": "OKX 模拟盘 24 小时无成交：价格冻结",
+  "No trades on the OKX demo market in the last 24 h: this price is frozen and can be far from the real market. Orders still fill at the demo price.": "OKX 模拟盘过去 24 小时没有成交：此价格已冻结，可能与真实市场相差很大。订单仍按模拟盘价格成交。",
+  "No trades on the OKX demo market in 24 h: this price is frozen": "OKX 模拟盘 24 小时没有成交：此价格已冻结",
   'Portfolio': '资产',
   'Chart': '图表',
   'Trade': '兑换',
